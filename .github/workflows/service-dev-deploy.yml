@@ -1,7 +1,6 @@
 name: Deploy to Dev (service)
 
-# 개발 서버(수연 노트북, self-hosted runner) 배포: develop 에 push(= PR merge)될 때만 실행한다.
-# 이 파일을 서비스 레포의 .github/workflows/ 에 복사한 뒤, 아래 env 의 두 값만 바꾼다.
+# 개발 서버 배포: develop 에 push(= PR merge)될 때만 실행한다.
 # 보안: pull_request 이벤트는 절대 넣지 않는다. (공개 레포 + self-hosted runner)
 on:
   push:
@@ -11,11 +10,8 @@ permissions:
   contents: read
 
 env:
-  # ===== 서비스 레포마다 바꾸는 값 (2개) =====
-  # service-deploy.yml(서비스 서버)과 같은 값으로 맞춘다.
-  SERVICE_NAME: CHANGE_ME      # 컨테이너 이름이자 노트북 env 파일 이름: C:\dev-env\이름.env
-  SERVER_PORT: "8081"          # 서비스마다 다른 번호 (노트북 안에서 겹치면 안 됨)
-  # ==========================================
+  SERVICE_NAME: booking-payment
+  SERVER_PORT: 8083
 
 jobs:
   deploy-dev:
