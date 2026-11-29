@@ -14,10 +14,8 @@ permissions:
   packages: write
 
 env:
-  # ===== 서비스 레포마다 바꾸는 값 (2개) =====
-  SERVICE_NAME: CHANGE_ME      # 예: program-temple (컨테이너 이름이자 서버 env 파일 이름: /home/ubuntu/env/이름.env)
-  SERVER_PORT: "8081"          # 서비스마다 다른 번호 (같은 서버에서 겹치면 안 됨)
-  # ==========================================
+  SERVICE_NAME: booking-payment
+  SERVER_PORT: 8083
 
 jobs:
   build-and-deploy:
