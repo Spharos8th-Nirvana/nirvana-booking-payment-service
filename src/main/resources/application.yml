@@ -10,6 +10,10 @@ spring:
     config:
       enabled: false
 
+eureka:
+  client:
+    enabled: false   # 로컬에서는 Eureka 없이 실행 (서버는 aws 프로필에서 켠다)
+
 springdoc:
   api-docs:
     enabled: false
@@ -20,11 +24,59 @@ spring:
   config:
     activate:
       on-profile: local
+  datasource:
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:13308}/nirvana_booking?serverTimezone=Asia/Seoul&characterEncoding=UTF-8
+    username: ${DB_USERNAME:booking}
+    password: ${DB_PASSWORD:booking}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    show-sql: true
+    properties:
+      hibernate:
+        format_sql: true
+
+management:
+  endpoint:
+    health:
+      show-details: always
 
 springdoc:
   api-docs:
     enabled: true
   swagger-ui:
+    enabled: true
+---
+spring:
+  config:
+    activate:
+      on-profile: aws
+  datasource:
+    # 서버 env 파일에서 받음 (/home/ubuntu/env/booking-payment.env)
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: none   # 서버 DB 는 DDL 로 이미 만들어 둠
+      naming:
+        physical-strategy: org.hibernate.boot.model.naming.PhysicalNamingStrategyStandardImpl
+    open-in-view: false
+
+server:
+  forward-headers-strategy: framework
+
+eureka:
+  client:
+    enabled: true
+    service-url:
+      defaultZone: ${EUREKA_URL:http://eureka:8761/eureka/}
+  instance:
+    prefer-ip-address: true
+
+springdoc:
+  api-docs:
     enabled: true
 ---
 spring:
