@@ -1,0 +1,95 @@
+name: Deploy to Dev (service)
+
+# 개발 서버(수연 노트북, self-hosted runner) 배포: develop 에 push(= PR merge)될 때만 실행한다.
+# 이 파일을 서비스 레포의 .github/workflows/ 에 복사한 뒤, 아래 env 의 두 값만 바꾼다.
+# 보안: pull_request 이벤트는 절대 넣지 않는다. (공개 레포 + self-hosted runner)
+on:
+  push:
+    branches: [ "develop" ]
+
+permissions:
+  contents: read
+
+env:
+  # ===== 서비스 레포마다 바꾸는 값 (2개) =====
+  # service-deploy.yml(서비스 서버)과 같은 값으로 맞춘다.
+  SERVICE_NAME: CHANGE_ME      # 컨테이너 이름이자 노트북 env 파일 이름: C:\dev-env\이름.env
+  SERVER_PORT: "8081"          # 서비스마다 다른 번호 (노트북 안에서 겹치면 안 됨)
+  # ==========================================
+
+jobs:
+  deploy-dev:
+    # 템플릿 레포 자신은 배포하지 않음 (job 자체를 건너뜀 -> runner 를 기다리지도 않음)
+    if: ${{ !endsWith(github.repository, '-template') }}
+    runs-on: dev-laptop
+    concurrency:
+      group: deploy-dev-${{ github.repository }}
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+
+      # 값을 안 바꾸고 배포하면 일부러 실패시킴 (엉뚱한 이름으로 배포되는 것 방지)
+      - name: Check service settings
+        run: |
+          if ($env:SERVICE_NAME -eq 'CHANGE_ME') {
+            Write-Host "::error::.github/workflows 파일 맨 위 env 의 SERVICE_NAME 을 서비스 이름으로 바꿔야 합니다."
+            exit 1
+          }
+
+      - name: Build image
+        run: |
+          $ErrorActionPreference = 'Continue'
+          docker build `
+            --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" `
+            -t "${{ env.SERVICE_NAME }}-dev:${{ github.run_number }}" .
+          if ($LASTEXITCODE -ne 0) { Write-Host "build failed"; exit 1 }
+
+      - name: Deploy (replace container)
+        run: |
+          $ErrorActionPreference = 'Continue'
+
+          # DB 접속 정보 파일(노트북에만 있고 저장소에는 없음)
+          $envFile = "C:\dev-env\${{ env.SERVICE_NAME }}.env"
+          if (-not (Test-Path $envFile)) {
+            Write-Host "$envFile 파일이 없습니다. 개발용 DB 접속 정보 파일을 먼저 만들어야 합니다."
+            exit 1
+          }
+
+          $old = docker ps -aq --filter "name=^${{ env.SERVICE_NAME }}$"
+          if ($old) {
+            docker stop ${{ env.SERVICE_NAME }} | Out-Null
+            docker rm ${{ env.SERVICE_NAME }} | Out-Null
+          }
+          docker run -d `
+            --name ${{ env.SERVICE_NAME }} `
+            --restart unless-stopped `
+            --network nirvana `
+            --env-file $envFile `
+            -e SPRING_PROFILES_ACTIVE=aws `
+            -e SERVER_PORT=${{ env.SERVER_PORT }} `
+            -e JAVA_TOOL_OPTIONS="-Xmx384m" `
+            -p "127.0.0.1:${{ env.SERVER_PORT }}:${{ env.SERVER_PORT }}" `
+            "${{ env.SERVICE_NAME }}-dev:${{ github.run_number }}"
+          if ($LASTEXITCODE -ne 0) { Write-Host "docker run failed"; exit 1 }
+
+          # 이 레포에서 만든 오래된 이미지만 정리 (24시간 이상, 안 쓰는 것)
+          docker image prune -a -f --filter "until=24h" --filter "label=org.opencontainers.image.source=https://github.com/${{ github.repository }}" | Out-Null
+
+          # 배포 확인: 최대 120초 동안 5초마다 헬스체크 (DB 연결이 안 되면 DOWN(503)이라 실패)
+          for ($i = 1; $i -le 24; $i++) {
+            try {
+              $r = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:${{ env.SERVER_PORT }}/actuator/health"
+              if ($r.StatusCode -eq 200) {
+                Write-Host "${{ env.SERVICE_NAME }} is up"
+                exit 0
+              }
+            } catch {
+              Start-Sleep -Seconds 5
+            }
+          }
+          Write-Host "${{ env.SERVICE_NAME }} did not become healthy. last logs:"
+          docker logs --tail 50 ${{ env.SERVICE_NAME }}
+          exit 1

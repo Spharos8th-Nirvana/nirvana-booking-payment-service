@@ -1,0 +1,108 @@
+name: Build and Deploy (service)
+
+# PR(develop, main): 이미지 빌드만 검사 (올리지도 배포하지도 않음)
+# main push: 이미지 빌드 -> GHCR 푸시 -> AWS 서버 배포
+# 이 파일을 서비스 레포의 .github/workflows/ 에 복사한 뒤, 아래 env 의 두 값만 바꾼다.
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "develop", "main" ]
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  # ===== 서비스 레포마다 바꾸는 값 (2개) =====
+  SERVICE_NAME: CHANGE_ME      # 예: program-temple (컨테이너 이름이자 서버 env 파일 이름: /home/ubuntu/env/이름.env)
+  SERVER_PORT: "8081"          # 서비스마다 다른 번호 (같은 서버에서 겹치면 안 됨)
+  # ==========================================
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    env:
+      # 실제 배포 여부: main push 이고, 템플릿 레포 자신이 아닐 때만 true
+      DEPLOY: ${{ github.event_name == 'push' && !endsWith(github.repository, '-template') }}
+    # push(배포)는 레포별로 한 줄로 세우고, PR 검사는 PR마다 따로 돌게 함
+    # -> PR 검사가 대기 중인 배포를 취소하지 못함
+    concurrency:
+      group: ${{ github.event_name == 'push' && format('deploy-{0}', github.repository) || format('ci-{0}-{1}', github.repository, github.ref) }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # 값을 안 바꾸고 배포하면 일부러 실패시킴 (엉뚱한 이름으로 배포되는 것 방지)
+      - name: Check service settings
+        if: env.DEPLOY == 'true'
+        run: |
+          if [ "$SERVICE_NAME" = "CHANGE_ME" ]; then
+            echo "::error::.github/workflows 파일 맨 위 env 의 SERVICE_NAME 을 서비스 이름으로 바꿔야 합니다."
+            exit 1
+          fi
+
+      # 이미지 이름은 소문자만 가능해서 변환 (조직 이름에 대문자가 있음)
+      - name: Set image name
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}:${{ github.run_number }}" >> "$GITHUB_ENV"
+
+      - name: Log in to GHCR
+        if: env.DEPLOY == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: ${{ env.DEPLOY == 'true' }}
+          tags: ${{ env.IMAGE }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+
+      - name: Deploy to AWS server
+        if: env.DEPLOY == 'true'
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.HOST_EC2 }}
+          username: ubuntu
+          key: ${{ secrets.EC2_KEY }}
+          script: |
+            set -e
+            ENV_FILE=/home/ubuntu/env/${{ env.SERVICE_NAME }}.env
+            if [ ! -f "$ENV_FILE" ]; then
+              echo "서버에 $ENV_FILE 파일이 없습니다. DB 접속 정보 파일을 먼저 만들어야 합니다."
+              exit 1
+            fi
+            docker pull "${{ env.IMAGE }}"
+            docker stop ${{ env.SERVICE_NAME }} || true
+            docker rm ${{ env.SERVICE_NAME }} || true
+            docker run -d \
+              --name ${{ env.SERVICE_NAME }} \
+              --restart unless-stopped \
+              --network nirvana \
+              --env-file "$ENV_FILE" \
+              -e SPRING_PROFILES_ACTIVE=aws \
+              -e SERVER_PORT=${{ env.SERVER_PORT }} \
+              -e JAVA_TOOL_OPTIONS="-Xmx384m" \
+              -p 127.0.0.1:${{ env.SERVER_PORT }}:${{ env.SERVER_PORT }} \
+              "${{ env.IMAGE }}"
+
+            # 이 레포에서 만든 오래된 이미지만 정리 (24시간 이상, 안 쓰는 것)
+            docker image prune -a -f \
+              --filter "until=24h" \
+              --filter "label=org.opencontainers.image.source=https://github.com/${{ github.repository }}"
+
+            # 배포 확인: 최대 120초 동안 5초마다 헬스체크 (DB 연결이 안 되면 DOWN이라 실패)
+            for i in $(seq 1 24); do
+              if curl -fsS -o /dev/null http://127.0.0.1:${{ env.SERVER_PORT }}/actuator/health; then
+                echo "${{ env.SERVICE_NAME }} is up"
+                exit 0
+              fi
+              sleep 5
+            done
+            echo "${{ env.SERVICE_NAME }} did not become healthy. last logs:"
+            docker logs --tail 50 ${{ env.SERVICE_NAME }}
+            exit 1
