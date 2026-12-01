@@ -6,12 +6,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.nirvana.bookingpayment.global.response.ApiResponse;
@@ -42,6 +45,44 @@ class GlobalExceptionHandlerTest {
 
 		mockMvc.perform(get("/test/business"))
 			.andExpect(status().is(errorCode.getStatus().value()))
+			.andExpect(content().json("""
+				{
+				  "success": false,
+				  "data": null,
+				  "error": { "code": "%s", "message": "%s", "traceId": null }
+				}
+				""".formatted(errorCode.getCode(), errorCode.getMessage()), JsonCompareMode.STRICT));
+	}
+
+	// 예약 코드마다 정한 상태코드를 여기에 고정해, 상태코드가 바뀌면 테스트가 깨지게 한다.
+	@ParameterizedTest(name = "{0} -> {1}")
+	@CsvSource({
+		"BOOKING_NOT_FOUND, 404",
+		"BOOKING_ACCESS_DENIED, 403",
+		"SCHEDULE_NOT_FOUND, 404",
+		"SCHEDULE_NOT_BOOKABLE, 409",
+		"SCHEDULE_SEATS_INSUFFICIENT, 409",
+		"SCHEDULE_LOCK_FAILED, 409",
+		"DUPLICATE_PENDING_BOOKING, 409",
+		"BOOKING_POLICY_UNAVAILABLE, 409",
+		"PARTICIPANT_GENDER_REQUIRED, 400",
+		"PARTICIPANT_TYPE_NOT_CHANGEABLE, 400",
+		"TERMS_NOT_FOUND, 404",
+		"REQUIRED_TERMS_NOT_AGREED, 400",
+		"TERMS_NOT_MODIFIABLE, 409",
+		"BOOKING_NOT_PENDING_PAYMENT, 409",
+		"BOOKING_PAYMENT_EXPIRED, 409",
+		"BOOKING_NOT_CANCELABLE, 409",
+		"BOOKING_NOT_MODIFIABLE, 409",
+		"BOOKING_MODIFY_DEADLINE_PASSED, 409",
+		"BOOKING_NOT_CONFIRMED, 409",
+		"SCHEDULE_NOT_ENDED, 409",
+		"SCHEDULE_NOT_STARTED, 409",
+		"BOOKING_NOT_CORRECTABLE, 409"
+	})
+	void 예약_에러코드는_정한_상태코드와_공통_실패_응답을_준다(ErrorCode errorCode, int expectedStatus) throws Exception {
+		mockMvc.perform(get("/test/business/{code}", errorCode.name()))
+			.andExpect(status().is(expectedStatus))
 			.andExpect(content().json("""
 				{
 				  "success": false,
@@ -85,6 +126,11 @@ class GlobalExceptionHandlerTest {
 		@GetMapping("/test/business")
 		ApiResponse<Void> business() {
 			throw new BusinessException(ErrorCode.INTERNAL_SERVER_ERROR);
+		}
+
+		@GetMapping("/test/business/{code}")
+		ApiResponse<Void> businessByCode(@PathVariable String code) {
+			throw new BusinessException(ErrorCode.valueOf(code));
 		}
 
 		@GetMapping("/test/unexpected")
