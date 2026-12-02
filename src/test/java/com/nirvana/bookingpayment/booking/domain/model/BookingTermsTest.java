@@ -1,0 +1,91 @@
+package com.nirvana.bookingpayment.booking.domain.model;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.time.LocalDateTime;
+import java.util.UUID;
+
+import org.junit.jupiter.api.Test;
+
+import com.nirvana.bookingpayment.global.exception.BusinessException;
+import com.nirvana.bookingpayment.global.exception.ErrorCode;
+
+// 약관 규칙을 Spring·DB 없이 확인한다.
+class BookingTermsTest {
+
+	private static final LocalDateTime EFFECTIVE_AT = LocalDateTime.of(2027, 1, 1, 0, 0);
+	private static final UUID ADMIN_UUID = UUID.randomUUID();
+
+	@Test
+	void 새_약관은_UUID가_있고_활성이며_등록자가_마지막_수정자다() {
+		BookingTerms terms = createTerms(true, EFFECTIVE_AT);
+
+		assertThat(terms.getId()).isNull();
+		assertThat(terms.getUuid()).isNotNull();
+		assertThat(terms.isActive()).isTrue();
+		assertThat(terms.getCreatedBy()).isEqualTo(ADMIN_UUID);
+		assertThat(terms.getUpdatedBy()).isEqualTo(ADMIN_UUID);
+	}
+
+	@Test
+	void 적용_시작_전에는_약관을_수정할_수_있다() {
+		BookingTerms terms = createTerms(true, EFFECTIVE_AT);
+		UUID editor = UUID.randomUUID();
+
+		terms.update(BookingTermsCode.PRIVACY_OPTIONAL, "새 제목", "새 본문", "1.1", false, EFFECTIVE_AT.plusDays(1),
+			editor, EFFECTIVE_AT.minusSeconds(1));
+
+		assertThat(terms.getCode()).isEqualTo(BookingTermsCode.PRIVACY_OPTIONAL);
+		assertThat(terms.getTitle()).isEqualTo("새 제목");
+		assertThat(terms.getContent()).isEqualTo("새 본문");
+		assertThat(terms.getVersion()).isEqualTo("1.1");
+		assertThat(terms.isRequired()).isFalse();
+		assertThat(terms.getEffectiveAt()).isEqualTo(EFFECTIVE_AT.plusDays(1));
+		assertThat(terms.getUpdatedBy()).isEqualTo(editor);
+		assertThat(terms.getCreatedBy()).isEqualTo(ADMIN_UUID);
+	}
+
+	@Test
+	void 적용_시작_시각부터는_TERMS_NOT_MODIFIABLE로_거절하고_값은_그대로다() {
+		BookingTerms terms = createTerms(true, EFFECTIVE_AT);
+
+		assertThatThrownBy(() -> terms.update(BookingTermsCode.PRIVACY_REQUIRED, "새 제목", "새 본문", "1.1", true,
+			EFFECTIVE_AT, UUID.randomUUID(), EFFECTIVE_AT))
+			.isInstanceOf(BusinessException.class)
+			.extracting(e -> ((BusinessException)e).getErrorCode())
+			.isEqualTo(ErrorCode.TERMS_NOT_MODIFIABLE);
+		assertThat(terms.getTitle()).isEqualTo("개인정보 수집·이용 동의");
+		assertThat(terms.getUpdatedBy()).isEqualTo(ADMIN_UUID);
+	}
+
+	@Test
+	void 적용_시작_시각이_없으면_수정할_수_있다() {
+		BookingTerms terms = createTerms(true, null);
+
+		assertThatCode(() -> terms.validateModifiable(EFFECTIVE_AT)).doesNotThrowAnyException();
+	}
+
+	@Test
+	void 필수_약관에_동의하지_않으면_REQUIRED_TERMS_NOT_AGREED로_거절한다() {
+		BookingTerms terms = createTerms(true, EFFECTIVE_AT);
+
+		assertThatThrownBy(() -> terms.validateAgreed(false))
+			.isInstanceOf(BusinessException.class)
+			.extracting(e -> ((BusinessException)e).getErrorCode())
+			.isEqualTo(ErrorCode.REQUIRED_TERMS_NOT_AGREED);
+	}
+
+	@Test
+	void 선택_약관은_동의하지_않아도_된다() {
+		BookingTerms terms = createTerms(false, EFFECTIVE_AT);
+
+		assertThatCode(() -> terms.validateAgreed(false)).doesNotThrowAnyException();
+	}
+
+	private BookingTerms createTerms(boolean required, LocalDateTime effectiveAt) {
+		return BookingTerms.create(null, BookingTermsCode.PRIVACY_REQUIRED, "개인정보 수집·이용 동의", "본문", "1.0",
+			required, effectiveAt, ADMIN_UUID);
+	}
+}
