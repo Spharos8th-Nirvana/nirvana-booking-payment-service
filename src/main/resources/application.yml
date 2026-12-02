@@ -36,7 +36,8 @@ spring:
     activate:
       on-profile: local
   datasource:
-    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:13308}/nirvana_booking?serverTimezone=Asia/Seoul&characterEncoding=UTF-8
+    # 시각은 UTC로 저장한다. DB가 채우는 DEFAULT CURRENT_TIMESTAMP도 UTC가 되게 접속 세션 시간대를 UTC로 맞춘다.
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:13308}/nirvana_booking?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&characterEncoding=UTF-8
     username: ${DB_USERNAME:booking}
     password: ${DB_PASSWORD:booking}
   jpa:
