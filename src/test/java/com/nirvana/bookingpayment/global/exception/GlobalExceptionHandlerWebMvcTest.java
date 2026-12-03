@@ -24,6 +24,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -33,6 +34,7 @@ import com.nirvana.bookingpayment.global.response.ApiResponse;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 // 실제 앱과 같은 MVC 설정(404 처리, 메시지 변환, 검증)으로 오류 응답을 확인한다. MVC 슬라이스라 DB 연결이 필요 없다.
@@ -166,6 +168,18 @@ class GlobalExceptionHandlerWebMvcTest {
 			.andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
 	}
 
+	@Test
+	void 쿼리_DTO_형_변환에_실패하면_details에_입력값과_타입_이름_없이_고정_문구를_준다() throws Exception {
+		String body = mockMvc.perform(get("/test/query").param("count", "abc"))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+			.andExpect(jsonPath("$.error.details[0].field").value("count"))
+			.andExpect(jsonPath("$.error.details[0].reason").value("형식이 올바르지 않습니다."))
+			.andReturn().getResponse().getContentAsString();
+
+		assertThat(body).doesNotContain("abc", "java.lang", "Failed to convert");
+	}
+
 	// 표에 없는 4xx는 상태코드를 유지하고 INVALID_REQUEST로 응답한다.
 	@Test
 	void 지원하지_않는_Content_Type은_415를_유지하고_INVALID_REQUEST로_응답한다() throws Exception {
@@ -200,8 +214,19 @@ class GlobalExceptionHandlerWebMvcTest {
 	) {
 	}
 
+	record TestQuery(
+		@NotNull(message = "개수를 입력해주세요.")
+		Integer count
+	) {
+	}
+
 	@RestController
 	static class TestController {
+
+		@GetMapping("/test/query")
+		ApiResponse<Integer> query(@Valid @ModelAttribute TestQuery query) {
+			return ApiResponse.success(query.count());
+		}
 
 		@GetMapping("/test/success")
 		ApiResponse<String> success() {

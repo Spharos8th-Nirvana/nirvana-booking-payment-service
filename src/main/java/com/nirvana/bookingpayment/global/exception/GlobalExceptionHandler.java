@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.StringUtils;
+import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -30,6 +31,8 @@ import lombok.extern.slf4j.Slf4j;
 @RestControllerAdvice
 @RequiredArgsConstructor
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
+
+	private static final String INVALID_FORMAT_REASON = "형식이 올바르지 않습니다.";
 
 	// 트레이싱이 꺼진 환경에서도 오류 응답은 나가야 하므로 Tracer 빈이 없어도 되게 받는다.
 	private final ObjectProvider<Tracer> tracerProvider;
@@ -54,7 +57,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 		HttpHeaders headers, HttpStatusCode statusCode, WebRequest request) {
 		ErrorCode errorCode = ErrorCode.VALIDATION_FAILED;
 		List<ErrorDetail> details = exception.getBindingResult().getFieldErrors().stream()
-			.map(fieldError -> new ErrorDetail(fieldError.getField(), fieldError.getDefaultMessage()))
+			.map(fieldError -> new ErrorDetail(fieldError.getField(), resolveReason(fieldError)))
 			.toList();
 		log.warn("Validation failed: fields={}", details.stream().map(ErrorDetail::field).toList());
 		ErrorResponse error = new ErrorResponse(errorCode.getCode(), errorCode.getMessage(), details, findTraceId());
@@ -62,6 +65,14 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 			.status(errorCode.getStatus())
 			.headers(headers)
 			.body(ApiResponse.failure(error));
+	}
+
+	// 형 변환 실패의 기본 메시지에는 입력값과 클래스명이 들어 있어 고정 문구로 바꾼다.
+	private String resolveReason(FieldError fieldError) {
+		if (fieldError.isBindingFailure()) {
+			return INVALID_FORMAT_REASON;
+		}
+		return fieldError.getDefaultMessage();
 	}
 
 	// Spring 예외 메시지(파서 오류 원문, 클래스명)는 응답에 넣지 않고 ErrorCode의 메시지만 쓴다.
