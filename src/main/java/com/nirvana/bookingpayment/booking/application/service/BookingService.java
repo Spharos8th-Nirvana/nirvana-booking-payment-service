@@ -7,8 +7,10 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.nirvana.bookingpayment.booking.application.port.in.BookingQuote;
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingCommand;
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingUseCase;
+import com.nirvana.bookingpayment.booking.application.port.in.GetBookingQuoteUseCase;
 import com.nirvana.bookingpayment.booking.application.port.out.LoadSaleReferencePort;
 import com.nirvana.bookingpayment.booking.application.port.out.LoadScheduleInventoryPort;
 import com.nirvana.bookingpayment.booking.application.port.out.ReserveScheduleSeatsPort;
@@ -24,10 +26,10 @@ import com.nirvana.bookingpayment.global.exception.ErrorCode;
 
 import lombok.RequiredArgsConstructor;
 
-// 예약 신청 순서를 조립한다. 판매 가능·금액·만료 규칙은 도메인이 가진다. (BK-07)
+// 예약 정보 확인과 예약 신청 순서를 조립한다. 판매 가능·금액·만료 규칙은 도메인이 가진다. (BK-06, BK-07)
 @Service
 @RequiredArgsConstructor
-public class BookingService implements CreateBookingUseCase {
+public class BookingService implements CreateBookingUseCase, GetBookingQuoteUseCase {
 
 	private final LoadScheduleInventoryPort loadScheduleInventoryPort;
 	private final LoadSaleReferencePort loadSaleReferencePort;
@@ -45,7 +47,15 @@ public class BookingService implements CreateBookingUseCase {
 		return saveBookingPort.save(placeBooking(command, sale.inventory(), sale.program(), sale.policy()));
 	}
 
-	// 회차 → 사찰 → 가격 → 환불 규정 순서로 판매 가능을 확인하고 사본을 모은다. (BK-07)
+	// 신청과 같은 판매 확인을 거치고, 좌석은 잠그거나 차감하지 않는다.
+	@Override
+	@Transactional(readOnly = true)
+	public BookingQuote getBookingQuote(UUID programUuid, UUID scheduleUuid, int adultCount, int youthCount) {
+		SaleReferences sale = loadBookableSale(scheduleUuid, programUuid);
+		return BookingQuote.of(sale.inventory(), sale.program(), sale.policy(), adultCount, youthCount);
+	}
+
+	// 회차 → 사찰 → 가격 → 환불 규정 순서로 판매 가능을 확인하고 사본을 모은다. (BK-06, BK-07)
 	private SaleReferences loadBookableSale(UUID scheduleUuid, UUID programUuid) {
 		ScheduleInventory inventory = loadScheduleInventoryPort.findByScheduleUuid(scheduleUuid)
 			.orElseThrow(() -> new BusinessException(ErrorCode.SCHEDULE_NOT_FOUND));
