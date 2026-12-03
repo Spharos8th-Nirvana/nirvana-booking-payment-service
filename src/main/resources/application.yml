@@ -35,11 +35,14 @@ spring:
   config:
     activate:
       on-profile: local
+    # 레포 루트의 .env를 읽는다. 없으면 건너뛴다.
+    import: optional:file:.env[.properties]
   datasource:
     # 시각은 UTC로 저장한다. DB가 채우는 DEFAULT CURRENT_TIMESTAMP도 UTC가 되게 접속 세션 시간대를 UTC로 맞춘다.
     url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:13308}/nirvana_booking?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&characterEncoding=UTF-8
-    username: ${DB_USERNAME:booking}
-    password: ${DB_PASSWORD:booking}
+    # 계정은 기본값 없이 환경변수나 레포 루트의 .env에서 받는다.
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
   jpa:
     hibernate:
       ddl-auto: validate

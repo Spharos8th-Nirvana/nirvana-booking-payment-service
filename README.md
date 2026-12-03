@@ -39,7 +39,7 @@ Config Repo 연결 시 서비스 설정 파일 이름: `booking-payment-service.
 
 ### 로컬 DB (MySQL)
 
-local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합니다. 아래 값은 로컬 전용 기본값입니다.
+local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합니다. 아래 컨테이너 계정(`booking`/`booking`)은 로컬 전용 예시값입니다.
 
 1. MySQL 컨테이너를 실행합니다.
 
@@ -73,9 +73,16 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 
    예약 데이터는 넣지 않습니다. UUID는 파일 안의 고정값(사찰 `11111111-…`, 프로그램 `22222222-…`, 회차 `44444444-…`)을 씁니다.
 
-4. `./gradlew bootRun` 후 `GET /actuator/health`의 `db`가 `UP`인지 확인합니다.
+4. 레포 루트에 `.env`를 만들고 1번의 계정을 넣습니다. `.env`는 커밋하지 않습니다.
 
-- 접속 정보는 환경변수 `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`로 바꿀 수 있습니다.
+   ```bash
+   cp .env.example .env   # DB_USERNAME=booking, DB_PASSWORD=booking 입력
+   ```
+
+5. `./gradlew bootRun` 후 `GET /actuator/health`의 `db`가 `UP`인지 확인합니다.
+
+- `DB_USERNAME`, `DB_PASSWORD`는 기본값이 없어 필수입니다. `.env`나 환경변수로 넣습니다(환경변수가 우선).
+- `DB_HOST`, `DB_PORT`는 환경변수로 바꿀 수 있습니다(기본값 `localhost`, `13308`).
 - JPA `ddl-auto`는 `validate`입니다. 테이블은 DDL로 만들고 애플리케이션이 생성하지 않습니다.
 
 ## 빌드·테스트
