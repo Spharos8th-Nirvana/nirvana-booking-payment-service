@@ -1,5 +1,6 @@
 package com.nirvana.bookingpayment.payment.application.port.out;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -16,4 +17,9 @@ public interface PaymentTransactionPort {
 	PaymentTransaction saveAttempt(PaymentTransaction attempt);
 
 	Optional<PaymentTransaction> findPayment(UUID paymentUuid);
+
+	TransactionPage findTransactions(UUID bookingUuid, int page, int size);
+
+	record TransactionPage(List<PaymentTransaction> items, int page, int size, long totalElements) {
+	}
 }

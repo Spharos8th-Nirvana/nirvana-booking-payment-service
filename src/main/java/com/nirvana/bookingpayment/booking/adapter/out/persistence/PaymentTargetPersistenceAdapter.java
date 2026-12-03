@@ -18,6 +18,11 @@ class PaymentTargetPersistenceAdapter implements LoadPaymentTargetPort {
 	private final BookingMapper mapper;
 
 	@Override
+	public Optional<Booking> findOwnedBooking(UUID bookingUuid, UUID userUuid) {
+		return repository.findByUuidAndUserUuid(bookingUuid, userUuid).map(mapper::toDomain);
+	}
+
+	@Override
 	public Optional<Booking> lockOwnedBooking(UUID bookingUuid, UUID userUuid) {
 		return repository.findLockedByUuidAndUserUuid(bookingUuid, userUuid).map(mapper::toDomain);
 	}

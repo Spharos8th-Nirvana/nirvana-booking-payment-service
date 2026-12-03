@@ -21,6 +21,12 @@ class GetPaymentTargetService implements GetPaymentTargetUseCase {
 	private final LoadPaymentTargetPort bookings;
 
 	@Override
+	@Transactional(readOnly = true)
+	public Optional<PaymentTarget> getPaymentTarget(UUID bookingUuid, UUID userUuid) {
+		return bookings.findOwnedBooking(bookingUuid, userUuid).map(this::toTarget);
+	}
+
+	@Override
 	@Transactional(propagation = Propagation.MANDATORY)
 	public Optional<PaymentTarget> lockPaymentTarget(UUID bookingUuid, UUID userUuid) {
 		return bookings.lockOwnedBooking(bookingUuid, userUuid).map(this::toTarget);

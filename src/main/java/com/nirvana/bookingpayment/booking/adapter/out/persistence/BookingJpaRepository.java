@@ -10,6 +10,8 @@ import jakarta.persistence.LockModeType;
 
 public interface BookingJpaRepository extends JpaRepository<BookingJpaEntity, Long> {
 
+	Optional<BookingJpaEntity> findByUuidAndUserUuid(UUID uuid, UUID userUuid);
+
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	Optional<BookingJpaEntity> findLockedByUuidAndUserUuid(UUID uuid, UUID userUuid);
 }

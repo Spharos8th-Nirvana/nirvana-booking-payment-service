@@ -4,6 +4,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Component;
 
 import com.nirvana.bookingpayment.payment.application.port.out.PaymentTransactionPort;
@@ -49,5 +51,13 @@ class PaymentTransactionPersistenceAdapter implements PaymentTransactionPort {
 	public Optional<PaymentTransaction> findPayment(UUID paymentUuid) {
 		return repository.findByUuidAndTransactionType(
 			paymentUuid.toString(), TransactionType.PAYMENT).map(PaymentTransactionJpaEntity::toDomain);
+	}
+
+	@Override
+	public TransactionPage findTransactions(UUID bookingUuid, int page, int size) {
+		var request = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "id"));
+		var result = repository.findByBookingUuid(bookingUuid.toString(), request)
+			.map(PaymentTransactionJpaEntity::toDomain);
+		return new TransactionPage(result.getContent(), result.getNumber(), result.getSize(), result.getTotalElements());
 	}
 }

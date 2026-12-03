@@ -18,6 +18,11 @@ class BookingPaymentTargetAdapter implements BookingPaymentTargetPort {
 	private final GetPaymentTargetUseCase booking;
 
 	@Override
+	public Optional<Target> findOwnedTarget(UUID bookingUuid, UUID userUuid) {
+		return booking.getPaymentTarget(bookingUuid, userUuid).map(this::toTarget);
+	}
+
+	@Override
 	public Optional<Target> lockOwnedTarget(UUID bookingUuid, UUID userUuid) {
 		return booking.lockPaymentTarget(bookingUuid, userUuid).map(this::toTarget);
 	}

@@ -7,5 +7,7 @@ import com.nirvana.bookingpayment.booking.domain.model.Booking;
 
 public interface LoadPaymentTargetPort {
 
+	Optional<Booking> findOwnedBooking(UUID bookingUuid, UUID userUuid);
+
 	Optional<Booking> lockOwnedBooking(UUID bookingUuid, UUID userUuid);
 }

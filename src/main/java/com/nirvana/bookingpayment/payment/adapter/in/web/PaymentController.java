@@ -4,6 +4,7 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -21,6 +22,7 @@ import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
 import com.nirvana.bookingpayment.global.response.ApiResponse;
 import com.nirvana.bookingpayment.payment.application.port.in.GetPaymentDetailUseCase;
+import com.nirvana.bookingpayment.payment.application.port.in.ListBookingPaymentsUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.PreparePaymentUseCase;
 import com.nirvana.bookingpayment.payment.domain.PaymentMethod;
 import com.nirvana.bookingpayment.payment.domain.TransactionStatus;
@@ -36,6 +38,7 @@ class PaymentController {
 
 	private final PreparePaymentUseCase preparePayment;
 	private final GetPaymentDetailUseCase getPaymentDetail;
+	private final ListBookingPaymentsUseCase listBookingPayments;
 	private final PaymentWindowProperties window;
 
 	@PostMapping("/bookings/{bookingUuid}/payments")
@@ -56,13 +59,24 @@ class PaymentController {
 
 	@GetMapping("/payments/{paymentUuid}")
 	ApiResponse<PaymentDetail> detail(@PathVariable UUID paymentUuid, @CurrentRequester Requester requester) {
+		var payment = getPaymentDetail.getPayment(paymentUuid, requester.accountUuid(),
+			canReadAsAdmin(requester));
+		return ApiResponse.success(new PaymentDetail(payment.uuid(), payment.bookingUuid(), payment.method(),
+			payment.amount(), payment.status(), payment.approvedAt()));
+	}
+
+	@GetMapping("/bookings/{bookingUuid}/payments")
+	ApiResponse<ListBookingPaymentsUseCase.TransactionList> list(@PathVariable UUID bookingUuid,
+		@CurrentRequester Requester requester, Pageable pageable) {
+		return ApiResponse.success(listBookingPayments.list(bookingUuid, requester.accountUuid(),
+			canReadAsAdmin(requester), pageable.getPageNumber(), pageable.getPageSize()));
+	}
+
+	private boolean canReadAsAdmin(Requester requester) {
 		if (requester.accountType() == AccountType.OPERATOR) {
 			throw new BusinessException(ErrorCode.FORBIDDEN);
 		}
-		var payment = getPaymentDetail.getPayment(paymentUuid, requester.accountUuid(),
-			requester.accountType() == AccountType.ADMIN);
-		return ApiResponse.success(new PaymentDetail(payment.uuid(), payment.bookingUuid(), payment.method(),
-			payment.amount(), payment.status(), payment.approvedAt()));
+		return requester.accountType() == AccountType.ADMIN;
 	}
 
 	record PrepareRequest(@NotNull PaymentMethod method) {
