@@ -34,7 +34,7 @@ Config Repo 연결 시 서비스 설정 파일 이름: `booking-payment-service.
 - macOS와 Linux: `./gradlew bootRun`
 - Windows PowerShell: `.\gradlew.bat bootRun`
 - Windows Git Bash: `./gradlew bootRun`
-- 기본 local 프로필은 Config Server 없이 시작하며 Swagger UI를 활성화합니다.
+- 기본 local 프로필은 Swagger UI를 활성화합니다.
 - 다른 프로필에서는 API 문서와 Swagger UI가 기본으로 비활성화됩니다.
 
 ### 로컬 DB (MySQL)
@@ -61,12 +61,6 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 
 - 접속 정보는 환경변수 `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`로 바꿀 수 있습니다.
 - JPA `ddl-auto`는 `validate`입니다. 테이블은 DDL로 만들고 애플리케이션이 생성하지 않습니다.
-
-### Config Server 사용
-
-- `SPRING_PROFILES_ACTIVE=config-server`로 설정합니다.
-- 로컬 Swagger UI도 함께 사용하려면 `local,config-server`로 설정합니다.
-- `CONFIG_SERVER_URL` 기본값은 `http://localhost:8888`입니다.
 
 ## 빌드·테스트
 
