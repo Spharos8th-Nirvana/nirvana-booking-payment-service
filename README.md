@@ -66,9 +66,9 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
    | 테이블 | 데이터 |
    | --- | --- |
    | `templeGates` | 사찰 2곳: `…0001` ACTIVE·예약 가능, `…0002` ACTIVE·`statusChanging`(예약 불가) |
-   | `programReferences` | 1번 사찰 프로그램 2개: OVERNIGHT(성인 80,000 / 청소년 50,000), DAY(30,000 / 20,000) |
-   | `policyReferences` | 1번 사찰 환불 규정 1개: 7일 전까지 100%, 3일 전까지 50% |
-   | `scheduleInventory` | 회차 3개(실행일 기준 30~32일 뒤): 여유 20/0, 거의 마감 10/9, 마감 5/5 (정원/예약 수) |
+   | `programReferences` | 프로그램 3개: 1번 사찰 OVERNIGHT(성인 80,000 / 청소년 50,000)·DAY(30,000 / 20,000), 2번 사찰 OVERNIGHT(70,000 / 40,000) |
+   | `policyReferences` | 사찰마다 환불 규정 1개(2개): 7일 전까지 100%, 3일 전까지 50% |
+   | `scheduleInventory` | 회차 4개(실행일 기준 30~33일 뒤, 정원/예약 수): 1번 사찰 여유 20/0, 거의 마감 10/9, 마감 5/5. 2번 사찰 여유 20/0(사찰 상태 변경 중이라 예약 거절 시험용) |
    | `bookingTerms` | 공통 약관 3개: `PRIVACY_REQUIRED` 적용 중(필수), `THIRD_PARTY_PROVISION` 적용 예정(필수), `PRIVACY_OPTIONAL` 초안(선택, `effectiveAt` NULL) |
 
    예약 데이터는 넣지 않습니다. UUID는 파일 안의 고정값(사찰 `11111111-…`, 프로그램 `22222222-…`, 회차 `44444444-…`)을 씁니다.

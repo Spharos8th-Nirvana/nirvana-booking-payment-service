@@ -14,31 +14,35 @@ ON DUPLICATE KEY UPDATE
   templeName = new.templeName, status = new.status, statusChanging = new.statusChanging,
   maxConcurrentCapacity = new.maxConcurrentCapacity, sourceVersion = new.sourceVersion;
 
--- 프로그램 사본: 둘 다 1번 사찰
+-- 프로그램 사본: 1·2번은 1번 사찰, 3번은 2번 사찰(상태 변경 중)
 INSERT INTO programReferences (programUuid, templeUuid, templeName, name, category, adultPrice, youthPrice,
   status, adminSuspended, sourceVersion)
 VALUES
   ('22222222-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000001', '테스트사찰 하나',
    '테스트 1박 2일 템플스테이', 'OVERNIGHT', 80000, 50000, 'ACTIVE', FALSE, 1),
   ('22222222-0000-0000-0000-000000000002', '11111111-0000-0000-0000-000000000001', '테스트사찰 하나',
-   '테스트 당일 체험', 'DAY', 30000, 20000, 'ACTIVE', FALSE, 1)
+   '테스트 당일 체험', 'DAY', 30000, 20000, 'ACTIVE', FALSE, 1),
+  ('22222222-0000-0000-0000-000000000003', '11111111-0000-0000-0000-000000000002', '테스트사찰 둘',
+   '테스트 1박 2일 휴식형', 'OVERNIGHT', 70000, 40000, 'ACTIVE', FALSE, 1)
 AS new
 ON DUPLICATE KEY UPDATE
   templeUuid = new.templeUuid, templeName = new.templeName, name = new.name, category = new.category,
   adultPrice = new.adultPrice, youthPrice = new.youthPrice, status = new.status,
   adminSuspended = new.adminSuspended, sourceVersion = new.sourceVersion;
 
--- 환불 규정 사본: 1번 사찰 (7일 전까지 100%, 3일 전까지 50%)
+-- 환불 규정 사본: 사찰마다 1개 (7일 전까지 100%, 3일 전까지 50%)
 INSERT INTO policyReferences (templeUuid, policySetUuid, versionNo, rules, sourceVersion)
 VALUES
   ('11111111-0000-0000-0000-000000000001', '33333333-0000-0000-0000-000000000001', 1,
+   '[{"deadlineDaysBefore":7,"refundRate":100},{"deadlineDaysBefore":3,"refundRate":50}]', 1),
+  ('11111111-0000-0000-0000-000000000002', '33333333-0000-0000-0000-000000000002', 1,
    '[{"deadlineDaysBefore":7,"refundRate":100},{"deadlineDaysBefore":3,"refundRate":50}]', 1)
 AS new
 ON DUPLICATE KEY UPDATE
   policySetUuid = new.policySetUuid, versionNo = new.versionNo, rules = new.rules,
   sourceVersion = new.sourceVersion;
 
--- 회차 재고: 여유 / 거의 마감 / 마감. startDate는 한국 날짜 기준 30·31·32일 뒤
+-- 회차 재고: 1번 사찰 여유 / 거의 마감 / 마감, 2번 사찰 여유(사찰 상태로 거절 시험용). startDate는 한국 날짜 기준 30~33일 뒤
 INSERT INTO scheduleInventory (scheduleUuid, programUuid, templeUuid, startDate, capacity, saleVersion,
   reservedCount, bookable, version)
 VALUES
@@ -50,7 +54,10 @@ VALUES
    10, 1, 9, TRUE, 0),
   ('44444444-0000-0000-0000-000000000003', '22222222-0000-0000-0000-000000000002',
    '11111111-0000-0000-0000-000000000001', DATE(UTC_TIMESTAMP() + INTERVAL 9 HOUR) + INTERVAL 32 DAY,
-   5, 1, 5, TRUE, 0)
+   5, 1, 5, TRUE, 0),
+  ('44444444-0000-0000-0000-000000000004', '22222222-0000-0000-0000-000000000003',
+   '11111111-0000-0000-0000-000000000002', DATE(UTC_TIMESTAMP() + INTERVAL 9 HOUR) + INTERVAL 33 DAY,
+   20, 1, 0, TRUE, 0)
 AS new
 ON DUPLICATE KEY UPDATE
   programUuid = new.programUuid, templeUuid = new.templeUuid, startDate = new.startDate,
