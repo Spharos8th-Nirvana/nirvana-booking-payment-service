@@ -18,6 +18,7 @@ public class Booking {
 
 	private static final Duration PAYMENT_DEADLINE = Duration.ofHours(3);
 	private static final int MIN_HEADCOUNT = 1;
+	private static final String PHONE_SEPARATOR = "-";
 
 	private final Long id;
 	private final UUID uuid;
@@ -84,7 +85,7 @@ public class Booking {
 		this.version = version;
 	}
 
-	// 새 예약을 결제대기로 만든다. 만료 시각 = 신청 시각 + 3시간, DATETIME 반올림을 피하려고 초 단위로 자른다. (BK-07 ②)
+	// 새 예약을 결제대기로 만든다. 만료는 신청 + 3시간을 초 단위로 자르고, 연락처는 숫자만 둔다. (BK-03, BK-07 ②)
 	@Builder(builderMethodName = "placeBuilder", builderClassName = "PlaceBuilder")
 	private static Booking place(String bookingNumber, UUID scheduleUuid, UUID userUuid, UUID programUuid,
 		UUID templeUuid, String programTitle, int adultCount, int youthCount, int totalPrice, String contactName,
@@ -97,8 +98,8 @@ public class Booking {
 		LocalDateTime expiresAt = placedAt.plus(PAYMENT_DEADLINE).truncatedTo(ChronoUnit.SECONDS);
 		return new Booking(null, UUID.randomUUID(), bookingNumber, scheduleUuid, userUuid, programUuid, templeUuid,
 			programTitle, adultCount, youthCount, totalPrice, BookingStatus.PENDING_PAYMENT, contactName,
-			contactPhone, contactAge, contactGender, contactType, contactCountryCode, contactRegion, contactEmail,
-			requestNote, expiresAt, idempotencyKey, policySetUuid, null, refundPolicySnapshot, null);
+			contactPhone.replace(PHONE_SEPARATOR, ""), contactAge, contactGender, contactType, contactCountryCode,
+			contactRegion, contactEmail, requestNote, expiresAt, idempotencyKey, policySetUuid, null, refundPolicySnapshot, null);
 	}
 
 	// 좌석 차감·반환에 쓰는 총 인원이다. (BK-07, BK-13)

@@ -10,7 +10,7 @@ import lombok.Builder;
 import lombok.Getter;
 
 // 회차 재고. 좌석 차감·반환과 정원 반영 규칙을 가진다. (BK-02, BK-07, BK-48)
-// bookable, saleVersion은 값만 들고 있고 규칙에서 쓰지 않는다.
+// saleVersion은 값만 들고 있고 규칙에서 쓰지 않는다.
 @Getter
 public class ScheduleInventory {
 
@@ -62,6 +62,16 @@ public class ScheduleInventory {
 	// 잔여 인원은 저장하지 않고 계산한다. (BK-02)
 	public int calculateRemainingSeats() {
 		return capacity - reservedCount;
+	}
+
+	// 요청한 프로그램의 회차이고 판매 중이어야 신청을 받는다. 좌석은 조건부 UPDATE가 확인한다. (BK-07)
+	public void validateBookableFor(UUID requestedProgramUuid) {
+		if (!programUuid.equals(requestedProgramUuid)) {
+			throw new BusinessException(ErrorCode.SCHEDULE_NOT_FOUND);
+		}
+		if (!bookable) {
+			throw new BusinessException(ErrorCode.SCHEDULE_NOT_BOOKABLE);
+		}
 	}
 
 	// 차감 뒤 예약 좌석이 정원을 넘으면 거절한다. (BK-07)
