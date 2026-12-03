@@ -7,16 +7,50 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.web.client.RestClient;
 
 import com.nirvana.bookingpayment.payment.domain.TransactionStatus;
 
 class TossCardPaymentAdapterTest {
+
+	@ParameterizedTest
+	@NullSource
+	@ValueSource(ints = 5000)
+	void sendsCancellationAndReturnsTheLatestCompletedTransaction(Integer amount) {
+		var builder = RestClient.builder();
+		var server = MockRestServiceServer.bindTo(builder).build();
+		var adapter = new TossCardPaymentAdapter(builder, "test_sk_sample");
+		String expectedBody = amount == null
+			? "{\"cancelReason\":\"test cancellation\"}"
+			: "{\"cancelReason\":\"test cancellation\",\"cancelAmount\":5000}";
+		server.expect(requestTo("https://api.tosspayments.com/v1/payments/test-payment/cancel"))
+			.andExpect(method(HttpMethod.POST))
+			.andExpect(header(HttpHeaders.AUTHORIZATION, "Basic " + HttpHeaders.encodeBasicAuth("test_sk_sample", "", null)))
+			.andExpect(header("Idempotency-Key", "refund-attempt-key"))
+			.andExpect(content().json(expectedBody, JsonCompareMode.STRICT))
+			.andRespond(withSuccess("""
+				{"paymentKey":"test-payment","lastTransactionKey":"new-cancel","cancels":[
+				 {"transactionKey":"old-cancel","cancelAmount":1000,"cancelStatus":"DONE",
+				  "canceledAt":"2026-12-03T11:00:00+09:00"},
+				 {"transactionKey":"new-cancel","cancelAmount":5000,"cancelStatus":"DONE",
+				  "canceledAt":"2026-12-03T12:00:00+09:00"}]}
+				""", MediaType.APPLICATION_JSON));
+
+		var cancellation = adapter.cancel("test-payment", "test cancellation", amount, "refund-attempt-key");
+
+		assertThat(cancellation.transactionKey()).isEqualTo("new-cancel");
+		assertThat(cancellation.canceledAmount()).isEqualTo(5000);
+		server.verify();
+	}
 
 	@Test
 	void findsApprovedPaymentByPaymentKeyWithPaymentWindowSecret() {

@@ -1,6 +1,7 @@
 package com.nirvana.bookingpayment.payment.adapter.out.toss;
 
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
 
@@ -10,12 +11,14 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.nirvana.bookingpayment.payment.application.port.out.CancelCardPaymentPort;
 import com.nirvana.bookingpayment.payment.application.port.out.ConfirmCardPaymentPort;
 import com.nirvana.bookingpayment.payment.application.port.out.LookupCardPaymentPort;
 import com.nirvana.bookingpayment.payment.domain.TransactionStatus;
 
 @Component
-class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymentPort {
+class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymentPort, CancelCardPaymentPort {
 
 	private final RestClient client;
 	private final String secretKey;
@@ -47,6 +50,34 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 			throw new IllegalStateException("Toss Payments approval response does not match the card request");
 		}
 		return new CardApproval(response.paymentKey(), response.orderId(), response.totalAmount(), response.approvedAt());
+	}
+
+	@Override
+	public CardCancellation cancel(String paymentKey, String reason, Integer amount, String idempotencyKey) {
+		if (!secretKey.startsWith("test_")) {
+			throw new IllegalStateException("Card cancellation requires a Toss Payments test secret key");
+		}
+		if (idempotencyKey == null || idempotencyKey.isBlank()) {
+			throw new IllegalArgumentException("Card cancellation requires an idempotency key");
+		}
+		var response = client.post()
+			.uri("/v1/payments/{paymentKey}/cancel", paymentKey)
+			.headers(headers -> headers.setBasicAuth(secretKey, ""))
+			.header("Idempotency-Key", idempotencyKey)
+			.body(new CancelRequest(reason, amount))
+			.retrieve()
+			.body(CancelResponse.class);
+		if (response == null || !paymentKey.equals(response.paymentKey()) || response.lastTransactionKey() == null
+			|| response.cancels() == null) {
+			throw new IllegalStateException("Toss Payments cancellation response could not be verified");
+		}
+		return response.cancels().stream()
+			.filter(cancel -> response.lastTransactionKey().equals(cancel.transactionKey()))
+			.filter(cancel -> "DONE".equals(cancel.cancelStatus()) && cancel.canceledAt() != null)
+			.filter(cancel -> cancel.cancelAmount() > 0 && (amount == null || amount == cancel.cancelAmount()))
+			.findFirst()
+			.map(cancel -> new CardCancellation(cancel.transactionKey(), cancel.cancelAmount(), cancel.canceledAt()))
+			.orElseThrow(() -> new IllegalStateException("Toss Payments did not return the completed cancellation"));
 	}
 
 	@Override
@@ -106,5 +137,15 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 	}
 
 	private record ErrorResponse(String code) {
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	private record CancelRequest(String cancelReason, Integer cancelAmount) {
+	}
+
+	private record CancelResponse(String paymentKey, String lastTransactionKey, List<CancelEntry> cancels) {
+	}
+
+	private record CancelEntry(String transactionKey, int cancelAmount, String cancelStatus, OffsetDateTime canceledAt) {
 	}
 }
