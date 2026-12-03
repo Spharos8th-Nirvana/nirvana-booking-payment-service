@@ -1,4 +1,4 @@
-package com.nirvana.bookingpayment.booking.adapter.in.web;
+package com.nirvana.bookingpayment.booking.adapter.in.web.dto;
 
 import java.time.LocalDate;
 import java.util.UUID;
