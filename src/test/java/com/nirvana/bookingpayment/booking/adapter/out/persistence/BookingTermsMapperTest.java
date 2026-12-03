@@ -44,7 +44,7 @@ class BookingTermsMapperTest {
 	@Test
 	void 공통_약관은_programUuid가_비어_있는_JPA_Entity가_된다() {
 		BookingTerms terms = BookingTerms.create(null, BookingTermsCode.PRIVACY_REQUIRED, "개인정보 수집·이용 동의",
-			"본문", "1.0", true, null, UUID.randomUUID());
+			"본문", "1.0", true, null, UUID.randomUUID(), LocalDateTime.of(2026, 1, 1, 0, 0));
 
 		BookingTermsJpaEntity entity = mapper.toJpaEntity(terms);
 

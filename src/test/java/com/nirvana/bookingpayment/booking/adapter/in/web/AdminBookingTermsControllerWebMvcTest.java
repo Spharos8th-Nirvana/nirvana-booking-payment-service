@@ -177,6 +177,6 @@ class AdminBookingTermsControllerWebMvcTest {
 
 	private BookingTerms savedTerms() {
 		return BookingTerms.create(null, BookingTermsCode.PRIVACY_REQUIRED, "개인정보 수집·이용 동의 (필수)", "본문", "2.0",
-			true, LocalDateTime.of(2027, 1, 1, 0, 0), ADMIN_UUID);
+			true, LocalDateTime.of(2027, 1, 1, 0, 0), ADMIN_UUID, LocalDateTime.of(2026, 12, 1, 0, 0));
 	}
 }

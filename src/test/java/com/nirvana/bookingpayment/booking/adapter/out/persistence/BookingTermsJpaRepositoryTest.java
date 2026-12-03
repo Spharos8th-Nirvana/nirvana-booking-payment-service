@@ -125,6 +125,6 @@ class BookingTermsJpaRepositoryTest {
 
 	private BookingTerms createTerms() {
 		return BookingTerms.create(UUID.randomUUID(), BookingTermsCode.PRIVACY_REQUIRED, "개인정보 수집·이용 동의", "본문",
-			"1.0", true, EFFECTIVE_AT, UUID.randomUUID());
+			"1.0", true, EFFECTIVE_AT, UUID.randomUUID(), EFFECTIVE_AT.minusDays(1));
 	}
 }

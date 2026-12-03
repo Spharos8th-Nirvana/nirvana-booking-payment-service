@@ -57,7 +57,8 @@ public class BookingTermsService
 	@Transactional
 	public BookingTerms createBookingTerms(CreateBookingTermsCommand command) {
 		BookingTerms terms = BookingTerms.create(command.programUuid(), command.code(), command.title(),
-			command.content(), command.version(), command.required(), command.effectiveAt(), command.createdBy());
+			command.content(), command.version(), command.required(), command.effectiveAt(), command.createdBy(),
+			LocalDateTime.now(clock));
 		return saveBookingTermsPort.save(terms);
 	}
 

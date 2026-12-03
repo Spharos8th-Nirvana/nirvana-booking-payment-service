@@ -49,7 +49,8 @@ public class BookingTerms {
 
 	// 관리자가 약관을 등록한다. 처음에는 활성이고 등록자가 마지막 수정자다. (BK-33)
 	public static BookingTerms create(UUID programUuid, BookingTermsCode code, String title, String content,
-		String version, boolean required, LocalDateTime effectiveAt, UUID createdBy) {
+		String version, boolean required, LocalDateTime effectiveAt, UUID createdBy, LocalDateTime now) {
+		validateFutureEffectiveAt(effectiveAt, now);
 		return new BookingTerms(null, UUID.randomUUID(), programUuid, code, title, content, version, required,
 			INITIAL_ACTIVE, effectiveAt, createdBy, createdBy);
 	}
@@ -58,6 +59,7 @@ public class BookingTerms {
 	public void update(BookingTermsCode code, String title, String content, String version, boolean required,
 		LocalDateTime effectiveAt, UUID updatedBy, LocalDateTime now) {
 		validateModifiable(now);
+		validateFutureEffectiveAt(effectiveAt, now);
 		this.code = code;
 		this.title = title;
 		this.content = content;
@@ -65,6 +67,13 @@ public class BookingTerms {
 		this.required = required;
 		this.effectiveAt = effectiveAt;
 		this.updatedBy = updatedBy;
+	}
+
+	// 이미 지난 시각부터 적용된 것으로 만들 수 없게 적용 시작은 지금보다 뒤여야 한다. NULL은 초안이다. (BK-33)
+	private static void validateFutureEffectiveAt(LocalDateTime effectiveAt, LocalDateTime now) {
+		if (effectiveAt != null && !effectiveAt.isAfter(now)) {
+			throw new BusinessException(ErrorCode.VALIDATION_FAILED);
+		}
 	}
 
 	// 적용 시작 시각(effectiveAt)부터는 수정할 수 없다. 시작 시각이 없으면 아직 적용 전이다. (BK-33)

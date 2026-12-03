@@ -112,6 +112,6 @@ class BookingTermsTest {
 
 	private BookingTerms createTerms(boolean required, LocalDateTime effectiveAt) {
 		return BookingTerms.create(null, BookingTermsCode.PRIVACY_REQUIRED, "개인정보 수집·이용 동의", "본문", "1.0",
-			required, effectiveAt, ADMIN_UUID);
+			required, effectiveAt, ADMIN_UUID, EFFECTIVE_AT.minusDays(1));
 	}
 }
