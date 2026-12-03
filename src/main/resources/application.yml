@@ -90,12 +90,3 @@ eureka:
 springdoc:
   api-docs:
     enabled: true
----
-spring:
-  config:
-    activate:
-      on-profile: config-server
-    import: "configserver:${CONFIG_SERVER_URL:http://localhost:8888}"
-  cloud:
-    config:
-      enabled: true
