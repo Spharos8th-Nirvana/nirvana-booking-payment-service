@@ -57,7 +57,23 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
    docker exec -i booking-mysql mysql -ubooking -pbooking nirvana_booking < <schema-dir>/07_booking.sql
    ```
 
-3. `./gradlew bootRun` 후 `GET /actuator/health`의 `db`가 `UP`인지 확인합니다.
+3. (선택) 로컬 테스트 데이터(`db/local-seed.sql`)를 넣습니다. 앱은 이 파일을 자동 실행하지 않습니다. 여러 번 실행해도 되며, 실행할 때마다 아래 값으로 되돌아갑니다.
+
+   ```bash
+   docker exec -i booking-mysql mysql -ubooking -pbooking nirvana_booking < db/local-seed.sql
+   ```
+
+   | 테이블 | 데이터 |
+   | --- | --- |
+   | `templeGates` | 사찰 2곳: `…0001` ACTIVE·예약 가능, `…0002` ACTIVE·`statusChanging`(예약 불가) |
+   | `programReferences` | 프로그램 3개: 1번 사찰 OVERNIGHT(성인 80,000 / 청소년 50,000)·DAY(30,000 / 20,000), 2번 사찰 OVERNIGHT(70,000 / 40,000) |
+   | `policyReferences` | 사찰마다 환불 규정 1개(2개): 7일 전까지 100%, 3일 전까지 50% |
+   | `scheduleInventory` | 회차 4개(실행일 기준 30~33일 뒤, 정원/예약 수): 1번 사찰 여유 20/0, 거의 마감 10/9, 마감 5/5. 2번 사찰 여유 20/0(사찰 상태 변경 중이라 예약 거절 시험용) |
+   | `bookingTerms` | 공통 약관 3개: `PRIVACY_REQUIRED` 적용 중(필수), `THIRD_PARTY_PROVISION` 적용 예정(필수), `PRIVACY_OPTIONAL` 초안(선택, `effectiveAt` NULL) |
+
+   예약 데이터는 넣지 않습니다. UUID는 파일 안의 고정값(사찰 `11111111-…`, 프로그램 `22222222-…`, 회차 `44444444-…`)을 씁니다.
+
+4. `./gradlew bootRun` 후 `GET /actuator/health`의 `db`가 `UP`인지 확인합니다.
 
 - 접속 정보는 환경변수 `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`로 바꿀 수 있습니다.
 - JPA `ddl-auto`는 `validate`입니다. 테이블은 DDL로 만들고 애플리케이션이 생성하지 않습니다.
