@@ -74,6 +74,15 @@ public class BookingTerms {
 		}
 	}
 
+	// 활성이고 적용 시작 시각이 지났으면 적용 중이다. 시작 시각이 없으면 초안이다. (BK-05)
+	public boolean isInEffect(LocalDateTime now) {
+		return active && effectiveAt != null && !effectiveAt.isAfter(now);
+	}
+
+	public boolean isCommon() {
+		return programUuid == null;
+	}
+
 	// 필수 약관에 동의하지 않으면 예약 신청을 거절한다. (BK-05, BK-07)
 	public void validateAgreed(boolean agreed) {
 		if (required && !agreed) {

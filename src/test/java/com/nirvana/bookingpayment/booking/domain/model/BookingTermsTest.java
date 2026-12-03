@@ -84,6 +84,32 @@ class BookingTermsTest {
 		assertThatCode(() -> terms.validateAgreed(false)).doesNotThrowAnyException();
 	}
 
+	@Test
+	void 적용_시작_시각부터_적용_중이다() {
+		BookingTerms terms = createTerms(true, EFFECTIVE_AT);
+
+		assertThat(terms.isInEffect(EFFECTIVE_AT.minusSeconds(1))).isFalse();
+		assertThat(terms.isInEffect(EFFECTIVE_AT)).isTrue();
+	}
+
+	@Test
+	void 적용_시작_시각이_없는_초안은_적용_중이_아니다() {
+		BookingTerms terms = createTerms(true, null);
+
+		assertThat(terms.isInEffect(EFFECTIVE_AT)).isFalse();
+	}
+
+	@Test
+	void 비활성_약관은_적용_시작_뒤에도_적용_중이_아니다() {
+		BookingTerms terms = BookingTerms.builder()
+			.code(BookingTermsCode.PRIVACY_REQUIRED)
+			.active(false)
+			.effectiveAt(EFFECTIVE_AT)
+			.build();
+
+		assertThat(terms.isInEffect(EFFECTIVE_AT.plusDays(1))).isFalse();
+	}
+
 	private BookingTerms createTerms(boolean required, LocalDateTime effectiveAt) {
 		return BookingTerms.create(null, BookingTermsCode.PRIVACY_REQUIRED, "개인정보 수집·이용 동의", "본문", "1.0",
 			required, effectiveAt, ADMIN_UUID);
