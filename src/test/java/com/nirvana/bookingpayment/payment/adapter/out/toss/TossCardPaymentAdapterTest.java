@@ -19,6 +19,25 @@ import com.nirvana.bookingpayment.payment.domain.TransactionStatus;
 class TossCardPaymentAdapterTest {
 
 	@Test
+	void findsApprovedPaymentByPaymentKeyWithPaymentWindowSecret() {
+		var builder = RestClient.builder();
+		var server = MockRestServiceServer.bindTo(builder).build();
+		var adapter = new TossCardPaymentAdapter(builder, "test_gsk_sample");
+		server.expect(requestTo("https://api.tosspayments.com/v1/payments/test-payment"))
+			.andExpect(method(HttpMethod.GET))
+			.andExpect(header(HttpHeaders.AUTHORIZATION, "Basic " + HttpHeaders.encodeBasicAuth("test_gsk_sample", "", null)))
+			.andRespond(withSuccess("""
+				{"paymentKey":"test-payment","orderId":"test-order","totalAmount":12500,
+				"status":"DONE","approvedAt":"2026-12-03T12:00:00+09:00"}
+				""", MediaType.APPLICATION_JSON));
+
+		var payment = adapter.findByPaymentKey("test-payment").orElseThrow();
+		assertThat(payment.orderId()).isEqualTo("test-order");
+		assertThat(payment.status()).isEqualTo(TransactionStatus.SUCCEEDED);
+		server.verify();
+	}
+
+	@Test
 	void findsApprovedPaymentByOrderId() {
 		var builder = RestClient.builder();
 		var server = MockRestServiceServer.bindTo(builder).build();

@@ -2,11 +2,13 @@ package com.nirvana.bookingpayment.payment.adapter.out.toss;
 
 import java.time.OffsetDateTime;
 import java.util.Optional;
+import java.util.function.Function;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.RestClient;
 import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClient;
 
 import com.nirvana.bookingpayment.payment.application.port.out.ConfirmCardPaymentPort;
 import com.nirvana.bookingpayment.payment.application.port.out.LookupCardPaymentPort;
@@ -18,7 +20,12 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 	private final RestClient client;
 	private final String secretKey;
 
-	TossCardPaymentAdapter(RestClient.Builder builder, @Value("${payment.toss.secret-key:}") String secretKey) {
+	@Autowired
+	TossCardPaymentAdapter(@Value("${payment.toss.secret-key:}") String secretKey) {
+		this(RestClient.builder(), secretKey);
+	}
+
+	TossCardPaymentAdapter(RestClient.Builder builder, String secretKey) {
 		this.client = builder.baseUrl("https://api.tosspayments.com").build();
 		this.secretKey = secretKey;
 	}
@@ -47,14 +54,27 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 		if (!secretKey.startsWith("test_sk")) {
 			throw new IllegalStateException("Toss order lookup requires a test API integration secret key");
 		}
+		return lookup("/v1/payments/orders/{orderId}", orderId, PaymentResponse::orderId);
+	}
+
+	@Override
+	public Optional<CardPaymentSnapshot> findByPaymentKey(String paymentKey) {
+		if (!secretKey.startsWith("test_")) {
+			throw new IllegalStateException("Toss payment lookup requires a test secret key");
+		}
+		return lookup("/v1/payments/{paymentKey}", paymentKey, PaymentResponse::paymentKey);
+	}
+
+	private Optional<CardPaymentSnapshot> lookup(String uri, String identifier,
+		Function<PaymentResponse, String> responseIdentifier) {
 		try {
 			var response = client.get()
-				.uri("/v1/payments/orders/{orderId}", orderId)
+				.uri(uri, identifier)
 				.headers(headers -> headers.setBasicAuth(secretKey, ""))
 				.retrieve()
 				.body(PaymentResponse.class);
-			if (response == null || !orderId.equals(response.orderId()) || response.status() == null) {
-				throw new IllegalStateException("Toss Payments lookup response does not match the order");
+			if (response == null || !identifier.equals(responseIdentifier.apply(response)) || response.status() == null) {
+				throw new IllegalStateException("Toss Payments lookup response does not match the requested identifier");
 			}
 			return Optional.of(new CardPaymentSnapshot(response.paymentKey(), response.orderId(), response.totalAmount(),
 				toLookupStatus(response), response.approvedAt()));
