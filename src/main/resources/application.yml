@@ -9,6 +9,17 @@ spring:
   cloud:
     config:
       enabled: false
+  # DDL 컬럼이 camelCase라 Entity 필드 이름을 그대로 테이블·컬럼 이름으로 쓴다. (기본값은 snake_case로 바꾼다)
+  jpa:
+    hibernate:
+      naming:
+        physical-strategy: org.hibernate.boot.model.naming.PhysicalNamingStrategyStandardImpl
+  # 목록 요청 page는 0부터, size 기본 20·최대 100. 100을 넘으면 100으로 처리된다.
+  data:
+    web:
+      pageable:
+        default-page-size: 20
+        max-page-size: 100
 
 eureka:
   client:
@@ -25,7 +36,8 @@ spring:
     activate:
       on-profile: local
   datasource:
-    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:13308}/nirvana_booking?serverTimezone=Asia/Seoul&characterEncoding=UTF-8
+    # 시각은 UTC로 저장한다. DB가 채우는 DEFAULT CURRENT_TIMESTAMP도 UTC가 되게 접속 세션 시간대를 UTC로 맞춘다.
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:13308}/nirvana_booking?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&characterEncoding=UTF-8
     username: ${DB_USERNAME:booking}
     password: ${DB_PASSWORD:booking}
   jpa:
@@ -78,12 +90,3 @@ eureka:
 springdoc:
   api-docs:
     enabled: true
----
-spring:
-  config:
-    activate:
-      on-profile: config-server
-    import: "configserver:${CONFIG_SERVER_URL:http://localhost:8888}"
-  cloud:
-    config:
-      enabled: true
