@@ -41,6 +41,9 @@ class RefundDetailJpaEntity {
 
 	private Integer appliedRefundRate;
 
+	@Column(nullable = false)
+	private int pgAttemptNo;
+
 	protected RefundDetailJpaEntity() {
 	}
 

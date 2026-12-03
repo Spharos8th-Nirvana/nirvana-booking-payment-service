@@ -7,6 +7,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
 
 import com.nirvana.bookingpayment.payment.domain.TransactionStatus;
 import com.nirvana.bookingpayment.payment.domain.TransactionType;
@@ -28,6 +30,15 @@ interface PaymentTransactionJpaRepository extends JpaRepository<PaymentTransacti
 
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	Optional<PaymentTransactionJpaEntity> findLockedByUuidAndTransactionType(String uuid, TransactionType type);
+
+	@Modifying
+	@Query("""
+		update PaymentTransactionJpaEntity t
+		set t.status = :processing, t.updatedAt = current_timestamp, t.version = t.version + 1
+		where t.uuid = :uuid and t.transactionType = :type and t.status = :requested
+		""")
+	int claimRequestedRefund(String uuid, TransactionType type, TransactionStatus requested,
+		TransactionStatus processing);
 
 	Page<PaymentTransactionJpaEntity> findByBookingUuid(String bookingUuid, Pageable pageable);
 }
