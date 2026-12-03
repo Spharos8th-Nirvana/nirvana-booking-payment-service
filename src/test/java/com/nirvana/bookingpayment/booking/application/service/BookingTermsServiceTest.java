@@ -101,6 +101,32 @@ class BookingTermsServiceTest {
 	}
 
 	@Test
+	void 고정_시각과_같은_적용_시작으로_등록하면_VALIDATION_FAILED이고_저장하지_않는다() {
+		CreateBookingTermsCommand command = new CreateBookingTermsCommand(null, BookingTermsCode.PRIVACY_REQUIRED,
+			"제목", "본문", "1.0", true, NOW, ADMIN_UUID);
+
+		assertThatThrownBy(() -> service.createBookingTerms(command))
+			.isInstanceOf(BusinessException.class)
+			.extracting(e -> ((BusinessException)e).getErrorCode())
+			.isEqualTo(ErrorCode.VALIDATION_FAILED);
+		verify(savePort, never()).save(any());
+	}
+
+	@Test
+	void 적용_시작을_과거로_수정하면_VALIDATION_FAILED이고_저장하지_않는다() {
+		BookingTerms scheduled = terms(1L, null, BookingTermsCode.PRIVACY_REQUIRED, NOW.plusDays(1));
+		given(loadPort.findByUuid(scheduled.getUuid())).willReturn(Optional.of(scheduled));
+		UpdateBookingTermsCommand command = new UpdateBookingTermsCommand(scheduled.getUuid(),
+			BookingTermsCode.PRIVACY_REQUIRED, "새 제목", "새 본문", "1.1", true, NOW.minusSeconds(1), ADMIN_UUID);
+
+		assertThatThrownBy(() -> service.updateBookingTerms(command))
+			.isInstanceOf(BusinessException.class)
+			.extracting(e -> ((BusinessException)e).getErrorCode())
+			.isEqualTo(ErrorCode.VALIDATION_FAILED);
+		verify(savePort, never()).save(any());
+	}
+
+	@Test
 	void 적용_시작_전_약관은_수정해_저장한다() {
 		BookingTerms scheduled = terms(1L, null, BookingTermsCode.PRIVACY_REQUIRED, NOW.plusDays(1));
 		given(loadPort.findByUuid(scheduled.getUuid())).willReturn(Optional.of(scheduled));

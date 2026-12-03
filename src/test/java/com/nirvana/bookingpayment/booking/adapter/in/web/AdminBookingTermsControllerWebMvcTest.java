@@ -159,6 +159,16 @@ class AdminBookingTermsControllerWebMvcTest {
 	}
 
 	@Test
+	void 적용_시작_시각이_지났으면_400_VALIDATION_FAILED다() throws Exception {
+		given(createBookingTermsUseCase.createBookingTerms(any()))
+			.willThrow(new BusinessException(ErrorCode.VALIDATION_FAILED));
+
+		mockMvc.perform(asAdmin(post(URL)).content(VALID_BODY))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+	}
+
+	@Test
 	void 없는_약관을_수정하면_404다() throws Exception {
 		given(updateBookingTermsUseCase.updateBookingTerms(any()))
 			.willThrow(new BusinessException(ErrorCode.TERMS_NOT_FOUND));

@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Test;
 
 import com.nirvana.bookingpayment.global.exception.BusinessException;
@@ -85,6 +86,41 @@ class BookingTermsTest {
 	}
 
 	@Test
+	void 적용_시작_시각이_지금이거나_지났으면_등록을_VALIDATION_FAILED로_거절한다() {
+		assertValidationFailed(() -> createTermsAt(EFFECTIVE_AT, EFFECTIVE_AT));
+		assertValidationFailed(() -> createTermsAt(EFFECTIVE_AT, EFFECTIVE_AT.plusSeconds(1)));
+	}
+
+	@Test
+	void 적용_시작_시각이_미래이거나_없으면_등록할_수_있다() {
+		assertThatCode(() -> createTermsAt(EFFECTIVE_AT, EFFECTIVE_AT.minusSeconds(1))).doesNotThrowAnyException();
+		assertThatCode(() -> createTermsAt(null, EFFECTIVE_AT)).doesNotThrowAnyException();
+	}
+
+	@Test
+	void 적용_시작_시각을_지금이나_과거로_바꾸면_VALIDATION_FAILED이고_값은_그대로다() {
+		BookingTerms terms = createTerms(true, EFFECTIVE_AT);
+		LocalDateTime now = EFFECTIVE_AT.minusDays(1);
+
+		assertValidationFailed(() -> terms.update(BookingTermsCode.PRIVACY_REQUIRED, "새 제목", "새 본문", "1.1", true,
+			now, UUID.randomUUID(), now));
+		assertValidationFailed(() -> terms.update(BookingTermsCode.PRIVACY_REQUIRED, "새 제목", "새 본문", "1.1", true,
+			now.minusDays(1), UUID.randomUUID(), now));
+		assertThat(terms.getEffectiveAt()).isEqualTo(EFFECTIVE_AT);
+		assertThat(terms.getTitle()).isEqualTo("개인정보 수집·이용 동의");
+	}
+
+	@Test
+	void 적용_시작_시각을_비우면_초안으로_수정할_수_있다() {
+		BookingTerms terms = createTerms(true, EFFECTIVE_AT);
+
+		terms.update(BookingTermsCode.PRIVACY_REQUIRED, "새 제목", "새 본문", "1.1", true, null, UUID.randomUUID(),
+			EFFECTIVE_AT.minusDays(1));
+
+		assertThat(terms.getEffectiveAt()).isNull();
+	}
+
+	@Test
 	void 적용_시작_시각부터_적용_중이다() {
 		BookingTerms terms = createTerms(true, EFFECTIVE_AT);
 
@@ -108,6 +144,18 @@ class BookingTermsTest {
 			.build();
 
 		assertThat(terms.isInEffect(EFFECTIVE_AT.plusDays(1))).isFalse();
+	}
+
+	private BookingTerms createTermsAt(LocalDateTime effectiveAt, LocalDateTime now) {
+		return BookingTerms.create(null, BookingTermsCode.PRIVACY_REQUIRED, "개인정보 수집·이용 동의", "본문", "1.0", true,
+			effectiveAt, ADMIN_UUID, now);
+	}
+
+	private void assertValidationFailed(ThrowingCallable callable) {
+		assertThatThrownBy(callable)
+			.isInstanceOf(BusinessException.class)
+			.extracting(e -> ((BusinessException)e).getErrorCode())
+			.isEqualTo(ErrorCode.VALIDATION_FAILED);
 	}
 
 	private BookingTerms createTerms(boolean required, LocalDateTime effectiveAt) {
