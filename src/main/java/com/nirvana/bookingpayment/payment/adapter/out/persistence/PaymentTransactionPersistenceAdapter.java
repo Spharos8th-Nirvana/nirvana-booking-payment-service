@@ -45,4 +45,9 @@ class PaymentTransactionPersistenceAdapter implements PaymentTransactionPort {
 		return repository.save(new PaymentTransactionJpaEntity(attempt)).toDomain();
 	}
 
+	@Override
+	public Optional<PaymentTransaction> findPayment(UUID paymentUuid) {
+		return repository.findByUuidAndTransactionType(
+			paymentUuid.toString(), TransactionType.PAYMENT).map(PaymentTransactionJpaEntity::toDomain);
+	}
 }

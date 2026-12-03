@@ -15,4 +15,5 @@ public interface PaymentTransactionPort {
 
 	PaymentTransaction saveAttempt(PaymentTransaction attempt);
 
+	Optional<PaymentTransaction> findPayment(UUID paymentUuid);
 }

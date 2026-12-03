@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -12,12 +13,14 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.nirvana.bookingpayment.global.auth.AccountType;
 import com.nirvana.bookingpayment.global.auth.CurrentRequester;
 import com.nirvana.bookingpayment.global.auth.Requester;
 import com.nirvana.bookingpayment.global.auth.UserOnly;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
 import com.nirvana.bookingpayment.global.response.ApiResponse;
+import com.nirvana.bookingpayment.payment.application.port.in.GetPaymentDetailUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.PreparePaymentUseCase;
 import com.nirvana.bookingpayment.payment.domain.PaymentMethod;
 import com.nirvana.bookingpayment.payment.domain.TransactionStatus;
@@ -32,6 +35,7 @@ import lombok.RequiredArgsConstructor;
 class PaymentController {
 
 	private final PreparePaymentUseCase preparePayment;
+	private final GetPaymentDetailUseCase getPaymentDetail;
 	private final PaymentWindowProperties window;
 
 	@PostMapping("/bookings/{bookingUuid}/payments")
@@ -50,6 +54,17 @@ class PaymentController {
 			payment.userUuid(), window.successUrl(), window.failUrl()));
 	}
 
+	@GetMapping("/payments/{paymentUuid}")
+	ApiResponse<PaymentDetail> detail(@PathVariable UUID paymentUuid, @CurrentRequester Requester requester) {
+		if (requester.accountType() == AccountType.OPERATOR) {
+			throw new BusinessException(ErrorCode.FORBIDDEN);
+		}
+		var payment = getPaymentDetail.getPayment(paymentUuid, requester.accountUuid(),
+			requester.accountType() == AccountType.ADMIN);
+		return ApiResponse.success(new PaymentDetail(payment.uuid(), payment.bookingUuid(), payment.method(),
+			payment.amount(), payment.status(), payment.approvedAt()));
+	}
+
 	record PrepareRequest(@NotNull PaymentMethod method) {
 	}
 
@@ -58,4 +73,7 @@ class PaymentController {
 		String successUrl, String failUrl) {
 	}
 
+	record PaymentDetail(UUID paymentUuid, UUID bookingUuid, PaymentMethod method, int amount,
+		TransactionStatus status, LocalDateTime approvedAt) {
+	}
 }

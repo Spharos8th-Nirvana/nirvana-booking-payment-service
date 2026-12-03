@@ -19,4 +19,5 @@ interface PaymentTransactionJpaRepository extends JpaRepository<PaymentTransacti
 	boolean existsByBookingUuidAndTransactionTypeAndStatusIn(
 		String bookingUuid, TransactionType type, Collection<TransactionStatus> statuses);
 
+	Optional<PaymentTransactionJpaEntity> findByUuidAndTransactionType(String uuid, TransactionType type);
 }
