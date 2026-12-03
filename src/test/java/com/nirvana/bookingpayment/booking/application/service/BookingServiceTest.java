@@ -21,6 +21,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
+import com.nirvana.bookingpayment.booking.application.port.in.BookingQuote;
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingCommand;
 import com.nirvana.bookingpayment.booking.application.port.out.LoadSaleReferencePort;
 import com.nirvana.bookingpayment.booking.application.port.out.LoadScheduleInventoryPort;
@@ -159,6 +160,57 @@ class BookingServiceTest {
 		given(loadSaleReferencePort.findPolicyReference(TEMPLE_UUID)).willReturn(Optional.empty());
 
 		assertRejectedBeforeReserve(ErrorCode.BOOKING_POLICY_UNAVAILABLE);
+	}
+
+	@Test
+	void 예약_정보_확인은_단가와_최종_금액과_취소_규정을_주고_좌석을_차감하지_않는다() {
+		BookingQuote quote = service.getBookingQuote(PROGRAM_UUID, SCHEDULE_UUID, 2, 1);
+
+		assertThat(quote.scheduleUuid()).isEqualTo(SCHEDULE_UUID);
+		assertThat(quote.startDate()).isEqualTo(LocalDate.of(2027, 2, 1));
+		assertThat(quote.programTitle()).isEqualTo("주말 템플스테이");
+		assertThat(quote.templeName()).isEqualTo("봉은사");
+		assertThat(quote.adultCount()).isEqualTo(2);
+		assertThat(quote.youthCount()).isEqualTo(1);
+		assertThat(quote.adultPrice()).isEqualTo(80_000);
+		assertThat(quote.youthPrice()).isEqualTo(50_000);
+		assertThat(quote.totalPrice()).isEqualTo(2 * 80_000 + 50_000);
+		assertThat(quote.remainingSeats()).isEqualTo(10);
+		assertThat(quote.refundRules()).isEqualTo(RULES);
+		verifyNoInteractions(reserveScheduleSeatsPort, saveBookingPort);
+	}
+
+	@Test
+	void 예약_정보_확인은_회차가_없으면_SCHEDULE_NOT_FOUND로_거절한다() {
+		given(loadScheduleInventoryPort.findByScheduleUuid(SCHEDULE_UUID)).willReturn(Optional.empty());
+
+		assertErrorCode(() -> service.getBookingQuote(PROGRAM_UUID, SCHEDULE_UUID, 2, 1),
+			ErrorCode.SCHEDULE_NOT_FOUND);
+	}
+
+	@Test
+	void 예약_정보_확인은_사찰이_활성이_아니면_SCHEDULE_NOT_BOOKABLE로_거절한다() {
+		given(loadSaleReferencePort.findTempleGate(TEMPLE_UUID))
+			.willReturn(Optional.of(templeGate(TempleGateStatus.INACTIVE, false)));
+
+		assertErrorCode(() -> service.getBookingQuote(PROGRAM_UUID, SCHEDULE_UUID, 2, 1),
+			ErrorCode.SCHEDULE_NOT_BOOKABLE);
+	}
+
+	@Test
+	void 예약_정보_확인은_회차가_판매_중지면_SCHEDULE_NOT_BOOKABLE로_거절한다() {
+		given(loadScheduleInventoryPort.findByScheduleUuid(SCHEDULE_UUID)).willReturn(Optional.of(inventory(false)));
+
+		assertErrorCode(() -> service.getBookingQuote(PROGRAM_UUID, SCHEDULE_UUID, 2, 1),
+			ErrorCode.SCHEDULE_NOT_BOOKABLE);
+	}
+
+	@Test
+	void 예약_정보_확인은_환불_규정_사본이_없으면_BOOKING_POLICY_UNAVAILABLE로_거절한다() {
+		given(loadSaleReferencePort.findPolicyReference(TEMPLE_UUID)).willReturn(Optional.empty());
+
+		assertErrorCode(() -> service.getBookingQuote(PROGRAM_UUID, SCHEDULE_UUID, 2, 1),
+			ErrorCode.BOOKING_POLICY_UNAVAILABLE);
 	}
 
 	private void assertRejectedBeforeReserve(ErrorCode errorCode) {
