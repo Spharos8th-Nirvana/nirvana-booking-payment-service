@@ -17,8 +17,8 @@ import com.nirvana.bookingpayment.booking.application.port.in.BookingQuote;
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingCommand;
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingUseCase;
 import com.nirvana.bookingpayment.booking.application.port.in.GetBookingQuoteUseCase;
-import com.nirvana.bookingpayment.booking.application.port.in.ListCurrentBookingTermsUseCase;
 import com.nirvana.bookingpayment.booking.application.port.out.LoadBookingPort;
+import com.nirvana.bookingpayment.booking.application.port.out.LoadBookingTermsPort;
 import com.nirvana.bookingpayment.booking.application.port.out.LoadSaleReferencePort;
 import com.nirvana.bookingpayment.booking.application.port.out.LoadScheduleInventoryPort;
 import com.nirvana.bookingpayment.booking.application.port.out.ReserveScheduleSeatsPort;
@@ -49,7 +49,7 @@ public class BookingService implements CreateBookingUseCase, GetBookingQuoteUseC
 	private final ReserveScheduleSeatsPort reserveScheduleSeatsPort;
 	private final LoadBookingPort loadBookingPort;
 	private final SaveBookingPort saveBookingPort;
-	private final ListCurrentBookingTermsUseCase listCurrentBookingTermsUseCase;
+	private final LoadBookingTermsPort loadBookingTermsPort;
 	private final TransactionTemplate transactionTemplate;
 	private final Clock clock;
 
@@ -137,8 +137,8 @@ public class BookingService implements CreateBookingUseCase, GetBookingQuoteUseC
 
 	// 적용 중인 약관마다 동의 여부를 남긴다. 필수 미동의는 도메인이, 적용 중이 아닌 약관 UUID는 여기서 거절한다. (BK-05, BK-07 ③)
 	private void saveTermsAgreements(Booking booking, List<UUID> agreedTermsUuids) {
-		List<BookingTerms> currentTerms = listCurrentBookingTermsUseCase.listCurrentBookingTerms(
-			booking.getProgramUuid());
+		List<BookingTerms> currentTerms = BookingTerms.selectCurrent(
+			loadBookingTermsPort.listActiveForProgram(booking.getProgramUuid()), LocalDateTime.now(clock));
 		List<BookingTermsAgreement> agreements = currentTerms.stream()
 			.map(terms -> BookingTermsAgreement.create(booking.getId(), terms,
 				agreedTermsUuids.contains(terms.getUuid())))

@@ -33,8 +33,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import com.nirvana.bookingpayment.booking.application.port.in.BookingQuote;
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingCommand;
-import com.nirvana.bookingpayment.booking.application.port.in.ListCurrentBookingTermsUseCase;
 import com.nirvana.bookingpayment.booking.application.port.out.LoadBookingPort;
+import com.nirvana.bookingpayment.booking.application.port.out.LoadBookingTermsPort;
 import com.nirvana.bookingpayment.booking.application.port.out.LoadSaleReferencePort;
 import com.nirvana.bookingpayment.booking.application.port.out.LoadScheduleInventoryPort;
 import com.nirvana.bookingpayment.booking.application.port.out.ReserveScheduleSeatsPort;
@@ -79,7 +79,7 @@ class BookingServiceTest {
 	private ReserveScheduleSeatsPort reserveScheduleSeatsPort;
 	private LoadBookingPort loadBookingPort;
 	private SaveBookingPort saveBookingPort;
-	private ListCurrentBookingTermsUseCase listCurrentBookingTermsUseCase;
+	private LoadBookingTermsPort loadBookingTermsPort;
 	private BookingService service;
 
 	@BeforeEach
@@ -89,12 +89,12 @@ class BookingServiceTest {
 		reserveScheduleSeatsPort = mock(ReserveScheduleSeatsPort.class);
 		loadBookingPort = mock(LoadBookingPort.class);
 		saveBookingPort = mock(SaveBookingPort.class);
-		listCurrentBookingTermsUseCase = mock(ListCurrentBookingTermsUseCase.class);
+		loadBookingTermsPort = mock(LoadBookingTermsPort.class);
 		TransactionTemplate transactionTemplate = new TransactionTemplate(mock(PlatformTransactionManager.class));
 		service = new BookingService(loadScheduleInventoryPort, loadSaleReferencePort, reserveScheduleSeatsPort,
-			loadBookingPort, saveBookingPort, listCurrentBookingTermsUseCase, transactionTemplate, FIXED_CLOCK);
+			loadBookingPort, saveBookingPort, loadBookingTermsPort, transactionTemplate, FIXED_CLOCK);
 		given(loadBookingPort.findByIdempotencyKey(USER_UUID, "key-1")).willReturn(Optional.empty());
-		given(listCurrentBookingTermsUseCase.listCurrentBookingTerms(PROGRAM_UUID))
+		given(loadBookingTermsPort.listActiveForProgram(PROGRAM_UUID))
 			.willReturn(List.of(REQUIRED_TERMS, OPTIONAL_TERMS));
 		given(loadScheduleInventoryPort.findByScheduleUuid(SCHEDULE_UUID)).willReturn(Optional.of(inventory(true)));
 		given(loadSaleReferencePort.findTempleGate(TEMPLE_UUID))
