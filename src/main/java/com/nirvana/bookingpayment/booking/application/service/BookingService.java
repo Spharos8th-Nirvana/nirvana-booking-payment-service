@@ -3,18 +3,22 @@ package com.nirvana.bookingpayment.booking.application.service;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.nirvana.bookingpayment.booking.application.port.in.BookingQuote;
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingCommand;
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingUseCase;
 import com.nirvana.bookingpayment.booking.application.port.in.GetBookingQuoteUseCase;
 import com.nirvana.bookingpayment.booking.application.port.in.ListCurrentBookingTermsUseCase;
+import com.nirvana.bookingpayment.booking.application.port.out.LoadBookingPort;
 import com.nirvana.bookingpayment.booking.application.port.out.LoadSaleReferencePort;
 import com.nirvana.bookingpayment.booking.application.port.out.LoadScheduleInventoryPort;
 import com.nirvana.bookingpayment.booking.application.port.out.ReserveScheduleSeatsPort;
@@ -43,14 +47,33 @@ public class BookingService implements CreateBookingUseCase, GetBookingQuoteUseC
 	private final LoadScheduleInventoryPort loadScheduleInventoryPort;
 	private final LoadSaleReferencePort loadSaleReferencePort;
 	private final ReserveScheduleSeatsPort reserveScheduleSeatsPort;
+	private final LoadBookingPort loadBookingPort;
 	private final SaveBookingPort saveBookingPort;
 	private final ListCurrentBookingTermsUseCase listCurrentBookingTermsUseCase;
+	private final TransactionTemplate transactionTemplate;
 	private final Clock clock;
 
-	// 좌석 차감 → 예약 → 참가자·약관 동의 → 상태 이력을 한 트랜잭션에 저장한다. (BK-07 ①~⑤)
+	// 같은 멱등키가 동시에 와서 UNIQUE에 걸리면 롤백된 뒤 먼저 커밋된 예약을 다시 읽어 돌려준다. (BK-07)
 	@Override
-	@Transactional
 	public Booking createBooking(CreateBookingCommand command) {
+		try {
+			return transactionTemplate.execute(status -> findOrPlaceBooking(command));
+		} catch (DataIntegrityViolationException exception) {
+			return findByIdempotencyKey(command).orElseThrow(() -> exception);
+		}
+	}
+
+	// 멱등키로 만든 예약이 있으면 좌석을 다시 차감하지 않고 그 예약을 돌려준다. (BK-07)
+	private Booking findOrPlaceBooking(CreateBookingCommand command) {
+		return findByIdempotencyKey(command).orElseGet(() -> placeBooking(command));
+	}
+
+	private Optional<Booking> findByIdempotencyKey(CreateBookingCommand command) {
+		return loadBookingPort.findByIdempotencyKey(command.userUuid(), command.idempotencyKey());
+	}
+
+	// 좌석 차감 → 예약 → 참가자·약관 동의 → 상태 이력을 한 트랜잭션에 저장한다. (BK-07 ①~⑤)
+	private Booking placeBooking(CreateBookingCommand command) {
 		SaleReferences sale = loadBookableSale(command.scheduleUuid(), command.programUuid());
 		reserveSeats(command);
 		Booking booking = saveBookingPort.save(newBooking(command, sale.inventory(), sale.program(), sale.policy()));

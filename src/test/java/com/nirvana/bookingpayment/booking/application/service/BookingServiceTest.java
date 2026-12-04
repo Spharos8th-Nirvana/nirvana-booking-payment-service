@@ -21,10 +21,13 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.nirvana.bookingpayment.booking.application.port.in.BookingQuote;
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingCommand;
 import com.nirvana.bookingpayment.booking.application.port.in.ListCurrentBookingTermsUseCase;
+import com.nirvana.bookingpayment.booking.application.port.out.LoadBookingPort;
 import com.nirvana.bookingpayment.booking.application.port.out.LoadSaleReferencePort;
 import com.nirvana.bookingpayment.booking.application.port.out.LoadScheduleInventoryPort;
 import com.nirvana.bookingpayment.booking.application.port.out.ReserveScheduleSeatsPort;
@@ -66,7 +69,8 @@ class BookingServiceTest {
 		reserveScheduleSeatsPort = mock(ReserveScheduleSeatsPort.class);
 		saveBookingPort = mock(SaveBookingPort.class);
 		service = new BookingService(loadScheduleInventoryPort, loadSaleReferencePort, reserveScheduleSeatsPort,
-			saveBookingPort, mock(ListCurrentBookingTermsUseCase.class), FIXED_CLOCK);
+			mock(LoadBookingPort.class), saveBookingPort, mock(ListCurrentBookingTermsUseCase.class),
+			new TransactionTemplate(mock(PlatformTransactionManager.class)), FIXED_CLOCK);
 		given(loadScheduleInventoryPort.findByScheduleUuid(SCHEDULE_UUID)).willReturn(Optional.of(inventory(true)));
 		given(loadSaleReferencePort.findTempleGate(TEMPLE_UUID))
 			.willReturn(Optional.of(templeGate(TempleGateStatus.ACTIVE, false)));
