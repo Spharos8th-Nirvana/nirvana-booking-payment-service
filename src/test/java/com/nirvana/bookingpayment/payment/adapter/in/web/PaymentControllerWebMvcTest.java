@@ -1,0 +1,123 @@
+package com.nirvana.bookingpayment.payment.adapter.in.web;
+
+import static com.nirvana.bookingpayment.global.auth.InternalAuthTestHeaders.SECRET_PROPERTY;
+import static com.nirvana.bookingpayment.global.auth.InternalAuthTestHeaders.withAccount;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.util.List;
+import java.util.UUID;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import com.nirvana.bookingpayment.global.auth.AccountType;
+import com.nirvana.bookingpayment.global.exception.BusinessException;
+import com.nirvana.bookingpayment.global.exception.ErrorCode;
+import com.nirvana.bookingpayment.payment.application.port.in.GetPaymentDetailUseCase;
+import com.nirvana.bookingpayment.payment.application.port.in.ListBookingPaymentsUseCase;
+import com.nirvana.bookingpayment.payment.application.port.in.PreparePaymentUseCase;
+
+// 결제 API의 계정 유형 제한과 요청자 전달만 확인한다. DB 연결이 필요 없다.
+@WebMvcTest(controllers = PaymentController.class, properties = SECRET_PROPERTY)
+class PaymentControllerWebMvcTest {
+
+	private static final UUID ACCOUNT_ID = UUID.fromString("3f2504e0-4f89-41d3-9a0c-0305e82c3301");
+	private static final UUID BOOKING_UUID = UUID.fromString("66666666-0000-0000-0000-000000000001");
+	private static final UUID PAYMENT_UUID = UUID.fromString("77777777-0000-0000-0000-000000000001");
+	private static final String PREPARE_BODY = """
+		{ "method": "CARD" }
+		""";
+
+	@Autowired
+	private MockMvc mockMvc;
+
+	@MockitoBean
+	private PreparePaymentUseCase preparePayment;
+
+	@MockitoBean
+	private GetPaymentDetailUseCase getPaymentDetail;
+
+	@MockitoBean
+	private ListBookingPaymentsUseCase listBookingPayments;
+
+	@Test
+	void 결제_준비는_헤더가_없으면_401_UNAUTHORIZED다() throws Exception {
+		mockMvc.perform(post("/bookings/{bookingUuid}/payments", BOOKING_UUID)
+				.contentType(MediaType.APPLICATION_JSON)
+				.header("Idempotency-Key", "key-1")
+				.content(PREPARE_BODY))
+			.andExpect(status().isUnauthorized())
+			.andExpect(jsonPath("$.error.code").value("UNAUTHORIZED"));
+		verifyNoInteractions(preparePayment);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"OPERATOR", "ADMIN"})
+	void 결제_준비는_일반_회원이_아니면_403_FORBIDDEN이다(AccountType accountType) throws Exception {
+		mockMvc.perform(withAccount(post("/bookings/{bookingUuid}/payments", BOOKING_UUID), ACCOUNT_ID, accountType)
+				.contentType(MediaType.APPLICATION_JSON)
+				.header("Idempotency-Key", "key-1")
+				.content(PREPARE_BODY))
+			.andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+		verifyNoInteractions(preparePayment);
+	}
+
+	@Test
+	void 결제_상세는_헤더가_없으면_401_UNAUTHORIZED다() throws Exception {
+		mockMvc.perform(get("/payments/{paymentUuid}", PAYMENT_UUID))
+			.andExpect(status().isUnauthorized())
+			.andExpect(jsonPath("$.error.code").value("UNAUTHORIZED"));
+		verifyNoInteractions(getPaymentDetail);
+	}
+
+	@ParameterizedTest
+	@CsvSource({"USER, false", "ADMIN, true"})
+	void 결제_상세는_요청자_UUID와_관리자_조회_여부를_넘긴다(AccountType accountType, boolean admin) throws Exception {
+		given(getPaymentDetail.getPayment(PAYMENT_UUID, ACCOUNT_ID, admin))
+			.willThrow(new BusinessException(ErrorCode.PAYMENT_NOT_FOUND));
+
+		mockMvc.perform(withAccount(get("/payments/{paymentUuid}", PAYMENT_UUID), ACCOUNT_ID, accountType))
+			.andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.error.code").value("PAYMENT_NOT_FOUND"));
+		verify(getPaymentDetail).getPayment(PAYMENT_UUID, ACCOUNT_ID, admin);
+	}
+
+	@Test
+	void 운영자는_결제_상세와_목록을_볼_수_없다() throws Exception {
+		mockMvc.perform(withAccount(get("/payments/{paymentUuid}", PAYMENT_UUID), ACCOUNT_ID, AccountType.OPERATOR))
+			.andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+		mockMvc.perform(withAccount(get("/bookings/{bookingUuid}/payments", BOOKING_UUID), ACCOUNT_ID,
+				AccountType.OPERATOR))
+			.andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+		verifyNoInteractions(getPaymentDetail, listBookingPayments);
+	}
+
+	@Test
+	void 관리자는_예약의_결제_목록을_관리자로_조회한다() throws Exception {
+		given(listBookingPayments.list(eq(BOOKING_UUID), eq(ACCOUNT_ID), eq(true), anyInt(), anyInt()))
+			.willReturn(new ListBookingPaymentsUseCase.TransactionList(List.of(), 0, 20, 0));
+
+		mockMvc.perform(withAccount(get("/bookings/{bookingUuid}/payments", BOOKING_UUID), ACCOUNT_ID,
+				AccountType.ADMIN))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.data.totalElements").value(0));
+	}
+}

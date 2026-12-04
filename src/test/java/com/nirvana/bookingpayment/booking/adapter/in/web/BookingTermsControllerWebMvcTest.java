@@ -18,9 +18,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import com.nirvana.bookingpayment.booking.application.port.in.ListCurrentBookingTermsUseCase;
 import com.nirvana.bookingpayment.booking.domain.model.BookingTerms;
 import com.nirvana.bookingpayment.booking.domain.model.BookingTermsCode;
+import com.nirvana.bookingpayment.global.auth.InternalAuthTestHeaders;
 
 // 사용자 약관 조회 응답 모양을 확인한다. DB 연결이 필요 없다.
-@WebMvcTest(controllers = BookingTermsController.class)
+@WebMvcTest(controllers = BookingTermsController.class, properties = InternalAuthTestHeaders.SECRET_PROPERTY)
 class BookingTermsControllerWebMvcTest {
 
 	private static final String URL = "/api/v1/booking-terms";

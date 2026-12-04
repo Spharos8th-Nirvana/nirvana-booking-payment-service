@@ -5,11 +5,10 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
-// 컨트롤러의 Requester 파라미터에 붙인다.
-// required = false면 인증 헤더가 둘 다 없을 때 파라미터에 null이 들어온다.
 @Target(ElementType.PARAMETER)
 @Retention(RetentionPolicy.RUNTIME)
-public @interface CurrentRequester {
+public @interface LoginAccount {
 
+	/** 공개 조회는 비로그인도 받되 로그인 여부에 따라 응답이 달라질 수 있어서 null을 허용하는 선택지를 둔다. */
 	boolean required() default true;
 }
