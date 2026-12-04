@@ -7,7 +7,10 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 
-// 예약 금액 계산 규칙을 Spring·DB 없이 확인한다.
+import com.nirvana.bookingpayment.global.exception.BusinessException;
+import com.nirvana.bookingpayment.global.exception.ErrorCode;
+
+// 예약 금액·참가자 단가·숙박형 성별 규칙을 Spring·DB 없이 확인한다.
 class ProgramReferenceTest {
 
 	private static final int ADULT_PRICE = 80_000;
@@ -31,6 +34,44 @@ class ProgramReferenceTest {
 		ProgramReference program = programReference(Integer.MAX_VALUE, YOUTH_PRICE);
 
 		assertThatThrownBy(() -> program.calculateTotalPrice(2, 0)).isInstanceOf(ArithmeticException.class);
+	}
+
+	@Test
+	void 참가자_단가는_구분별_가격이다() {
+		ProgramReference program = programReference(ADULT_PRICE, YOUTH_PRICE);
+
+		assertThat(program.unitPriceOf(ParticipantType.ADULT)).isEqualTo(ADULT_PRICE);
+		assertThat(program.unitPriceOf(ParticipantType.YOUTH)).isEqualTo(YOUTH_PRICE);
+	}
+
+	@Test
+	void 숙박형은_참가자_성별이_없으면_PARTICIPANT_GENDER_REQUIRED다() {
+		ProgramReference overnight = programReference(ProgramReferenceCategory.OVERNIGHT);
+
+		assertThatThrownBy(() -> overnight.validateParticipantGender(null))
+			.isInstanceOf(BusinessException.class)
+			.extracting(e -> ((BusinessException)e).getErrorCode())
+			.isEqualTo(ErrorCode.PARTICIPANT_GENDER_REQUIRED);
+		overnight.validateParticipantGender(Gender.MALE);
+	}
+
+	@Test
+	void 당일형은_참가자_성별이_없어도_된다() {
+		programReference(ProgramReferenceCategory.DAY).validateParticipantGender(null);
+	}
+
+	private ProgramReference programReference(ProgramReferenceCategory category) {
+		return ProgramReference.builder()
+			.programUuid(UUID.randomUUID())
+			.templeUuid(UUID.randomUUID())
+			.templeName("봉은사")
+			.name("템플스테이")
+			.category(category)
+			.adultPrice(ADULT_PRICE)
+			.youthPrice(YOUTH_PRICE)
+			.status(ProgramReferenceStatus.ACTIVE)
+			.sourceVersion(1L)
+			.build();
 	}
 
 	private ProgramReference programReference(int adultPrice, int youthPrice) {
