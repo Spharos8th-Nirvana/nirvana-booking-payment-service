@@ -94,6 +94,33 @@ class BookingQuoteControllerWebMvcTest {
 	}
 
 	@Test
+	void 인원수가_100을_넘으면_400이고_필드별_사유를_담는다() throws Exception {
+		mockMvc.perform(get(URL)
+				.param("programUuid", PROGRAM_UUID.toString())
+				.param("scheduleUuid", SCHEDULE_UUID.toString())
+				.param("adultCount", "101")
+				.param("youthCount", "101"))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+			.andExpect(jsonPath("$.error.details[?(@.field == 'adultCount')]").exists())
+			.andExpect(jsonPath("$.error.details[?(@.field == 'youthCount')]").exists());
+		verifyNoInteractions(getBookingQuoteUseCase);
+	}
+
+	@Test
+	void 인원수가_100이면_통과한다() throws Exception {
+		given(getBookingQuoteUseCase.getBookingQuote(PROGRAM_UUID, SCHEDULE_UUID, 100, 100)).willReturn(quote());
+
+		mockMvc.perform(get(URL)
+				.param("programUuid", PROGRAM_UUID.toString())
+				.param("scheduleUuid", SCHEDULE_UUID.toString())
+				.param("adultCount", "100")
+				.param("youthCount", "100"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.success").value(true));
+	}
+
+	@Test
 	void 판매_불가_회차면_409와_SCHEDULE_NOT_BOOKABLE이다() throws Exception {
 		given(getBookingQuoteUseCase.getBookingQuote(PROGRAM_UUID, SCHEDULE_UUID, 1, 0))
 			.willThrow(new BusinessException(ErrorCode.SCHEDULE_NOT_BOOKABLE));
