@@ -3,6 +3,7 @@ package com.nirvana.bookingpayment.booking.adapter.in.web.dto;
 import java.util.UUID;
 
 import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 
@@ -14,12 +15,18 @@ public record GetBookingQuoteRequest(
 	UUID scheduleUuid,
 	@NotNull(message = "성인 인원수를 입력해주세요.")
 	@Min(value = 0, message = "성인 인원수는 0 이상이어야 합니다.")
+	@Max(value = GetBookingQuoteRequest.HEADCOUNT_MAX,
+		message = "성인 인원수는 " + GetBookingQuoteRequest.HEADCOUNT_MAX + " 이하여야 합니다.")
 	Integer adultCount,
 	@NotNull(message = "청소년 인원수를 입력해주세요.")
 	@Min(value = 0, message = "청소년 인원수는 0 이상이어야 합니다.")
+	@Max(value = GetBookingQuoteRequest.HEADCOUNT_MAX,
+		message = "청소년 인원수는 " + GetBookingQuoteRequest.HEADCOUNT_MAX + " 이하여야 합니다.")
 	Integer youthCount
 ) {
 
+	// 공개 API라 금액 계산이 넘치지 않게 막는 상한. 요구사항에 없는 임시값이다.
+	public static final int HEADCOUNT_MAX = 100;
 	private static final int MIN_HEADCOUNT = 1;
 
 	@AssertTrue(message = "인원은 " + MIN_HEADCOUNT + "명 이상이어야 합니다.")
