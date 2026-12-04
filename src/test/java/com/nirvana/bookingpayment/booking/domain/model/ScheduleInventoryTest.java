@@ -63,48 +63,21 @@ class ScheduleInventoryTest {
 	}
 
 	@Test
-	void 좌석을_차감하면_예약_좌석이_늘고_잔여_인원이_준다() {
-		ScheduleInventory inventory = createInventory(CAPACITY);
-
-		inventory.reserveSeats(3);
-
-		assertThat(inventory.getReservedCount()).isEqualTo(3);
-		assertThat(inventory.calculateRemainingSeats()).isEqualTo(7);
+	void 잔여_인원은_정원에서_예약_좌석을_뺀_값이다() {
+		assertThat(inventoryWithReserved(3).calculateRemainingSeats()).isEqualTo(7);
 	}
 
 	@Test
-	void 잔여_인원과_같은_인원은_차감할_수_있다() {
+	void 인원이_1보다_작으면_반환을_거절한다() {
 		ScheduleInventory inventory = createInventory(CAPACITY);
 
-		inventory.reserveSeats(CAPACITY);
-
-		assertThat(inventory.calculateRemainingSeats()).isZero();
-	}
-
-	@Test
-	void 잔여_인원보다_많이_차감하면_SCHEDULE_SEATS_INSUFFICIENT로_거절하고_값은_그대로다() {
-		ScheduleInventory inventory = createInventory(CAPACITY);
-		inventory.reserveSeats(8);
-
-		assertThatThrownBy(() -> inventory.reserveSeats(3))
-			.isInstanceOf(BusinessException.class)
-			.extracting(e -> ((BusinessException)e).getErrorCode())
-			.isEqualTo(ErrorCode.SCHEDULE_SEATS_INSUFFICIENT);
-		assertThat(inventory.getReservedCount()).isEqualTo(8);
-	}
-
-	@Test
-	void 인원이_1보다_작으면_차감과_반환을_거절한다() {
-		ScheduleInventory inventory = createInventory(CAPACITY);
-
-		assertThatThrownBy(() -> inventory.reserveSeats(0)).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> inventory.releaseSeats(0)).isInstanceOf(IllegalArgumentException.class);
 		assertThatThrownBy(() -> inventory.releaseSeats(-1)).isInstanceOf(IllegalArgumentException.class);
 	}
 
 	@Test
 	void 좌석을_반환하면_예약_좌석이_준다() {
-		ScheduleInventory inventory = createInventory(CAPACITY);
-		inventory.reserveSeats(5);
+		ScheduleInventory inventory = inventoryWithReserved(5);
 
 		inventory.releaseSeats(2);
 
@@ -113,8 +86,7 @@ class ScheduleInventoryTest {
 
 	@Test
 	void 예약_좌석보다_많이_반환해도_0_아래로_내려가지_않는다() {
-		ScheduleInventory inventory = createInventory(CAPACITY);
-		inventory.reserveSeats(2);
+		ScheduleInventory inventory = inventoryWithReserved(2);
 
 		inventory.releaseSeats(5);
 
@@ -141,6 +113,21 @@ class ScheduleInventoryTest {
 
 	private ScheduleInventory createInventory(int capacity) {
 		return ScheduleInventory.create(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), START_DATE, capacity);
+	}
+
+	private ScheduleInventory inventoryWithReserved(int reservedCount) {
+		return ScheduleInventory.builder()
+			.id(1L)
+			.scheduleUuid(UUID.randomUUID())
+			.programUuid(UUID.randomUUID())
+			.templeUuid(UUID.randomUUID())
+			.startDate(START_DATE)
+			.capacity(CAPACITY)
+			.saleVersion(1)
+			.reservedCount(reservedCount)
+			.bookable(true)
+			.version(0)
+			.build();
 	}
 
 	private ScheduleInventory restoreInventory(boolean bookable) {

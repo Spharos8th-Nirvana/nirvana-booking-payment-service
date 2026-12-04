@@ -122,11 +122,16 @@ class ScheduleInventoryPersistenceAdapterTest {
 	}
 
 	private ScheduleInventory save(UUID programUuid, LocalDate startDate, int capacity, int reserved) {
-		ScheduleInventory inventory = ScheduleInventory.create(
-			UUID.randomUUID(), programUuid, TEMPLE_UUID, startDate, capacity);
-		if (reserved > 0) {
-			inventory.reserveSeats(reserved);
-		}
+		ScheduleInventory inventory = ScheduleInventory.builder()
+			.scheduleUuid(UUID.randomUUID())
+			.programUuid(programUuid)
+			.templeUuid(TEMPLE_UUID)
+			.startDate(startDate)
+			.capacity(capacity)
+			.saleVersion(1)
+			.reservedCount(reserved)
+			.bookable(true)
+			.build();
 		repository.saveAndFlush(mapper.toJpaEntity(inventory));
 		return inventory;
 	}

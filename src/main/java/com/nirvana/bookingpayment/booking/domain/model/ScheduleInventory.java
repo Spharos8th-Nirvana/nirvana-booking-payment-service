@@ -9,7 +9,7 @@ import com.nirvana.bookingpayment.global.exception.ErrorCode;
 import lombok.Builder;
 import lombok.Getter;
 
-// 회차 재고. 좌석 차감·반환과 정원 반영 규칙을 가진다. (BK-02, BK-07, BK-48)
+// 회차 재고. 판매 가능 확인, 좌석 반환, 정원 반영 규칙을 가진다. 좌석 차감은 조건부 UPDATE가 한다. (BK-02, BK-07, BK-48)
 // saleVersion은 값만 들고 있고 규칙에서 쓰지 않는다.
 @Getter
 public class ScheduleInventory {
@@ -72,15 +72,6 @@ public class ScheduleInventory {
 		if (!bookable) {
 			throw new BusinessException(ErrorCode.SCHEDULE_NOT_BOOKABLE);
 		}
-	}
-
-	// 차감 뒤 예약 좌석이 정원을 넘으면 거절한다. (BK-07)
-	public void reserveSeats(int headcount) {
-		validateHeadcount(headcount);
-		if (headcount > calculateRemainingSeats()) {
-			throw new BusinessException(ErrorCode.SCHEDULE_SEATS_INSUFFICIENT);
-		}
-		reservedCount += headcount;
 	}
 
 	// 반환은 상태와 관계없이 하므로 0 아래로 내려가지 않게 막는다. (BK-13, BK-25)

@@ -31,9 +31,14 @@ class ScheduleAvailabilityServiceTest {
 
 	@Test
 	void 프로그램과_기간으로_읽은_회차_재고를_그대로_돌려준다() {
-		ScheduleInventory inventory = ScheduleInventory.create(
-			UUID.randomUUID(), PROGRAM_UUID, UUID.randomUUID(), FROM, 10);
-		inventory.reserveSeats(4);
+		ScheduleInventory inventory = ScheduleInventory.builder()
+			.scheduleUuid(UUID.randomUUID())
+			.programUuid(PROGRAM_UUID)
+			.templeUuid(UUID.randomUUID())
+			.startDate(FROM)
+			.capacity(10)
+			.reservedCount(4)
+			.build();
 		given(loadScheduleInventoryPort.listByProgram(PROGRAM_UUID, FROM, TO)).willReturn(List.of(inventory));
 
 		List<ScheduleInventory> result = service.listScheduleAvailability(PROGRAM_UUID, FROM, TO);
