@@ -15,9 +15,9 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.nirvana.bookingpayment.global.auth.AccountType;
-import com.nirvana.bookingpayment.global.auth.CurrentRequester;
-import com.nirvana.bookingpayment.global.auth.Requester;
-import com.nirvana.bookingpayment.global.auth.UserOnly;
+import com.nirvana.bookingpayment.global.auth.CurrentAccount;
+import com.nirvana.bookingpayment.global.auth.LoginAccount;
+import com.nirvana.bookingpayment.global.auth.RequireAccountType;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
 import com.nirvana.bookingpayment.global.response.ApiResponse;
@@ -27,6 +27,7 @@ import com.nirvana.bookingpayment.payment.application.port.in.PreparePaymentUseC
 import com.nirvana.bookingpayment.payment.domain.PaymentMethod;
 import com.nirvana.bookingpayment.payment.domain.TransactionStatus;
 
+import io.swagger.v3.oas.annotations.Parameter;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import lombok.RequiredArgsConstructor;
@@ -42,14 +43,15 @@ class PaymentController {
 	private final PaymentWindowProperties window;
 
 	@PostMapping("/bookings/{bookingUuid}/payments")
-	@UserOnly
+	@RequireAccountType(AccountType.USER)
 	@ResponseStatus(HttpStatus.CREATED)
-	ApiResponse<PreparedResponse> prepare(@PathVariable UUID bookingUuid, @CurrentRequester Requester requester,
+	ApiResponse<PreparedResponse> prepare(@PathVariable UUID bookingUuid,
+		@Parameter(hidden = true) @LoginAccount CurrentAccount account,
 		@RequestHeader("Idempotency-Key") String key, @Valid @RequestBody PrepareRequest request) {
 		if (key.isBlank() || key.length() > 100) {
 			throw new BusinessException(ErrorCode.VALIDATION_FAILED);
 		}
-		var result = preparePayment.prepare(bookingUuid, requester.accountUuid(), request.method(), key);
+		var result = preparePayment.prepare(bookingUuid, account.accountId(), request.method(), key);
 		var payment = result.transaction();
 		// 결제 준비 응답은 최초 상태를 반환하고 현재 상태는 상세 조회에서 제공한다.
 		return ApiResponse.success(new PreparedResponse(payment.uuid(), payment.bookingUuid(), payment.orderId(),
@@ -58,25 +60,26 @@ class PaymentController {
 	}
 
 	@GetMapping("/payments/{paymentUuid}")
-	ApiResponse<PaymentDetail> detail(@PathVariable UUID paymentUuid, @CurrentRequester Requester requester) {
-		var payment = getPaymentDetail.getPayment(paymentUuid, requester.accountUuid(),
-			canReadAsAdmin(requester));
+	ApiResponse<PaymentDetail> detail(@PathVariable UUID paymentUuid,
+		@Parameter(hidden = true) @LoginAccount CurrentAccount account) {
+		var payment = getPaymentDetail.getPayment(paymentUuid, account.accountId(),
+			canReadAsAdmin(account));
 		return ApiResponse.success(new PaymentDetail(payment.uuid(), payment.bookingUuid(), payment.method(),
 			payment.amount(), payment.status(), payment.approvedAt()));
 	}
 
 	@GetMapping("/bookings/{bookingUuid}/payments")
 	ApiResponse<ListBookingPaymentsUseCase.TransactionList> list(@PathVariable UUID bookingUuid,
-		@CurrentRequester Requester requester, Pageable pageable) {
-		return ApiResponse.success(listBookingPayments.list(bookingUuid, requester.accountUuid(),
-			canReadAsAdmin(requester), pageable.getPageNumber(), pageable.getPageSize()));
+		@Parameter(hidden = true) @LoginAccount CurrentAccount account, Pageable pageable) {
+		return ApiResponse.success(listBookingPayments.list(bookingUuid, account.accountId(),
+			canReadAsAdmin(account), pageable.getPageNumber(), pageable.getPageSize()));
 	}
 
-	private boolean canReadAsAdmin(Requester requester) {
-		if (requester.accountType() == AccountType.OPERATOR) {
+	private boolean canReadAsAdmin(CurrentAccount account) {
+		if (account.accountType() == AccountType.OPERATOR) {
 			throw new BusinessException(ErrorCode.FORBIDDEN);
 		}
-		return requester.accountType() == AccountType.ADMIN;
+		return account.accountType() == AccountType.ADMIN;
 	}
 
 	record PrepareRequest(@NotNull PaymentMethod method) {
