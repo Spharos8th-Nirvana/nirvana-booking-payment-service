@@ -1,7 +1,6 @@
 package com.nirvana.bookingpayment.payment.adapter.out.persistence;
 
 import java.util.Collection;
-import java.util.Collection;
 import java.util.Optional;
 
 import org.springframework.data.domain.Page;
@@ -31,6 +30,16 @@ interface PaymentTransactionJpaRepository extends JpaRepository<PaymentTransacti
 
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	Optional<PaymentTransactionJpaEntity> findLockedByUuidAndTransactionType(String uuid, TransactionType type);
+
+	@Modifying
+	@Query("""
+		update PaymentTransactionJpaEntity t
+		set t.paymentKey = :paymentKey, t.status = :unknown,
+		    t.updatedAt = current_timestamp, t.version = t.version + 1
+		where t.uuid = :uuid and t.transactionType = :type and t.status = :ready and t.paymentKey is null
+		""")
+	int claimApproval(String uuid, String paymentKey, TransactionType type, TransactionStatus ready,
+		TransactionStatus unknown);
 
 	@Modifying
 	@Query("""
