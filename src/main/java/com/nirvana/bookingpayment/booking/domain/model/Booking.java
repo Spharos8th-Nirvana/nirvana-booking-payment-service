@@ -102,6 +102,14 @@ public class Booking {
 			contactRegion, contactEmail, requestNote, expiresAt, idempotencyKey, policySetUuid, null, refundPolicySnapshot, null);
 	}
 
+	// 같은 멱등키 재요청은 회차와 인원이 처음 요청과 같아야 기존 예약을 돌려준다. (BK-07)
+	public void validateSameRequest(UUID scheduleUuid, int adultCount, int youthCount) {
+		if (!this.scheduleUuid.equals(scheduleUuid) || this.adultCount != adultCount
+			|| this.youthCount != youthCount) {
+			throw new BusinessException(ErrorCode.BOOKING_IDEMPOTENCY_KEY_REUSED);
+		}
+	}
+
 	// 좌석 차감·반환에 쓰는 총 인원이다. (BK-07, BK-13)
 	public int calculateHeadcount() {
 		return adultCount + youthCount;

@@ -71,8 +71,13 @@ public class BookingService implements CreateBookingUseCase, GetBookingQuoteUseC
 		return findByIdempotencyKey(command).orElseGet(() -> placeBooking(command));
 	}
 
+	// 같은 키로 만든 예약이 있으면 내용이 같은지 확인한 뒤 돌려준다. 다르면 409다. (BK-07)
 	private Optional<Booking> findByIdempotencyKey(CreateBookingCommand command) {
-		return loadBookingPort.findByIdempotencyKey(command.userUuid(), command.idempotencyKey());
+		Optional<Booking> existing = loadBookingPort.findByIdempotencyKey(command.userUuid(),
+			command.idempotencyKey());
+		existing.ifPresent(booking -> booking.validateSameRequest(command.scheduleUuid(), command.adultCount(),
+			command.youthCount()));
+		return existing;
 	}
 
 	// 확인을 모두 끝낸 뒤 좌석 차감 → 예약 → 참가자·약관 동의 → 상태 이력을 한 트랜잭션에 저장한다. (BK-07 ①~⑤)
