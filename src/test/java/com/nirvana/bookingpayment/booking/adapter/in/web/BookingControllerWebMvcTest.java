@@ -109,6 +109,19 @@ class BookingControllerWebMvcTest {
 	}
 
 	@Test
+	void 같은_멱등키로_다른_예약을_신청하면_409와_BOOKING_IDEMPOTENCY_KEY_REUSED다() throws Exception {
+		given(createBookingUseCase.createBooking(any()))
+			.willThrow(new BusinessException(ErrorCode.BOOKING_IDEMPOTENCY_KEY_REUSED));
+
+		mockMvc.perform(asUser(post(URL)).content(VALID_BODY))
+			.andExpect(status().isConflict())
+			.andExpect(jsonPath("$.success").value(false))
+			.andExpect(jsonPath("$.data").doesNotExist())
+			.andExpect(jsonPath("$.error.code").value("BOOKING_IDEMPOTENCY_KEY_REUSED"))
+			.andExpect(jsonPath("$.error.message").value("같은 요청 키로 다른 예약을 신청할 수 없습니다."));
+	}
+
+	@Test
 	void 적용_중이_아닌_약관을_보내면_404와_TERMS_NOT_FOUND다() throws Exception {
 		given(createBookingUseCase.createBooking(any())).willThrow(new BusinessException(ErrorCode.TERMS_NOT_FOUND));
 

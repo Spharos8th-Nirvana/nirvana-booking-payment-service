@@ -78,7 +78,8 @@ class GlobalExceptionHandlerTest {
 		"BOOKING_NOT_CONFIRMED, 409",
 		"SCHEDULE_NOT_ENDED, 409",
 		"SCHEDULE_NOT_STARTED, 409",
-		"BOOKING_NOT_CORRECTABLE, 409"
+		"BOOKING_NOT_CORRECTABLE, 409",
+		"BOOKING_IDEMPOTENCY_KEY_REUSED, 409"
 	})
 	void 예약_에러코드는_정한_상태코드와_공통_실패_응답을_준다(ErrorCode errorCode, int expectedStatus) throws Exception {
 		mockMvc.perform(get("/test/business/{code}", errorCode.name()))

@@ -134,6 +134,25 @@ class BookingTest {
 		assertThat(booking.getStatus()).isEqualTo(status);
 	}
 
+	@Test
+	void 같은_회차와_인원이면_같은_요청이다() {
+		Booking booking = placeBooking(2, 1);
+
+		booking.validateSameRequest(booking.getScheduleUuid(), 2, 1);
+	}
+
+	@Test
+	void 회차나_인원이_다르면_BOOKING_IDEMPOTENCY_KEY_REUSED로_거절한다() {
+		Booking booking = placeBooking(2, 1);
+
+		assertErrorCode(() -> booking.validateSameRequest(UUID.randomUUID(), 2, 1),
+			ErrorCode.BOOKING_IDEMPOTENCY_KEY_REUSED);
+		assertErrorCode(() -> booking.validateSameRequest(booking.getScheduleUuid(), 1, 1),
+			ErrorCode.BOOKING_IDEMPOTENCY_KEY_REUSED);
+		assertErrorCode(() -> booking.validateSameRequest(booking.getScheduleUuid(), 2, 0),
+			ErrorCode.BOOKING_IDEMPOTENCY_KEY_REUSED);
+	}
+
 	private void assertErrorCode(Runnable action, ErrorCode errorCode) {
 		assertThatThrownBy(action::run)
 			.isInstanceOf(BusinessException.class)

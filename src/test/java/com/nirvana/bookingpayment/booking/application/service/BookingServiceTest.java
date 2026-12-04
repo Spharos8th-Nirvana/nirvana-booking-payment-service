@@ -322,6 +322,55 @@ class BookingServiceTest {
 	}
 
 	@Test
+	void 같은_멱등키에_같은_회차와_인원이면_기존_예약을_돌려준다() {
+		Booking existing = withId(placedBooking());
+		given(loadBookingPort.findByIdempotencyKey(USER_UUID, "key-1")).willReturn(Optional.of(existing));
+
+		assertThat(service.createBooking(command(2, 1))).isSameAs(existing);
+		verifyNoInteractions(reserveScheduleSeatsPort);
+		verify(saveBookingPort, never()).save(any());
+	}
+
+	@Test
+	void 같은_멱등키에_다른_회차면_BOOKING_IDEMPOTENCY_KEY_REUSED로_거절하고_좌석과_저장은_건드리지_않는다() {
+		given(loadBookingPort.findByIdempotencyKey(USER_UUID, "key-1"))
+			.willReturn(Optional.of(withId(placedBooking(UUID.randomUUID(), 2, 1))));
+
+		assertErrorCode(() -> service.createBooking(command(2, 1)), ErrorCode.BOOKING_IDEMPOTENCY_KEY_REUSED);
+		verifyNoInteractions(reserveScheduleSeatsPort);
+		verify(saveBookingPort, never()).save(any());
+	}
+
+	@Test
+	void 같은_멱등키에_다른_인원이면_BOOKING_IDEMPOTENCY_KEY_REUSED로_거절하고_좌석과_저장은_건드리지_않는다() {
+		given(loadBookingPort.findByIdempotencyKey(USER_UUID, "key-1"))
+			.willReturn(Optional.of(withId(placedBooking(SCHEDULE_UUID, 1, 1))));
+
+		assertErrorCode(() -> service.createBooking(command(2, 1)), ErrorCode.BOOKING_IDEMPOTENCY_KEY_REUSED);
+		verifyNoInteractions(reserveScheduleSeatsPort);
+		verify(saveBookingPort, never()).save(any());
+	}
+
+	@Test
+	void 좌석_부족_뒤_다시_읽은_예약의_내용이_다르면_BOOKING_IDEMPOTENCY_KEY_REUSED다() {
+		given(loadBookingPort.findByIdempotencyKey(USER_UUID, "key-1"))
+			.willReturn(Optional.empty(), Optional.of(withId(placedBooking(UUID.randomUUID(), 2, 1))));
+		given(reserveScheduleSeatsPort.reserveSeats(SCHEDULE_UUID, 3)).willReturn(false);
+
+		assertErrorCode(() -> service.createBooking(command(2, 1)), ErrorCode.BOOKING_IDEMPOTENCY_KEY_REUSED);
+		verify(saveBookingPort, never()).save(any());
+	}
+
+	@Test
+	void UNIQUE_충돌_뒤_다시_읽은_예약의_내용이_다르면_BOOKING_IDEMPOTENCY_KEY_REUSED다() {
+		given(loadBookingPort.findByIdempotencyKey(USER_UUID, "key-1"))
+			.willReturn(Optional.empty(), Optional.of(withId(placedBooking(SCHEDULE_UUID, 1, 0))));
+		willThrow(new DataIntegrityViolationException("UK_bookings_user_idempotency")).given(saveBookingPort).save(any());
+
+		assertErrorCode(() -> service.createBooking(command(2, 1)), ErrorCode.BOOKING_IDEMPOTENCY_KEY_REUSED);
+	}
+
+	@Test
 	void UNIQUE_충돌인데_같은_멱등키_예약이_없으면_원래_예외를_그대로_던진다() {
 		DataIntegrityViolationException violation = new DataIntegrityViolationException("other");
 		willThrow(violation).given(saveBookingPort).save(any());
@@ -466,15 +515,19 @@ class BookingServiceTest {
 	}
 
 	private Booking placedBooking() {
+		return placedBooking(SCHEDULE_UUID, 2, 1);
+	}
+
+	private Booking placedBooking(UUID scheduleUuid, int adultCount, int youthCount) {
 		return Booking.placeBuilder()
 			.bookingNumber("BK20270105ABCD2345")
-			.scheduleUuid(SCHEDULE_UUID)
+			.scheduleUuid(scheduleUuid)
 			.userUuid(USER_UUID)
 			.programUuid(PROGRAM_UUID)
 			.templeUuid(TEMPLE_UUID)
 			.programTitle("주말 템플스테이")
-			.adultCount(2)
-			.youthCount(1)
+			.adultCount(adultCount)
+			.youthCount(youthCount)
 			.totalPrice(210_000)
 			.contactName("홍길동")
 			.contactPhone("01012345678")
