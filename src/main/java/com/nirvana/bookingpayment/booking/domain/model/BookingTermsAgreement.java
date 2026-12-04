@@ -21,9 +21,8 @@ public class BookingTermsAgreement {
 		this.agreed = agreed;
 	}
 
-	// 필수 약관 미동의는 기록하지 않고 거절한다. (BK-05, BK-07)
+	// 동의 여부를 그대로 남긴다. 필수 미동의 거절은 신청 전 BookingTerms.validateAgreements가 한다. (BK-05)
 	public static BookingTermsAgreement create(Long bookingId, BookingTerms terms, boolean agreed) {
-		terms.validateAgreed(agreed);
 		return new BookingTermsAgreement(null, bookingId, terms.getId(), agreed);
 	}
 }

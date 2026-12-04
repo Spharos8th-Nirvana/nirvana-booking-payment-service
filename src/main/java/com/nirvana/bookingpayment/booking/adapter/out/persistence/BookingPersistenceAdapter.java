@@ -1,0 +1,61 @@
+package com.nirvana.bookingpayment.booking.adapter.out.persistence;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import org.springframework.stereotype.Component;
+
+import com.nirvana.bookingpayment.booking.application.port.out.LoadBookingPort;
+import com.nirvana.bookingpayment.booking.application.port.out.SaveBookingPort;
+import com.nirvana.bookingpayment.booking.domain.model.Booking;
+import com.nirvana.bookingpayment.booking.domain.model.BookingParticipant;
+import com.nirvana.bookingpayment.booking.domain.model.BookingStatusHistory;
+import com.nirvana.bookingpayment.booking.domain.model.BookingTermsAgreement;
+
+import lombok.RequiredArgsConstructor;
+
+// 예약 조회·저장 포트를 JPA로 구현한다.
+@Component
+@RequiredArgsConstructor
+public class BookingPersistenceAdapter implements LoadBookingPort, SaveBookingPort {
+
+	private final BookingJpaRepository bookingJpaRepository;
+	private final BookingParticipantJpaRepository bookingParticipantJpaRepository;
+	private final BookingTermsAgreementJpaRepository bookingTermsAgreementJpaRepository;
+	private final BookingStatusHistoryJpaRepository bookingStatusHistoryJpaRepository;
+	private final BookingMapper bookingMapper;
+	private final BookingParticipantMapper bookingParticipantMapper;
+	private final BookingTermsAgreementMapper bookingTermsAgreementMapper;
+	private final BookingStatusHistoryMapper bookingStatusHistoryMapper;
+
+	@Override
+	public Optional<Booking> findByIdempotencyKey(UUID userUuid, String idempotencyKey) {
+		return bookingJpaRepository.findByUserUuidAndIdempotencyKey(userUuid, idempotencyKey)
+			.map(bookingMapper::toDomain);
+	}
+
+	@Override
+	public Booking save(Booking booking) {
+		return bookingMapper.toDomain(bookingJpaRepository.save(bookingMapper.toJpaEntity(booking)));
+	}
+
+	@Override
+	public void saveParticipants(List<BookingParticipant> participants) {
+		bookingParticipantJpaRepository.saveAll(participants.stream()
+			.map(bookingParticipantMapper::toJpaEntity)
+			.toList());
+	}
+
+	@Override
+	public void saveTermsAgreements(List<BookingTermsAgreement> agreements) {
+		bookingTermsAgreementJpaRepository.saveAll(agreements.stream()
+			.map(bookingTermsAgreementMapper::toJpaEntity)
+			.toList());
+	}
+
+	@Override
+	public void saveStatusHistory(BookingStatusHistory history) {
+		bookingStatusHistoryJpaRepository.save(bookingStatusHistoryMapper.toJpaEntity(history));
+	}
+}

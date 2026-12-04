@@ -39,7 +39,7 @@ Config Repo 연결 시 서비스 설정 파일 이름: `booking-payment-service.
 
 ### 로컬 DB (MySQL)
 
-local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합니다. 아래 값은 로컬 전용 기본값입니다.
+local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합니다. 아래 컨테이너 계정(`booking`/`booking`)은 로컬 전용 예시값입니다.
 
 1. MySQL 컨테이너를 실행합니다.
 
@@ -57,10 +57,48 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
    docker exec -i booking-mysql mysql -ubooking -pbooking nirvana_booking < <schema-dir>/07_booking.sql
    ```
 
-3. `./gradlew bootRun` 후 `GET /actuator/health`의 `db`가 `UP`인지 확인합니다.
+3. (선택) 로컬 테스트 데이터(`db/local-seed.sql`)를 넣습니다. 앱은 이 파일을 자동 실행하지 않습니다. 여러 번 실행해도 되며, 실행할 때마다 아래 값으로 되돌아갑니다.
 
-- 접속 정보는 환경변수 `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`로 바꿀 수 있습니다.
+   ```bash
+   docker exec -i booking-mysql mysql -ubooking -pbooking nirvana_booking < db/local-seed.sql
+   ```
+
+   | 테이블 | 데이터 |
+   | --- | --- |
+   | `templeGates` | 사찰 2곳: `…0001` ACTIVE·예약 가능, `…0002` ACTIVE·`statusChanging`(예약 불가) |
+   | `programReferences` | 프로그램 3개: 1번 사찰 OVERNIGHT(성인 80,000 / 청소년 50,000)·DAY(30,000 / 20,000), 2번 사찰 OVERNIGHT(70,000 / 40,000) |
+   | `policyReferences` | 사찰마다 환불 규정 1개(2개): 7일 전까지 100%, 3일 전까지 50% |
+   | `scheduleInventory` | 회차 4개(실행일 기준 30~33일 뒤, 정원/예약 수): 1번 사찰 여유 20/0, 거의 마감 10/9, 마감 5/5. 2번 사찰 여유 20/0(사찰 상태 변경 중이라 예약 거절 시험용) |
+   | `bookingTerms` | 공통 약관 3개: `PRIVACY_REQUIRED` 적용 중(필수), `THIRD_PARTY_PROVISION` 적용 예정(필수), `PRIVACY_OPTIONAL` 초안(선택, `effectiveAt` NULL) |
+
+   예약 데이터는 넣지 않습니다. UUID는 파일 안의 고정값(사찰 `11111111-…`, 프로그램 `22222222-…`, 회차 `44444444-…`)을 씁니다.
+
+4. 레포 루트에 `.env`를 만들고 1번의 계정을 넣습니다. `.env`는 커밋하지 않습니다.
+
+   ```bash
+   cp .env.example .env   # DB_USERNAME=booking, DB_PASSWORD=booking, INTERNAL_TOKEN_SECRET(32자 이상) 입력
+   ```
+
+5. `./gradlew bootRun` 후 `GET /actuator/health`의 `db`가 `UP`인지 확인합니다.
+
+- `DB_USERNAME`, `DB_PASSWORD`는 기본값이 없어 필수입니다. `.env`나 환경변수로 넣습니다(환경변수가 우선).
+- `INTERNAL_TOKEN_SECRET`은 게이트웨이와 같은 내부 인증 시크릿입니다. 없거나 32자 미만이면 앱이 뜨지 않습니다.
+- `DB_HOST`, `DB_PORT`는 환경변수로 바꿀 수 있습니다(기본값 `localhost`, `13308`).
 - JPA `ddl-auto`는 `validate`입니다. 테이블은 DDL로 만들고 애플리케이션이 생성하지 않습니다.
+
+## 요청 인증
+
+요청은 게이트웨이를 거쳐 들어옵니다. 공통 내부 인증 필터(`global/auth`, [nirvana-internal-auth-filter](https://github.com/Spharos8th-Nirvana/nirvana-internal-auth-filter))가 헤더를 확인합니다. (AUTH-36)
+
+| 받은 헤더 | 결과 |
+| --- | --- |
+| 헤더 없음(비로그인) | 통과. 로그인 필요 API는 401 `UNAUTHORIZED` |
+| `X-Internal-Token` + `X-User-Id` + `X-Account-Type` | 통과. 컨트롤러는 `@LoginAccount CurrentAccount`로 받음 |
+| 시크릿 없음·다름, 신원 헤더 하나만 있음·형식 틀림 | 401 `INVALID_INTERNAL_TOKEN` |
+| `@RequireAccountType`과 계정 유형이 다름 | 403 `FORBIDDEN` |
+| `/actuator/**`, `/v3/api-docs/**`, `/swagger-ui/**` | 검사 안 함 |
+
+로컬에서 직접 호출할 때는 `.env`의 `INTERNAL_TOKEN_SECRET` 값을 `X-Internal-Token`에 넣습니다.
 
 ## 빌드·테스트
 

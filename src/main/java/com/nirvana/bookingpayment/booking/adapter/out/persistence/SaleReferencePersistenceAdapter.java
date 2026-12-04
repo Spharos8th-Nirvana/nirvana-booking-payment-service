@@ -1,0 +1,41 @@
+package com.nirvana.bookingpayment.booking.adapter.out.persistence;
+
+import java.util.Optional;
+import java.util.UUID;
+
+import org.springframework.stereotype.Component;
+
+import com.nirvana.bookingpayment.booking.application.port.out.LoadSaleReferencePort;
+import com.nirvana.bookingpayment.booking.domain.model.PolicyReference;
+import com.nirvana.bookingpayment.booking.domain.model.ProgramReference;
+import com.nirvana.bookingpayment.booking.domain.model.TempleGate;
+
+import lombok.RequiredArgsConstructor;
+
+// 사찰·가격·환불 규정 사본 조회 포트를 JPA로 구현한다.
+@Component
+@RequiredArgsConstructor
+public class SaleReferencePersistenceAdapter implements LoadSaleReferencePort {
+
+	private final TempleGateJpaRepository templeGateJpaRepository;
+	private final ProgramReferenceJpaRepository programReferenceJpaRepository;
+	private final PolicyReferenceJpaRepository policyReferenceJpaRepository;
+	private final TempleGateMapper templeGateMapper;
+	private final ProgramReferenceMapper programReferenceMapper;
+	private final PolicyReferenceMapper policyReferenceMapper;
+
+	@Override
+	public Optional<TempleGate> findTempleGate(UUID templeUuid) {
+		return templeGateJpaRepository.findById(templeUuid).map(templeGateMapper::toDomain);
+	}
+
+	@Override
+	public Optional<ProgramReference> findProgramReference(UUID programUuid) {
+		return programReferenceJpaRepository.findById(programUuid).map(programReferenceMapper::toDomain);
+	}
+
+	@Override
+	public Optional<PolicyReference> findPolicyReference(UUID templeUuid) {
+		return policyReferenceJpaRepository.findById(templeUuid).map(policyReferenceMapper::toDomain);
+	}
+}

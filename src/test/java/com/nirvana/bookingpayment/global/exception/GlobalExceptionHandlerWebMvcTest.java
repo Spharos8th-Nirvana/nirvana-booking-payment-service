@@ -10,6 +10,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.micrometer.observation.autoconfigure.ObservationAutoConfiguration;
@@ -24,20 +26,25 @@ import org.springframework.http.MediaType;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.nirvana.bookingpayment.global.auth.InternalAuthException;
+import com.nirvana.bookingpayment.global.auth.InternalAuthTestHeaders;
 import com.nirvana.bookingpayment.global.response.ApiResponse;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 // 실제 앱과 같은 MVC 설정(404 처리, 메시지 변환, 검증)으로 오류 응답을 확인한다. MVC 슬라이스라 DB 연결이 필요 없다.
 // @WebMvcTest는 트레이싱 자동 설정을 띄우지 않으므로, Trace ID 생성·전달에 필요한 자동 설정만 직접 가져온다.
-@WebMvcTest(controllers = GlobalExceptionHandlerWebMvcTest.TestController.class)
+@WebMvcTest(controllers = GlobalExceptionHandlerWebMvcTest.TestController.class,
+	properties = InternalAuthTestHeaders.SECRET_PROPERTY)
 @Import(GlobalExceptionHandlerWebMvcTest.TestController.class)
 @ImportAutoConfiguration({
 	ObservationAutoConfiguration.class,
@@ -166,6 +173,18 @@ class GlobalExceptionHandlerWebMvcTest {
 			.andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
 	}
 
+	@Test
+	void 쿼리_DTO_형_변환에_실패하면_details에_입력값과_타입_이름_없이_고정_문구를_준다() throws Exception {
+		String body = mockMvc.perform(get("/test/query").param("count", "abc"))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+			.andExpect(jsonPath("$.error.details[0].field").value("count"))
+			.andExpect(jsonPath("$.error.details[0].reason").value("형식이 올바르지 않습니다."))
+			.andReturn().getResponse().getContentAsString();
+
+		assertThat(body).doesNotContain("abc", "java.lang", "Failed to convert");
+	}
+
 	// 표에 없는 4xx는 상태코드를 유지하고 INVALID_REQUEST로 응답한다.
 	@Test
 	void 지원하지_않는_Content_Type은_415를_유지하고_INVALID_REQUEST로_응답한다() throws Exception {
@@ -192,6 +211,21 @@ class GlobalExceptionHandlerWebMvcTest {
 		assertThat(body).doesNotContain(INTERNAL_DETAIL, "IllegalStateException", "at com.nirvana");
 	}
 
+	// catch-all(Exception.class)보다 이 핸들러가 먼저 잡아야 500이 아니라 401·403이 나간다.
+	@ParameterizedTest
+	@CsvSource({
+		"INVALID_INTERNAL_TOKEN, 401, INVALID_INTERNAL_TOKEN",
+		"UNAUTHORIZED, 401, UNAUTHORIZED",
+		"FORBIDDEN, 403, FORBIDDEN"
+	})
+	void 내부_인증_실패는_사유에_맞는_상태코드와_코드로_응답한다(String reason, int status, String code) throws Exception {
+		mockMvc.perform(get("/test/internal-auth").param("reason", reason).header("traceparent", TRACEPARENT))
+			.andExpect(status().is(status))
+			.andExpect(jsonPath("$.success").value(false))
+			.andExpect(jsonPath("$.error.code").value(code))
+			.andExpect(jsonPath("$.error.traceId").value(TRACE_ID));
+	}
+
 	record TestRequest(
 		@NotBlank(message = "제목을 입력해주세요.")
 		String title,
@@ -200,8 +234,19 @@ class GlobalExceptionHandlerWebMvcTest {
 	) {
 	}
 
+	record TestQuery(
+		@NotNull(message = "개수를 입력해주세요.")
+		Integer count
+	) {
+	}
+
 	@RestController
 	static class TestController {
+
+		@GetMapping("/test/query")
+		ApiResponse<Integer> query(@Valid @ModelAttribute TestQuery query) {
+			return ApiResponse.success(query.count());
+		}
 
 		@GetMapping("/test/success")
 		ApiResponse<String> success() {
@@ -216,6 +261,11 @@ class GlobalExceptionHandlerWebMvcTest {
 		@GetMapping("/test/param")
 		ApiResponse<Integer> param(@RequestParam int count) {
 			return ApiResponse.success(count);
+		}
+
+		@GetMapping("/test/internal-auth")
+		ApiResponse<Void> internalAuth(@RequestParam InternalAuthException.Reason reason) {
+			throw new InternalAuthException(reason);
 		}
 
 		@GetMapping("/test/unexpected")

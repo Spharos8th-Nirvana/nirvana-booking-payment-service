@@ -39,6 +39,17 @@ class BookingTest {
 	}
 
 	@Test
+	void 연락처는_하이픈을_빼고_숫자만_저장한다() {
+		Booking booking = Booking.placeBuilder()
+			.adultCount(1)
+			.contactPhone("010-1234-5678")
+			.placedAt(PLACED_AT)
+			.build();
+
+		assertThat(booking.getContactPhone()).isEqualTo("01012345678");
+	}
+
+	@Test
 	void 기한_전_승인이면_확정하고_결제_UUID를_남긴다() {
 		Booking booking = placeBooking(1, 0);
 		UUID paymentUuid = UUID.randomUUID();
@@ -121,6 +132,25 @@ class BookingTest {
 		assertErrorCode(booking::complete, ErrorCode.BOOKING_NOT_CONFIRMED);
 		assertErrorCode(booking::markNoShow, ErrorCode.BOOKING_NOT_CONFIRMED);
 		assertThat(booking.getStatus()).isEqualTo(status);
+	}
+
+	@Test
+	void 같은_회차와_인원이면_같은_요청이다() {
+		Booking booking = placeBooking(2, 1);
+
+		booking.validateSameRequest(booking.getScheduleUuid(), 2, 1);
+	}
+
+	@Test
+	void 회차나_인원이_다르면_BOOKING_IDEMPOTENCY_KEY_REUSED로_거절한다() {
+		Booking booking = placeBooking(2, 1);
+
+		assertErrorCode(() -> booking.validateSameRequest(UUID.randomUUID(), 2, 1),
+			ErrorCode.BOOKING_IDEMPOTENCY_KEY_REUSED);
+		assertErrorCode(() -> booking.validateSameRequest(booking.getScheduleUuid(), 1, 1),
+			ErrorCode.BOOKING_IDEMPOTENCY_KEY_REUSED);
+		assertErrorCode(() -> booking.validateSameRequest(booking.getScheduleUuid(), 2, 0),
+			ErrorCode.BOOKING_IDEMPOTENCY_KEY_REUSED);
 	}
 
 	private void assertErrorCode(Runnable action, ErrorCode errorCode) {

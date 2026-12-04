@@ -1,0 +1,242 @@
+package com.nirvana.bookingpayment.booking.adapter.in.web;
+
+import static com.nirvana.bookingpayment.global.auth.InternalAuthTestHeaders.SECRET_PROPERTY;
+import static com.nirvana.bookingpayment.global.auth.InternalAuthTestHeaders.withAccount;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.LocalDateTime;
+import java.util.UUID;
+
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingCommand;
+import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingUseCase;
+import com.nirvana.bookingpayment.booking.domain.model.Booking;
+import com.nirvana.bookingpayment.booking.domain.model.BookingStatus;
+import com.nirvana.bookingpayment.global.auth.AccountType;
+import com.nirvana.bookingpayment.global.auth.InternalAuthFilter;
+import com.nirvana.bookingpayment.global.config.JacksonTimeConfig;
+import com.nirvana.bookingpayment.global.exception.BusinessException;
+import com.nirvana.bookingpayment.global.exception.ErrorCode;
+
+// 예약 신청 API의 권한, 요청 검증, 응답 형식을 확인한다. DB 연결이 필요 없다.
+@WebMvcTest(controllers = BookingController.class, properties = SECRET_PROPERTY)
+@Import(JacksonTimeConfig.class)
+class BookingControllerWebMvcTest {
+
+	private static final String URL = "/api/v1/bookings";
+	private static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
+	private static final UUID USER_UUID = UUID.fromString("3f2504e0-4f89-41d3-9a0c-0305e82c3301");
+	private static final UUID PROGRAM_UUID = UUID.fromString("22222222-0000-0000-0000-000000000001");
+	private static final UUID SCHEDULE_UUID = UUID.fromString("44444444-0000-0000-0000-000000000001");
+	private static final UUID BOOKING_UUID = UUID.fromString("66666666-0000-0000-0000-000000000001");
+	private static final String VALID_BODY = """
+		{
+		  "programUuid": "22222222-0000-0000-0000-000000000001",
+		  "scheduleUuid": "44444444-0000-0000-0000-000000000001",
+		  "adultCount": 1,
+		  "youthCount": 1,
+		  "contactName": "홍길동",
+		  "contactPhone": "010-1234-5678",
+		  "participants": [
+		    {"representative": true, "name": "홍길동", "age": 30, "type": "ADULT"},
+		    {"representative": false, "name": "홍길순", "age": 15, "type": "YOUTH"}
+		  ],
+		  "agreedTermsUuids": ["55555555-0000-0000-0000-000000000001"]
+		}
+		""";
+
+	@Autowired
+	private MockMvc mockMvc;
+
+	@MockitoBean
+	private CreateBookingUseCase createBookingUseCase;
+
+	@Test
+	void 사용자가_예약을_신청하면_201이고_예약번호_상태_금액_결제_만료_시각을_준다() throws Exception {
+		given(createBookingUseCase.createBooking(any())).willReturn(savedBooking());
+
+		mockMvc.perform(asUser(post(URL)).content(VALID_BODY))
+			.andExpect(status().isCreated())
+			.andExpect(jsonPath("$.success").value(true))
+			.andExpect(jsonPath("$.data.bookingUuid").value(BOOKING_UUID.toString()))
+			.andExpect(jsonPath("$.data.bookingNumber").value("BK20270105ABCD2345"))
+			.andExpect(jsonPath("$.data.status").value("PENDING_PAYMENT"))
+			.andExpect(jsonPath("$.data.totalPrice").value(130000))
+			.andExpect(jsonPath("$.data.paymentExpiresAt").value("2027-01-05T04:00:00Z"))
+			.andExpect(jsonPath("$.error").doesNotExist());
+
+		ArgumentCaptor<CreateBookingCommand> command = ArgumentCaptor.forClass(CreateBookingCommand.class);
+		verify(createBookingUseCase).createBooking(command.capture());
+		assertThat(command.getValue().userUuid()).isEqualTo(USER_UUID);
+		assertThat(command.getValue().idempotencyKey()).isEqualTo("key-1");
+		assertThat(command.getValue().programUuid()).isEqualTo(PROGRAM_UUID);
+		assertThat(command.getValue().scheduleUuid()).isEqualTo(SCHEDULE_UUID);
+		assertThat(command.getValue().calculateHeadcount()).isEqualTo(2);
+		assertThat(command.getValue().participants())
+			.extracting(CreateBookingCommand.Participant::name, CreateBookingCommand.Participant::representative)
+			.containsExactly(tuple("홍길동", true), tuple("홍길순", false));
+		assertThat(command.getValue().agreedTermsUuids())
+			.containsExactly(UUID.fromString("55555555-0000-0000-0000-000000000001"));
+	}
+
+	@Test
+	void 필수_약관에_동의하지_않으면_400과_REQUIRED_TERMS_NOT_AGREED다() throws Exception {
+		given(createBookingUseCase.createBooking(any()))
+			.willThrow(new BusinessException(ErrorCode.REQUIRED_TERMS_NOT_AGREED));
+
+		mockMvc.perform(asUser(post(URL)).content(VALID_BODY))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.success").value(false))
+			.andExpect(jsonPath("$.data").doesNotExist())
+			.andExpect(jsonPath("$.error.code").value("REQUIRED_TERMS_NOT_AGREED"))
+			.andExpect(jsonPath("$.error.message").value("필수 약관에 동의해주세요."))
+			.andExpect(jsonPath("$.error.details").doesNotExist());
+	}
+
+	@Test
+	void 같은_멱등키로_다른_예약을_신청하면_409와_BOOKING_IDEMPOTENCY_KEY_REUSED다() throws Exception {
+		given(createBookingUseCase.createBooking(any()))
+			.willThrow(new BusinessException(ErrorCode.BOOKING_IDEMPOTENCY_KEY_REUSED));
+
+		mockMvc.perform(asUser(post(URL)).content(VALID_BODY))
+			.andExpect(status().isConflict())
+			.andExpect(jsonPath("$.success").value(false))
+			.andExpect(jsonPath("$.data").doesNotExist())
+			.andExpect(jsonPath("$.error.code").value("BOOKING_IDEMPOTENCY_KEY_REUSED"))
+			.andExpect(jsonPath("$.error.message").value("같은 요청 키로 다른 예약을 신청할 수 없습니다."));
+	}
+
+	@Test
+	void 적용_중이_아닌_약관을_보내면_404와_TERMS_NOT_FOUND다() throws Exception {
+		given(createBookingUseCase.createBooking(any())).willThrow(new BusinessException(ErrorCode.TERMS_NOT_FOUND));
+
+		mockMvc.perform(asUser(post(URL)).content(VALID_BODY))
+			.andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.error.code").value("TERMS_NOT_FOUND"));
+	}
+
+	@Test
+	void 요청_값이_틀리면_400이고_필드별_사유를_담는다() throws Exception {
+		String invalidBody = """
+			{
+			  "programUuid": null,
+			  "scheduleUuid": "44444444-0000-0000-0000-000000000001",
+			  "adultCount": 1,
+			  "youthCount": 0,
+			  "contactName": "홍",
+			  "contactPhone": "02-123",
+			  "participants": [],
+			  "agreedTermsUuids": []
+			}
+			""";
+
+		mockMvc.perform(asUser(post(URL)).content(invalidBody))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+			.andExpect(jsonPath("$.error.details[?(@.field == 'programUuid')]").exists())
+			.andExpect(jsonPath("$.error.details[?(@.field == 'contactName')]").exists())
+			.andExpect(jsonPath("$.error.details[?(@.field == 'contactPhone')]").exists())
+			.andExpect(jsonPath("$.error.details[?(@.field == 'participantCountMatched')]").exists());
+		verifyNoInteractions(createBookingUseCase);
+	}
+
+	@Test
+	void 멱등키_헤더가_없으면_400이다() throws Exception {
+		mockMvc.perform(withAccount(post(URL), USER_UUID, AccountType.USER)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(VALID_BODY))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.success").value(false));
+		verifyNoInteractions(createBookingUseCase);
+	}
+
+	@Test
+	void 멱등키가_100자를_넘으면_VALIDATION_FAILED다() throws Exception {
+		mockMvc.perform(asUser(post(URL)).header(IDEMPOTENCY_KEY_HEADER, "k".repeat(101)).content(VALID_BODY))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+		verifyNoInteractions(createBookingUseCase);
+	}
+
+	@Test
+	void 인증_헤더가_없으면_401이다() throws Exception {
+		mockMvc.perform(post(URL)
+				.contentType(MediaType.APPLICATION_JSON)
+				.header(IDEMPOTENCY_KEY_HEADER, "key-1")
+				.content(VALID_BODY))
+			.andExpect(status().isUnauthorized())
+			.andExpect(jsonPath("$.error.code").value("UNAUTHORIZED"));
+		verifyNoInteractions(createBookingUseCase);
+	}
+
+	@Test
+	void 내부_시크릿_없이_신원_헤더만_오면_401_INVALID_INTERNAL_TOKEN이다() throws Exception {
+		mockMvc.perform(post(URL)
+				.contentType(MediaType.APPLICATION_JSON)
+				.header(InternalAuthFilter.USER_ID, USER_UUID.toString())
+				.header(InternalAuthFilter.ACCOUNT_TYPE, "USER")
+				.header(IDEMPOTENCY_KEY_HEADER, "key-1")
+				.content(VALID_BODY))
+			.andExpect(status().isUnauthorized())
+			.andExpect(jsonPath("$.error.code").value("INVALID_INTERNAL_TOKEN"));
+		verifyNoInteractions(createBookingUseCase);
+	}
+
+	@Test
+	void 일반_회원이_아니면_403이다() throws Exception {
+		mockMvc.perform(withAccount(post(URL), USER_UUID, AccountType.OPERATOR)
+				.contentType(MediaType.APPLICATION_JSON)
+				.header(IDEMPOTENCY_KEY_HEADER, "key-1")
+				.content(VALID_BODY))
+			.andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+		verifyNoInteractions(createBookingUseCase);
+	}
+
+	@Test
+	void 좌석이_부족하면_409와_SCHEDULE_SEATS_INSUFFICIENT다() throws Exception {
+		given(createBookingUseCase.createBooking(any()))
+			.willThrow(new BusinessException(ErrorCode.SCHEDULE_SEATS_INSUFFICIENT));
+
+		mockMvc.perform(asUser(post(URL)).content(VALID_BODY))
+			.andExpect(status().isConflict())
+			.andExpect(jsonPath("$.error.code").value("SCHEDULE_SEATS_INSUFFICIENT"));
+	}
+
+	private MockHttpServletRequestBuilder asUser(MockHttpServletRequestBuilder request) {
+		return withAccount(request, USER_UUID, AccountType.USER)
+			.contentType(MediaType.APPLICATION_JSON)
+			.header(IDEMPOTENCY_KEY_HEADER, "key-1");
+	}
+
+	private Booking savedBooking() {
+		return Booking.builder()
+			.id(1L)
+			.uuid(BOOKING_UUID)
+			.bookingNumber("BK20270105ABCD2345")
+			.adultCount(1)
+			.youthCount(1)
+			.totalPrice(130_000)
+			.status(BookingStatus.PENDING_PAYMENT)
+			.expiresAt(LocalDateTime.of(2027, 1, 5, 4, 0, 0))
+			.version(0)
+			.build();
+	}
+}

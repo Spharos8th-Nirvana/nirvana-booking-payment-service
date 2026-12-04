@@ -3,6 +3,9 @@ package com.nirvana.bookingpayment.booking.domain.model;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
+import com.nirvana.bookingpayment.global.exception.BusinessException;
+import com.nirvana.bookingpayment.global.exception.ErrorCode;
+
 import lombok.Builder;
 import lombok.Getter;
 
@@ -38,5 +41,22 @@ public class ProgramReference {
 		this.adminSuspended = adminSuspended;
 		this.sourceVersion = sourceVersion;
 		this.updatedAt = updatedAt;
+	}
+
+	// 예약 금액 = 성인 수 × 성인가 + 청소년 수 × 청소년가. 클라이언트 금액은 쓰지 않는다. (BK-04, BK-07)
+	public int calculateTotalPrice(int adultCount, int youthCount) {
+		return Math.addExact(Math.multiplyExact(adultCount, adultPrice), Math.multiplyExact(youthCount, youthPrice));
+	}
+
+	// 참가자 한 명에게 적용하는 구분별 단가다. (BK-04)
+	public int unitPriceOf(ParticipantType type) {
+		return type == ParticipantType.ADULT ? adultPrice : youthPrice;
+	}
+
+	// 숙박형은 객실 배정에 성별이 필요하다. (BK-04)
+	public void validateParticipantGender(Gender gender) {
+		if (category == ProgramReferenceCategory.OVERNIGHT && gender == null) {
+			throw new BusinessException(ErrorCode.PARTICIPANT_GENDER_REQUIRED);
+		}
 	}
 }

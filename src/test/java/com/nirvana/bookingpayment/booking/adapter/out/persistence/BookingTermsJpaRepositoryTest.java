@@ -3,6 +3,7 @@ package com.nirvana.bookingpayment.booking.adapter.out.persistence;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -66,8 +67,64 @@ class BookingTermsJpaRepositoryTest {
 		assertThat(found.getCreatedAt()).isNotNull();
 	}
 
+	@Test
+	void 활성_약관_조회는_공통_약관과_해당_프로그램_약관만_읽는다() {
+		UUID programUuid = UUID.randomUUID();
+		BookingTerms common = saveTerms(null, true);
+		BookingTerms program = saveTerms(programUuid, true);
+		saveTerms(UUID.randomUUID(), true);
+		saveTerms(null, false);
+		entityManager.clear();
+
+		List<UUID> found = repository.findActiveForProgram(programUuid).stream()
+			.map(BookingTermsJpaEntity::getUuid)
+			.toList();
+
+		assertThat(found).containsExactlyInAnyOrder(common.getUuid(), program.getUuid());
+	}
+
+	@Test
+	void 프로그램_없이_조회하면_활성_공통_약관만_읽는다() {
+		BookingTerms common = saveTerms(null, true);
+		saveTerms(UUID.randomUUID(), true);
+		entityManager.clear();
+
+		List<UUID> found = repository.findActiveForProgram(null).stream()
+			.map(BookingTermsJpaEntity::getUuid)
+			.toList();
+
+		assertThat(found).containsExactly(common.getUuid());
+	}
+
+	@Test
+	void UUID로_약관을_찾는다() {
+		BookingTerms saved = saveTerms(null, true);
+		entityManager.clear();
+
+		assertThat(repository.findByUuid(saved.getUuid())).isPresent();
+		assertThat(repository.findByUuid(UUID.randomUUID())).isEmpty();
+	}
+
+	private BookingTerms saveTerms(UUID programUuid, boolean active) {
+		BookingTerms terms = BookingTerms.builder()
+			.uuid(UUID.randomUUID())
+			.programUuid(programUuid)
+			.code(BookingTermsCode.PRIVACY_REQUIRED)
+			.title("제목")
+			.content("본문")
+			.version("1.0")
+			.required(true)
+			.active(active)
+			.effectiveAt(EFFECTIVE_AT)
+			.createdBy(UUID.randomUUID())
+			.updatedBy(UUID.randomUUID())
+			.build();
+		repository.saveAndFlush(mapper.toJpaEntity(terms));
+		return terms;
+	}
+
 	private BookingTerms createTerms() {
 		return BookingTerms.create(UUID.randomUUID(), BookingTermsCode.PRIVACY_REQUIRED, "개인정보 수집·이용 동의", "본문",
-			"1.0", true, EFFECTIVE_AT, UUID.randomUUID());
+			"1.0", true, EFFECTIVE_AT, UUID.randomUUID(), EFFECTIVE_AT.minusDays(1));
 	}
 }
