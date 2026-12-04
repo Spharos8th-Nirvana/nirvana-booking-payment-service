@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
@@ -144,6 +145,66 @@ class BookingTermsTest {
 			.build();
 
 		assertThat(terms.isInEffect(EFFECTIVE_AT.plusDays(1))).isFalse();
+	}
+
+	@Test
+	void 적용_중인_약관은_코드마다_프로그램_약관과_최신_버전을_고른다() {
+		BookingTerms commonOld = savedTerms(1L, null, BookingTermsCode.PRIVACY_REQUIRED, true, EFFECTIVE_AT);
+		BookingTerms commonNew = savedTerms(2L, null, BookingTermsCode.PRIVACY_REQUIRED, true, EFFECTIVE_AT.plusDays(1));
+		BookingTerms program = savedTerms(3L, UUID.randomUUID(), BookingTermsCode.THIRD_PARTY_PROVISION, true,
+			EFFECTIVE_AT);
+		BookingTerms common = savedTerms(4L, null, BookingTermsCode.THIRD_PARTY_PROVISION, true, EFFECTIVE_AT.plusDays(1));
+		BookingTerms scheduled = savedTerms(5L, null, BookingTermsCode.PRIVACY_OPTIONAL, false, EFFECTIVE_AT.plusDays(9));
+
+		List<BookingTerms> current = BookingTerms.selectCurrent(
+			List.of(commonOld, commonNew, program, common, scheduled), EFFECTIVE_AT.plusDays(2));
+
+		assertThat(current).containsExactlyInAnyOrder(commonNew, program);
+	}
+
+	@Test
+	void 적용_중인_필수_약관에_모두_동의하면_통과한다() {
+		BookingTerms required = savedTerms(1L, null, BookingTermsCode.PRIVACY_REQUIRED, true, EFFECTIVE_AT);
+		BookingTerms optional = savedTerms(2L, null, BookingTermsCode.PRIVACY_OPTIONAL, false, EFFECTIVE_AT);
+
+		assertThatCode(() -> BookingTerms.validateAgreements(List.of(required, optional), List.of(required.getUuid())))
+			.doesNotThrowAnyException();
+	}
+
+	@Test
+	void 적용_중인_필수_약관이_빠지면_REQUIRED_TERMS_NOT_AGREED다() {
+		BookingTerms required = savedTerms(1L, null, BookingTermsCode.PRIVACY_REQUIRED, true, EFFECTIVE_AT);
+		BookingTerms optional = savedTerms(2L, null, BookingTermsCode.PRIVACY_OPTIONAL, false, EFFECTIVE_AT);
+
+		assertThatThrownBy(() -> BookingTerms.validateAgreements(List.of(required, optional),
+			List.of(optional.getUuid())))
+			.isInstanceOf(BusinessException.class)
+			.extracting(e -> ((BusinessException)e).getErrorCode())
+			.isEqualTo(ErrorCode.REQUIRED_TERMS_NOT_AGREED);
+	}
+
+	@Test
+	void 적용_중이_아닌_약관에_동의하면_TERMS_NOT_FOUND다() {
+		BookingTerms required = savedTerms(1L, null, BookingTermsCode.PRIVACY_REQUIRED, true, EFFECTIVE_AT);
+
+		assertThatThrownBy(() -> BookingTerms.validateAgreements(List.of(required),
+			List.of(required.getUuid(), UUID.randomUUID())))
+			.isInstanceOf(BusinessException.class)
+			.extracting(e -> ((BusinessException)e).getErrorCode())
+			.isEqualTo(ErrorCode.TERMS_NOT_FOUND);
+	}
+
+	private BookingTerms savedTerms(Long id, UUID programUuid, BookingTermsCode code, boolean required,
+		LocalDateTime effectiveAt) {
+		return BookingTerms.builder()
+			.id(id)
+			.uuid(UUID.randomUUID())
+			.programUuid(programUuid)
+			.code(code)
+			.required(required)
+			.active(true)
+			.effectiveAt(effectiveAt)
+			.build();
 	}
 
 	private BookingTerms createTermsAt(LocalDateTime effectiveAt, LocalDateTime now) {

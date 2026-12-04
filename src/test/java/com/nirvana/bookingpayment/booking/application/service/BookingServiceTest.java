@@ -233,30 +233,40 @@ class BookingServiceTest {
 	}
 
 	@Test
-	void 필수_약관에_동의하지_않으면_REQUIRED_TERMS_NOT_AGREED로_거절하고_동의를_저장하지_않는다() {
+	void 필수_약관에_동의하지_않으면_좌석을_차감하기_전에_REQUIRED_TERMS_NOT_AGREED로_거절한다() {
 		CreateBookingCommand withoutRequired = command(2, 1, List.of(OPTIONAL_TERMS.getUuid()));
 
 		assertErrorCode(() -> service.createBooking(withoutRequired), ErrorCode.REQUIRED_TERMS_NOT_AGREED);
+		verify(reserveScheduleSeatsPort, never()).reserveSeats(any(), anyInt());
+		verify(saveBookingPort, never()).save(any());
 		verify(saveBookingPort, never()).saveTermsAgreements(any());
-		verify(saveBookingPort, never()).saveStatusHistory(any());
 	}
 
 	@Test
-	void 적용_중이_아닌_약관_UUID를_보내면_TERMS_NOT_FOUND로_거절한다() {
+	void 좌석_부족이_아닌_거절은_멱등키를_다시_읽지_않는다() {
+		CreateBookingCommand withoutRequired = command(2, 1, List.of(OPTIONAL_TERMS.getUuid()));
+
+		assertErrorCode(() -> service.createBooking(withoutRequired), ErrorCode.REQUIRED_TERMS_NOT_AGREED);
+		verify(loadBookingPort, times(1)).findByIdempotencyKey(USER_UUID, "key-1");
+	}
+
+	@Test
+	void 적용_중이_아닌_약관_UUID를_보내면_좌석을_차감하기_전에_TERMS_NOT_FOUND로_거절한다() {
 		CreateBookingCommand withUnknown = command(2, 1, List.of(REQUIRED_TERMS.getUuid(), UUID.randomUUID()));
 
 		assertErrorCode(() -> service.createBooking(withUnknown), ErrorCode.TERMS_NOT_FOUND);
-		verify(saveBookingPort, never()).saveTermsAgreements(any());
+		verify(reserveScheduleSeatsPort, never()).reserveSeats(any(), anyInt());
+		verify(saveBookingPort, never()).save(any());
 	}
 
 	@Test
-	void 숙박형인데_참가자_성별이_없으면_PARTICIPANT_GENDER_REQUIRED로_거절한다() {
+	void 숙박형인데_참가자_성별이_없으면_좌석을_차감하기_전에_PARTICIPANT_GENDER_REQUIRED로_거절한다() {
 		CreateBookingCommand noGender = command(PROGRAM_UUID, List.of(participant(true, null, ParticipantType.ADULT)),
 			List.of(REQUIRED_TERMS.getUuid()));
-		given(reserveScheduleSeatsPort.reserveSeats(SCHEDULE_UUID, 1)).willReturn(true);
 
 		assertErrorCode(() -> service.createBooking(noGender), ErrorCode.PARTICIPANT_GENDER_REQUIRED);
-		verify(saveBookingPort, never()).saveParticipants(any());
+		verify(reserveScheduleSeatsPort, never()).reserveSeats(any(), anyInt());
+		verify(saveBookingPort, never()).save(any());
 	}
 
 	@Test
