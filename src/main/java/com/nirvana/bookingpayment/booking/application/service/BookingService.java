@@ -53,12 +53,12 @@ public class BookingService implements CreateBookingUseCase, GetBookingQuoteUseC
 	private final TransactionTemplate transactionTemplate;
 	private final Clock clock;
 
-	// 같은 멱등키가 동시에 와서 UNIQUE에 걸리면 롤백된 뒤 먼저 커밋된 예약을 다시 읽어 돌려준다. (BK-07)
+	// 같은 멱등키 동시 요청은 UNIQUE 충돌·좌석 마감으로 롤백될 수 있어, 트랜잭션 밖에서 다시 읽어 먼저 커밋된 예약을 돌려준다. (BK-07)
 	@Override
 	public Booking createBooking(CreateBookingCommand command) {
 		try {
 			return transactionTemplate.execute(status -> findOrPlaceBooking(command));
-		} catch (DataIntegrityViolationException exception) {
+		} catch (DataIntegrityViolationException | BusinessException exception) {
 			return findByIdempotencyKey(command).orElseThrow(() -> exception);
 		}
 	}

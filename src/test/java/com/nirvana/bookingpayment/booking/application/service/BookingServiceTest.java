@@ -291,6 +291,27 @@ class BookingServiceTest {
 	}
 
 	@Test
+	void 같은_멱등키가_동시에_와서_좌석_차감이_0줄이면_먼저_저장된_예약을_돌려준다() {
+		Booking existing = withId(placedBooking());
+		given(loadBookingPort.findByIdempotencyKey(USER_UUID, "key-1"))
+			.willReturn(Optional.empty(), Optional.of(existing));
+		given(reserveScheduleSeatsPort.reserveSeats(SCHEDULE_UUID, 3)).willReturn(false);
+
+		Booking result = service.createBooking(command(2, 1));
+
+		assertThat(result).isSameAs(existing);
+		verify(saveBookingPort, never()).save(any());
+	}
+
+	@Test
+	void 좌석_차감이_0줄이고_다시_읽어도_예약이_없으면_SCHEDULE_SEATS_INSUFFICIENT다() {
+		given(reserveScheduleSeatsPort.reserveSeats(SCHEDULE_UUID, 3)).willReturn(false);
+
+		assertErrorCode(() -> service.createBooking(command(2, 1)), ErrorCode.SCHEDULE_SEATS_INSUFFICIENT);
+		verify(loadBookingPort, times(2)).findByIdempotencyKey(USER_UUID, "key-1");
+	}
+
+	@Test
 	void UNIQUE_충돌인데_같은_멱등키_예약이_없으면_원래_예외를_그대로_던진다() {
 		DataIntegrityViolationException violation = new DataIntegrityViolationException("other");
 		willThrow(violation).given(saveBookingPort).save(any());
