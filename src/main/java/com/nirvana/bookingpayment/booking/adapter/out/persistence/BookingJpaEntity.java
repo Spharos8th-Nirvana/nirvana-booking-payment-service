@@ -19,6 +19,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import jakarta.persistence.Version;
 import lombok.AccessLevel;
 import lombok.Builder;
@@ -28,7 +29,8 @@ import lombok.NoArgsConstructor;
 // bookings 테이블 모양만 맡는다. 규칙은 도메인 Booking에 있다.
 @Getter
 @Entity
-@Table(name = "bookings")
+@Table(name = "bookings", uniqueConstraints = @UniqueConstraint(name = "UK_bookings_user_idempotency",
+	columnNames = {"userUuid", "idempotencyKey"}))
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class BookingJpaEntity extends BaseTimeEntity {
 

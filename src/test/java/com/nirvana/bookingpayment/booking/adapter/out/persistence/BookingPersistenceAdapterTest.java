@@ -1,6 +1,7 @@
 package com.nirvana.bookingpayment.booking.adapter.out.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
 import java.time.LocalDateTime;
@@ -12,6 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
 
 import com.nirvana.bookingpayment.booking.domain.model.Booking;
 import com.nirvana.bookingpayment.booking.domain.model.BookingParticipant;
@@ -23,7 +25,7 @@ import com.nirvana.bookingpayment.booking.domain.model.ParticipantType;
 import com.nirvana.bookingpayment.booking.domain.model.UpdateByType;
 import com.nirvana.bookingpayment.global.config.JpaAuditingConfig;
 
-// 예약과 자식 행 저장, 멱등키 조회가 되는지 H2로 확인한다. 외래키·UNIQUE는 MySQL DDL이 맡는다.
+// 예약과 자식 행 저장, 멱등키 조회·UNIQUE를 H2로 확인한다. 외래키는 MySQL DDL이 맡는다.
 @DataJpaTest(properties = "spring.jpa.hibernate.ddl-auto=create-drop")
 @Import({JpaAuditingConfig.class, BookingPersistenceAdapter.class, BookingMapper.class,
 	BookingParticipantMapper.class, BookingTermsAgreementMapper.class, BookingStatusHistoryMapper.class})
@@ -55,6 +57,17 @@ class BookingPersistenceAdapterTest {
 			.get().extracting(Booking::getUuid).isEqualTo(saved.getUuid());
 		assertThat(adapter.findByIdempotencyKey(USER_UUID, "key-2")).isEmpty();
 		assertThat(adapter.findByIdempotencyKey(UUID.randomUUID(), "key-1")).isEmpty();
+	}
+
+	@Test
+	void 같은_사용자의_같은_멱등키로_두_번_저장하면_UNIQUE_위반이다() {
+		adapter.save(placeBooking("key-1"));
+
+		assertThatThrownBy(() -> {
+			adapter.save(placeBooking("key-1"));
+			entityManager.flush();
+		}).isInstanceOf(DataIntegrityViolationException.class)
+			.satisfies(e -> assertThat(e.getMessage()).containsIgnoringCase("UK_bookings_user_idempotency"));
 	}
 
 	@Test
