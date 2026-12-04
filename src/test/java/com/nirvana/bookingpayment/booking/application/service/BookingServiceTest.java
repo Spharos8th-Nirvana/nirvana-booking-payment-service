@@ -14,6 +14,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -23,6 +24,7 @@ import org.mockito.ArgumentCaptor;
 
 import com.nirvana.bookingpayment.booking.application.port.in.BookingQuote;
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingCommand;
+import com.nirvana.bookingpayment.booking.application.port.in.ListCurrentBookingTermsUseCase;
 import com.nirvana.bookingpayment.booking.application.port.out.LoadSaleReferencePort;
 import com.nirvana.bookingpayment.booking.application.port.out.LoadScheduleInventoryPort;
 import com.nirvana.bookingpayment.booking.application.port.out.ReserveScheduleSeatsPort;
@@ -64,7 +66,7 @@ class BookingServiceTest {
 		reserveScheduleSeatsPort = mock(ReserveScheduleSeatsPort.class);
 		saveBookingPort = mock(SaveBookingPort.class);
 		service = new BookingService(loadScheduleInventoryPort, loadSaleReferencePort, reserveScheduleSeatsPort,
-			saveBookingPort, FIXED_CLOCK);
+			saveBookingPort, mock(ListCurrentBookingTermsUseCase.class), FIXED_CLOCK);
 		given(loadScheduleInventoryPort.findByScheduleUuid(SCHEDULE_UUID)).willReturn(Optional.of(inventory(true)));
 		given(loadSaleReferencePort.findTempleGate(TEMPLE_UUID))
 			.willReturn(Optional.of(templeGate(TempleGateStatus.ACTIVE, false)));
@@ -232,7 +234,7 @@ class BookingServiceTest {
 
 	private CreateBookingCommand command(UUID programUuid, int adultCount, int youthCount) {
 		return new CreateBookingCommand(USER_UUID, "key-1", programUuid, SCHEDULE_UUID, adultCount, youthCount,
-			"홍길동", "010-1234-5678", null, null, null, null, null, null, null);
+			"홍길동", "010-1234-5678", null, null, null, null, null, null, null, List.of(), List.of());
 	}
 
 	private ScheduleInventory inventory(boolean bookable) {

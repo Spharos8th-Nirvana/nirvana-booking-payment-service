@@ -1,5 +1,6 @@
 package com.nirvana.bookingpayment.booking.application.port.in;
 
+import java.util.List;
 import java.util.UUID;
 
 import com.nirvana.bookingpayment.booking.domain.model.Gender;
@@ -21,10 +22,25 @@ public record CreateBookingCommand(
 	String contactCountryCode,
 	String contactRegion,
 	String contactEmail,
-	String requestNote
+	String requestNote,
+	List<Participant> participants,
+	List<UUID> agreedTermsUuids
 ) {
 
 	public int calculateHeadcount() {
 		return adultCount + youthCount;
+	}
+
+	// 참가자 한 명. (BK-04)
+	public record Participant(
+		boolean representative,
+		String name,
+		int age,
+		Gender gender,
+		String countryCode,
+		String phone,
+		String email,
+		ParticipantType type
+	) {
 	}
 }
