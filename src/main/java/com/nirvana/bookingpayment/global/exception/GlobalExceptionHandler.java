@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
+import com.nirvana.bookingpayment.global.auth.InternalAuthException;
 import com.nirvana.bookingpayment.global.response.ApiResponse;
 import com.nirvana.bookingpayment.global.response.ErrorDetail;
 import com.nirvana.bookingpayment.global.response.ErrorResponse;
@@ -41,6 +42,18 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 	public ResponseEntity<ApiResponse<Void>> handleBusinessException(BusinessException exception) {
 		ErrorCode errorCode = exception.getErrorCode();
 		log.warn("Business exception occurred: code={}", errorCode.getCode());
+		return createErrorResponse(errorCode);
+	}
+
+	// 필터에서 막힌 요청도 여기로 온다. 없으면 catch-all이 잡아 500이 된다. (AUTH-36)
+	@ExceptionHandler(InternalAuthException.class)
+	public ResponseEntity<ApiResponse<Void>> handleInternalAuthException(InternalAuthException exception) {
+		ErrorCode errorCode = switch (exception.reason()) {
+			case INVALID_INTERNAL_TOKEN -> ErrorCode.INVALID_INTERNAL_TOKEN;
+			case UNAUTHORIZED -> ErrorCode.UNAUTHORIZED;
+			case FORBIDDEN -> ErrorCode.FORBIDDEN;
+		};
+		log.warn("Internal auth failed: code={}", errorCode.getCode());
 		return createErrorResponse(errorCode);
 	}
 

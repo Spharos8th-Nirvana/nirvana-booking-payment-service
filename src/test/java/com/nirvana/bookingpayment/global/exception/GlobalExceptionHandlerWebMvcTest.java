@@ -10,6 +10,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.micrometer.observation.autoconfigure.ObservationAutoConfiguration;
@@ -30,6 +32,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.nirvana.bookingpayment.global.auth.InternalAuthException;
 import com.nirvana.bookingpayment.global.response.ApiResponse;
 
 import jakarta.validation.Valid;
@@ -206,6 +209,21 @@ class GlobalExceptionHandlerWebMvcTest {
 		assertThat(body).doesNotContain(INTERNAL_DETAIL, "IllegalStateException", "at com.nirvana");
 	}
 
+	// catch-all(Exception.class)보다 이 핸들러가 먼저 잡아야 500이 아니라 401·403이 나간다.
+	@ParameterizedTest
+	@CsvSource({
+		"INVALID_INTERNAL_TOKEN, 401, INVALID_INTERNAL_TOKEN",
+		"UNAUTHORIZED, 401, UNAUTHORIZED",
+		"FORBIDDEN, 403, FORBIDDEN"
+	})
+	void 내부_인증_실패는_사유에_맞는_상태코드와_코드로_응답한다(String reason, int status, String code) throws Exception {
+		mockMvc.perform(get("/test/internal-auth").param("reason", reason).header("traceparent", TRACEPARENT))
+			.andExpect(status().is(status))
+			.andExpect(jsonPath("$.success").value(false))
+			.andExpect(jsonPath("$.error.code").value(code))
+			.andExpect(jsonPath("$.error.traceId").value(TRACE_ID));
+	}
+
 	record TestRequest(
 		@NotBlank(message = "제목을 입력해주세요.")
 		String title,
@@ -241,6 +259,11 @@ class GlobalExceptionHandlerWebMvcTest {
 		@GetMapping("/test/param")
 		ApiResponse<Integer> param(@RequestParam int count) {
 			return ApiResponse.success(count);
+		}
+
+		@GetMapping("/test/internal-auth")
+		ApiResponse<Void> internalAuth(@RequestParam InternalAuthException.Reason reason) {
+			throw new InternalAuthException(reason);
 		}
 
 		@GetMapping("/test/unexpected")
