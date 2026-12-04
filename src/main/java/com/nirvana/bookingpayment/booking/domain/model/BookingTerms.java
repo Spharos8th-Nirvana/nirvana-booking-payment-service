@@ -1,11 +1,14 @@
 package com.nirvana.bookingpayment.booking.domain.model;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
@@ -105,6 +108,15 @@ public class BookingTerms {
 			.sorted(CURRENT_FIRST)
 			.forEach(terms -> currentByCode.putIfAbsent(terms.getCode(), terms));
 		return List.copyOf(currentByCode.values());
+	}
+
+	// 적용 중인 필수 약관에 모두 동의해야 하고, 적용 중이 아닌 약관에는 동의할 수 없다. (BK-05, BK-07)
+	public static void validateAgreements(List<BookingTerms> currentTerms, Collection<UUID> agreedTermsUuids) {
+		currentTerms.forEach(terms -> terms.validateAgreed(agreedTermsUuids.contains(terms.getUuid())));
+		Set<UUID> currentUuids = currentTerms.stream().map(BookingTerms::getUuid).collect(Collectors.toSet());
+		if (!currentUuids.containsAll(agreedTermsUuids)) {
+			throw new BusinessException(ErrorCode.TERMS_NOT_FOUND);
+		}
 	}
 
 	public boolean isCommon() {

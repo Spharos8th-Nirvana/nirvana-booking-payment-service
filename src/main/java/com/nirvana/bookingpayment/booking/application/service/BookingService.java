@@ -4,9 +4,7 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -72,13 +70,14 @@ public class BookingService implements CreateBookingUseCase, GetBookingQuoteUseC
 		return loadBookingPort.findByIdempotencyKey(command.userUuid(), command.idempotencyKey());
 	}
 
-	// 좌석 차감 → 예약 → 참가자·약관 동의 → 상태 이력을 한 트랜잭션에 저장한다. (BK-07 ①~⑤)
+	// 확인을 모두 끝낸 뒤 좌석 차감 → 예약 → 참가자·약관 동의 → 상태 이력을 한 트랜잭션에 저장한다. (BK-07 ①~⑤)
 	private Booking placeBooking(CreateBookingCommand command) {
 		SaleReferences sale = loadBookableSale(command.scheduleUuid(), command.programUuid());
+		List<BookingTerms> currentTerms = validateParticipantsAndTerms(command, sale.program());
 		reserveSeats(command);
 		Booking booking = saveBookingPort.save(newBooking(command, sale.inventory(), sale.program(), sale.policy()));
 		saveParticipants(booking, command.participants(), sale.program());
-		saveTermsAgreements(booking, command.agreedTermsUuids());
+		saveTermsAgreements(booking, currentTerms, command.agreedTermsUuids());
 		saveBookingPort.saveStatusHistory(BookingStatusHistory.record(booking.getId(), booking.getStatus(),
 			UpdateByType.USER, command.userUuid(), null));
 		return booking;
@@ -129,29 +128,26 @@ public class BookingService implements CreateBookingUseCase, GetBookingQuoteUseC
 
 	private BookingParticipant newParticipant(Long bookingId, CreateBookingCommand.Participant participant,
 		ProgramReference program) {
-		program.validateParticipantGender(participant.gender());
 		return BookingParticipant.create(bookingId, participant.representative(), participant.name(),
 			participant.age(), participant.gender(), participant.countryCode(), participant.phone(),
 			participant.email(), participant.type(), program.unitPriceOf(participant.type()));
 	}
 
-	// 적용 중인 약관마다 동의 여부를 남긴다. 필수 미동의는 도메인이, 적용 중이 아닌 약관 UUID는 여기서 거절한다. (BK-05, BK-07 ③)
-	private void saveTermsAgreements(Booking booking, List<UUID> agreedTermsUuids) {
+	// 성별·약관 확인은 좌석 행을 잠그기 전에 끝낸다. 고른 약관 목록은 동의 저장에 다시 쓴다. (BK-04, BK-05)
+	private List<BookingTerms> validateParticipantsAndTerms(CreateBookingCommand command, ProgramReference program) {
+		command.participants().forEach(participant -> program.validateParticipantGender(participant.gender()));
 		List<BookingTerms> currentTerms = BookingTerms.selectCurrent(
-			loadBookingTermsPort.listActiveForProgram(booking.getProgramUuid()), LocalDateTime.now(clock));
-		List<BookingTermsAgreement> agreements = currentTerms.stream()
-			.map(terms -> BookingTermsAgreement.create(booking.getId(), terms,
-				agreedTermsUuids.contains(terms.getUuid())))
-			.toList();
-		validateAgreedTermsCurrent(currentTerms, agreedTermsUuids);
-		saveBookingPort.saveTermsAgreements(agreements);
+			loadBookingTermsPort.listActiveForProgram(command.programUuid()), LocalDateTime.now(clock));
+		BookingTerms.validateAgreements(currentTerms, command.agreedTermsUuids());
+		return currentTerms;
 	}
 
-	private void validateAgreedTermsCurrent(List<BookingTerms> currentTerms, List<UUID> agreedTermsUuids) {
-		Set<UUID> currentUuids = currentTerms.stream().map(BookingTerms::getUuid).collect(Collectors.toSet());
-		if (!currentUuids.containsAll(agreedTermsUuids)) {
-			throw new BusinessException(ErrorCode.TERMS_NOT_FOUND);
-		}
+	// 적용 중인 약관마다 동의 여부를 남긴다. (BK-05, BK-07 ③)
+	private void saveTermsAgreements(Booking booking, List<BookingTerms> currentTerms, List<UUID> agreedTermsUuids) {
+		saveBookingPort.saveTermsAgreements(currentTerms.stream()
+			.map(terms -> BookingTermsAgreement.create(booking.getId(), terms,
+				agreedTermsUuids.contains(terms.getUuid())))
+			.toList());
 	}
 
 	private Booking newBooking(CreateBookingCommand command, ScheduleInventory inventory,
