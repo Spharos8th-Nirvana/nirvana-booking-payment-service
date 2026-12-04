@@ -22,9 +22,11 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import com.nirvana.bookingpayment.booking.application.port.in.ListScheduleAvailabilityUseCase;
 import com.nirvana.bookingpayment.booking.domain.model.ScheduleInventory;
+import com.nirvana.bookingpayment.global.auth.InternalAuthTestHeaders;
 
 // 요청 파라미터 검증과 응답 모양을 확인한다. 인증 헤더 없이 호출한다.
-@WebMvcTest(controllers = ScheduleAvailabilityController.class)
+@WebMvcTest(controllers = ScheduleAvailabilityController.class,
+	properties = InternalAuthTestHeaders.SECRET_PROPERTY)
 class ScheduleAvailabilityControllerWebMvcTest {
 
 	private static final String URL = "/api/v1/bookings/availability";

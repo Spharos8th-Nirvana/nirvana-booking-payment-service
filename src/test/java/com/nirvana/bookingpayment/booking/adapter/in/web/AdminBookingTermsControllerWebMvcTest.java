@@ -1,5 +1,7 @@
 package com.nirvana.bookingpayment.booking.adapter.in.web;
 
+import static com.nirvana.bookingpayment.global.auth.InternalAuthTestHeaders.SECRET_PROPERTY;
+import static com.nirvana.bookingpayment.global.auth.InternalAuthTestHeaders.withAccount;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
@@ -29,18 +31,17 @@ import com.nirvana.bookingpayment.booking.application.port.in.UpdateBookingTerms
 import com.nirvana.bookingpayment.booking.application.port.in.UpdateBookingTermsUseCase;
 import com.nirvana.bookingpayment.booking.domain.model.BookingTerms;
 import com.nirvana.bookingpayment.booking.domain.model.BookingTermsCode;
+import com.nirvana.bookingpayment.global.auth.AccountType;
 import com.nirvana.bookingpayment.global.config.JacksonTimeConfig;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
 
 // 관리자 약관 등록·수정의 권한, 요청 검증, 오류 응답을 확인한다. DB 연결이 필요 없다.
-@WebMvcTest(controllers = AdminBookingTermsController.class)
+@WebMvcTest(controllers = AdminBookingTermsController.class, properties = SECRET_PROPERTY)
 @Import(JacksonTimeConfig.class)
 class AdminBookingTermsControllerWebMvcTest {
 
 	private static final String URL = "/api/v1/admin/booking-terms";
-	private static final String USER_ID_HEADER = "X-User-Id";
-	private static final String ACCOUNT_TYPE_HEADER = "X-Account-Type";
 	private static final UUID ADMIN_UUID = UUID.fromString("3f2504e0-4f89-41d3-9a0c-0305e82c3301");
 	private static final String VALID_BODY = """
 		{
@@ -123,10 +124,8 @@ class AdminBookingTermsControllerWebMvcTest {
 
 	@Test
 	void 관리자가_아니면_403이다() throws Exception {
-		mockMvc.perform(put(URL + "/" + UUID.randomUUID())
+		mockMvc.perform(withAccount(put(URL + "/" + UUID.randomUUID()), ADMIN_UUID, AccountType.USER)
 				.contentType(MediaType.APPLICATION_JSON)
-				.header(USER_ID_HEADER, ADMIN_UUID.toString())
-				.header(ACCOUNT_TYPE_HEADER, "USER")
 				.content(VALID_BODY))
 			.andExpect(status().isForbidden())
 			.andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
@@ -179,10 +178,8 @@ class AdminBookingTermsControllerWebMvcTest {
 	}
 
 	private MockHttpServletRequestBuilder asAdmin(MockHttpServletRequestBuilder request) {
-		return request
-			.contentType(MediaType.APPLICATION_JSON)
-			.header(USER_ID_HEADER, ADMIN_UUID.toString())
-			.header(ACCOUNT_TYPE_HEADER, "ADMIN");
+		return withAccount(request, ADMIN_UUID, AccountType.ADMIN)
+			.contentType(MediaType.APPLICATION_JSON);
 	}
 
 	private BookingTerms savedTerms() {

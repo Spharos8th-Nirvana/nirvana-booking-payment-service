@@ -12,9 +12,10 @@ import com.nirvana.bookingpayment.booking.adapter.in.web.dto.CreateBookingReques
 import com.nirvana.bookingpayment.booking.adapter.in.web.dto.CreateBookingResponse;
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingCommand;
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingUseCase;
-import com.nirvana.bookingpayment.global.auth.CurrentRequester;
-import com.nirvana.bookingpayment.global.auth.Requester;
-import com.nirvana.bookingpayment.global.auth.UserOnly;
+import com.nirvana.bookingpayment.global.auth.AccountType;
+import com.nirvana.bookingpayment.global.auth.CurrentAccount;
+import com.nirvana.bookingpayment.global.auth.LoginAccount;
+import com.nirvana.bookingpayment.global.auth.RequireAccountType;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
 import com.nirvana.bookingpayment.global.response.ApiResponse;
@@ -40,15 +41,15 @@ public class BookingController {
 	@Operation(summary = "예약 신청",
 		description = "회차 좌석을 차감하고 결제대기 예약을 만든다. 금액은 서버가 가격 사본으로 계산하고, "
 			+ "결제 만료 시각은 신청 3시간 뒤다. Idempotency-Key 헤더가 필요하다. (BK-07)")
-	@UserOnly
+	@RequireAccountType(AccountType.USER)
 	@PostMapping
 	@ResponseStatus(HttpStatus.CREATED)
 	public ApiResponse<CreateBookingResponse> createBooking(
-		@Parameter(hidden = true) @CurrentRequester Requester requester,
+		@Parameter(hidden = true) @LoginAccount CurrentAccount account,
 		@RequestHeader(IDEMPOTENCY_KEY_HEADER) String idempotencyKey,
 		@Valid @RequestBody CreateBookingRequest request) {
 		validateIdempotencyKey(idempotencyKey);
-		CreateBookingCommand command = toCommand(request, requester, idempotencyKey);
+		CreateBookingCommand command = toCommand(request, account, idempotencyKey);
 		return ApiResponse.success(CreateBookingResponse.from(createBookingUseCase.createBooking(command)));
 	}
 
@@ -58,8 +59,8 @@ public class BookingController {
 		}
 	}
 
-	private CreateBookingCommand toCommand(CreateBookingRequest request, Requester requester, String idempotencyKey) {
-		return new CreateBookingCommand(requester.accountUuid(), idempotencyKey, request.programUuid(),
+	private CreateBookingCommand toCommand(CreateBookingRequest request, CurrentAccount account, String idempotencyKey) {
+		return new CreateBookingCommand(account.accountId(), idempotencyKey, request.programUuid(),
 			request.scheduleUuid(), request.adultCount(), request.youthCount(), request.contactName(),
 			request.contactPhone(), request.contactAge(), request.contactGender(), request.contactType(),
 			request.contactCountryCode(), request.contactRegion(), request.contactEmail(), request.requestNote());
