@@ -1,6 +1,7 @@
 package com.nirvana.bookingpayment.payment.adapter.out.persistence;
 
 import java.util.Collection;
+import java.util.Collection;
 import java.util.Optional;
 
 import org.springframework.data.domain.Page;
@@ -39,6 +40,16 @@ interface PaymentTransactionJpaRepository extends JpaRepository<PaymentTransacti
 		""")
 	int claimRequestedRefund(String uuid, TransactionType type, TransactionStatus requested,
 		TransactionStatus processing);
+
+	@Modifying
+	@Query("""
+		update PaymentTransactionJpaEntity t
+		set t.status = :succeeded, t.transactionKey = :transactionKey,
+		    t.updatedAt = current_timestamp, t.version = t.version + 1
+		where t.uuid = :uuid and t.transactionType = :type and t.status in :pending
+		""")
+	int completeReconciledRefund(String uuid, TransactionType type, Collection<TransactionStatus> pending,
+		TransactionStatus succeeded, String transactionKey);
 
 	Page<PaymentTransactionJpaEntity> findByBookingUuid(String bookingUuid, Pageable pageable);
 }

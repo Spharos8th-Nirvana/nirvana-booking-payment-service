@@ -1,5 +1,6 @@
 package com.nirvana.bookingpayment.payment.adapter.out.persistence;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -30,4 +31,13 @@ interface RefundDetailJpaRepository extends JpaRepository<RefundDetailJpaEntity,
 		order by d.id
 		""")
 	List<RefundDetailJpaEntity> findExecutionCandidates(TransactionStatus status, PaymentMethod method, Pageable page);
+
+	@Query("""
+		select d from RefundDetailJpaEntity d join fetch d.original o join fetch d.refund r
+		where d.id > :afterId and r.method = :method and o.paymentKey is not null
+		  and (r.status = :unknown or (r.status = :processing and r.updatedAt <= :staleBefore))
+		order by d.id
+		""")
+	List<RefundDetailJpaEntity> findReconciliationCandidates(long afterId, PaymentMethod method,
+		TransactionStatus unknown, TransactionStatus processing, LocalDateTime staleBefore, Pageable page);
 }

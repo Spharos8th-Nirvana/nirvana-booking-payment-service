@@ -42,7 +42,7 @@ class ExecuteCardRefundService implements ExecuteCardRefundUseCase {
 	private void cancel(Work work) {
 		CancelCardPaymentPort.CardCancellation result;
 		try {
-			result = gateway.cancel(work.paymentKey(), "예약 결제 환불", work.amount(), work.idempotencyKey());
+			result = gateway.cancel(work.paymentKey(), work.cancellationReason(), work.amount(), work.idempotencyKey());
 		} catch (RuntimeException exception) {
 			log.warn("Card refund outcome needs reconciliation: refundUuid={}, errorType={}",
 				work.refundUuid(), exception.getClass().getSimpleName());

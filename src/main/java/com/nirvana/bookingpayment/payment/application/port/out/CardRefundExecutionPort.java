@@ -16,5 +16,9 @@ public interface CardRefundExecutionPort {
 		public String idempotencyKey() {
 			return refundUuid + ":" + pgAttemptNo;
 		}
+
+		public String cancellationReason() {
+			return "예약 결제 환불 [" + idempotencyKey() + "]";
+		}
 	}
 }

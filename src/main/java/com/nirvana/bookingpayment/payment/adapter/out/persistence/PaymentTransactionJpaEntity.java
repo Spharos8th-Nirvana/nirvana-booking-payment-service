@@ -103,6 +103,9 @@ class PaymentTransactionJpaEntity extends BaseTimeEntity {
     }
 
     void finishRefund(TransactionStatus outcome, String cancellationKey) {
+        if (transactionType == TransactionType.REFUND && status == TransactionStatus.SUCCEEDED) {
+            return;
+        }
         if (transactionType != TransactionType.REFUND || status != TransactionStatus.PROCESSING) {
             throw new IllegalStateException("Refund is not processing");
         }
