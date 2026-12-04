@@ -3,11 +3,15 @@ package com.nirvana.bookingpayment.payment.adapter.out.persistence;
 import java.util.List;
 import java.util.Optional;
 
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
 import jakarta.persistence.LockModeType;
+
+import com.nirvana.bookingpayment.payment.domain.PaymentMethod;
+import com.nirvana.bookingpayment.payment.domain.TransactionStatus;
 
 interface RefundDetailJpaRepository extends JpaRepository<RefundDetailJpaEntity, Long> {
 
@@ -19,4 +23,11 @@ interface RefundDetailJpaRepository extends JpaRepository<RefundDetailJpaEntity,
 	@Lock(LockModeType.PESSIMISTIC_READ)
 	@Query("select d from RefundDetailJpaEntity d join fetch d.refund where d.original.uuid = :paymentUuid")
 	List<RefundDetailJpaEntity> findForRefundBalance(String paymentUuid);
+
+	@Query("""
+		select d from RefundDetailJpaEntity d join fetch d.original o join fetch d.refund r
+		where r.status = :status and r.method = :method and o.paymentKey is not null
+		order by d.id
+		""")
+	List<RefundDetailJpaEntity> findExecutionCandidates(TransactionStatus status, PaymentMethod method, Pageable page);
 }
