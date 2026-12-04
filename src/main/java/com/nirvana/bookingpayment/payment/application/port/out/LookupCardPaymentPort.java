@@ -1,0 +1,17 @@
+package com.nirvana.bookingpayment.payment.application.port.out;
+
+import java.time.OffsetDateTime;
+import java.util.Optional;
+
+import com.nirvana.bookingpayment.payment.domain.TransactionStatus;
+
+public interface LookupCardPaymentPort {
+
+	Optional<CardPaymentSnapshot> findByOrderId(String orderId);
+
+	Optional<CardPaymentSnapshot> findByPaymentKey(String paymentKey);
+
+	record CardPaymentSnapshot(String paymentKey, String orderId, int totalAmount, TransactionStatus status,
+		OffsetDateTime approvedAt) {
+	}
+}
