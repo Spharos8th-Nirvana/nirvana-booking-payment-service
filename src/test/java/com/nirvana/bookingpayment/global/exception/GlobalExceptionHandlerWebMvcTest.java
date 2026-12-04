@@ -33,6 +33,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.nirvana.bookingpayment.global.auth.InternalAuthException;
+import com.nirvana.bookingpayment.global.auth.InternalAuthTestHeaders;
 import com.nirvana.bookingpayment.global.response.ApiResponse;
 
 import jakarta.validation.Valid;
@@ -42,7 +43,8 @@ import jakarta.validation.constraints.Size;
 
 // 실제 앱과 같은 MVC 설정(404 처리, 메시지 변환, 검증)으로 오류 응답을 확인한다. MVC 슬라이스라 DB 연결이 필요 없다.
 // @WebMvcTest는 트레이싱 자동 설정을 띄우지 않으므로, Trace ID 생성·전달에 필요한 자동 설정만 직접 가져온다.
-@WebMvcTest(controllers = GlobalExceptionHandlerWebMvcTest.TestController.class)
+@WebMvcTest(controllers = GlobalExceptionHandlerWebMvcTest.TestController.class,
+	properties = InternalAuthTestHeaders.SECRET_PROPERTY)
 @Import(GlobalExceptionHandlerWebMvcTest.TestController.class)
 @ImportAutoConfiguration({
 	ObservationAutoConfiguration.class,

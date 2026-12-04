@@ -18,10 +18,12 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.nirvana.bookingpayment.global.auth.InternalAuthTestHeaders;
 import com.nirvana.bookingpayment.global.response.ApiResponse;
 
 // 응답 JSON에서 LocalDateTime은 초 단위 + Z로, LocalDate·LocalTime은 오프셋 없이 나가는지 확인한다.
-@WebMvcTest(controllers = JacksonTimeConfigTest.TimeController.class)
+@WebMvcTest(controllers = JacksonTimeConfigTest.TimeController.class,
+	properties = InternalAuthTestHeaders.SECRET_PROPERTY)
 @Import({JacksonTimeConfig.class, JacksonTimeConfigTest.TimeController.class})
 class JacksonTimeConfigTest {
 
