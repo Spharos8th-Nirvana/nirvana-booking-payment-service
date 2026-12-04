@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
+import com.nirvana.bookingpayment.global.internalauth.InternalAuthException;
 import com.nirvana.bookingpayment.global.response.ApiResponse;
 import com.nirvana.bookingpayment.global.response.ErrorDetail;
 import com.nirvana.bookingpayment.global.response.ErrorResponse;
@@ -36,6 +37,16 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
 	// 트레이싱이 꺼진 환경에서도 오류 응답은 나가야 하므로 Tracer 빈이 없어도 되게 받는다.
 	private final ObjectProvider<Tracer> tracerProvider;
+
+	@ExceptionHandler(InternalAuthException.class)
+	public ResponseEntity<ApiResponse<Void>> handleInternalAuthException(InternalAuthException exception) {
+		ErrorCode errorCode = switch (exception.reason()) {
+			case INVALID_INTERNAL_TOKEN -> ErrorCode.INVALID_INTERNAL_TOKEN;
+			case UNAUTHORIZED -> ErrorCode.UNAUTHORIZED;
+			case FORBIDDEN -> ErrorCode.FORBIDDEN;
+		};
+		return createErrorResponse(errorCode);
+	}
 
 	@ExceptionHandler(BusinessException.class)
 	public ResponseEntity<ApiResponse<Void>> handleBusinessException(BusinessException exception) {
