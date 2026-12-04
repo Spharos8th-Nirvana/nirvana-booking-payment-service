@@ -40,7 +40,16 @@ public enum ErrorCode {
 	BOOKING_NOT_CONFIRMED(HttpStatus.CONFLICT, "예약확정 상태의 예약만 처리할 수 있습니다."), // BK-27, 28
 	SCHEDULE_NOT_ENDED(HttpStatus.CONFLICT, "체험이 끝난 뒤에 이용완료 처리할 수 있습니다."), // BK-27
 	SCHEDULE_NOT_STARTED(HttpStatus.CONFLICT, "체험이 시작된 뒤에 노쇼 처리할 수 있습니다."), // BK-28
-	BOOKING_NOT_CORRECTABLE(HttpStatus.CONFLICT, "이용완료나 노쇼 예약은 상태를 보정할 수 없습니다."); // BK-34
+	BOOKING_NOT_CORRECTABLE(HttpStatus.CONFLICT, "이용완료나 노쇼 예약은 상태를 보정할 수 없습니다."), // BK-34
+
+	// 결제
+	PAYMENT_TARGET_NOT_FOUND(HttpStatus.NOT_FOUND, "결제 대상 예약을 찾을 수 없습니다."),
+	BOOKING_NOT_PAYABLE(HttpStatus.CONFLICT, "지금은 결제할 수 없는 예약입니다."),
+	PAYMENT_METHOD_MISMATCH(HttpStatus.CONFLICT, "처음 선택한 결제 수단을 사용해주세요."),
+	PAYMENT_METHOD_UNAVAILABLE(HttpStatus.CONFLICT, "현재 사용할 수 없는 결제 수단입니다."),
+	PAYMENT_ALREADY_IN_PROGRESS(HttpStatus.CONFLICT, "이미 진행 중이거나 완료된 결제가 있습니다."),
+	IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT, "같은 요청 키에 다른 결제 정보가 사용되었습니다."),
+	PAYMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "결제 거래를 찾을 수 없습니다.");
 
 	private final HttpStatus status;
 	private final String message;
