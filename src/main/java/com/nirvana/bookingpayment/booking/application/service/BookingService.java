@@ -2,31 +2,42 @@ package com.nirvana.bookingpayment.booking.application.service;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.nirvana.bookingpayment.booking.application.port.in.BookingQuote;
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingCommand;
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingUseCase;
 import com.nirvana.bookingpayment.booking.application.port.in.GetBookingQuoteUseCase;
+import com.nirvana.bookingpayment.booking.application.port.out.LoadBookingPort;
+import com.nirvana.bookingpayment.booking.application.port.out.LoadBookingTermsPort;
 import com.nirvana.bookingpayment.booking.application.port.out.LoadSaleReferencePort;
 import com.nirvana.bookingpayment.booking.application.port.out.LoadScheduleInventoryPort;
 import com.nirvana.bookingpayment.booking.application.port.out.ReserveScheduleSeatsPort;
 import com.nirvana.bookingpayment.booking.application.port.out.SaveBookingPort;
 import com.nirvana.bookingpayment.booking.domain.model.Booking;
 import com.nirvana.bookingpayment.booking.domain.model.BookingNumber;
+import com.nirvana.bookingpayment.booking.domain.model.BookingParticipant;
+import com.nirvana.bookingpayment.booking.domain.model.BookingStatusHistory;
+import com.nirvana.bookingpayment.booking.domain.model.BookingTerms;
+import com.nirvana.bookingpayment.booking.domain.model.BookingTermsAgreement;
 import com.nirvana.bookingpayment.booking.domain.model.PolicyReference;
 import com.nirvana.bookingpayment.booking.domain.model.ProgramReference;
 import com.nirvana.bookingpayment.booking.domain.model.ScheduleInventory;
 import com.nirvana.bookingpayment.booking.domain.model.TempleGate;
+import com.nirvana.bookingpayment.booking.domain.model.UpdateByType;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
 
 import lombok.RequiredArgsConstructor;
 
-// 예약 정보 확인과 예약 신청 순서를 조립한다. 판매 가능·금액·만료 규칙은 도메인이 가진다. (BK-06, BK-07)
+// 예약 정보 확인과 예약 신청 순서를 조립한다. 판매 가능·금액·만료·약관 동의 규칙은 도메인이 가진다. (BK-06, BK-07)
 @Service
 @RequiredArgsConstructor
 public class BookingService implements CreateBookingUseCase, GetBookingQuoteUseCase {
@@ -34,17 +45,52 @@ public class BookingService implements CreateBookingUseCase, GetBookingQuoteUseC
 	private final LoadScheduleInventoryPort loadScheduleInventoryPort;
 	private final LoadSaleReferencePort loadSaleReferencePort;
 	private final ReserveScheduleSeatsPort reserveScheduleSeatsPort;
+	private final LoadBookingPort loadBookingPort;
 	private final SaveBookingPort saveBookingPort;
+	private final LoadBookingTermsPort loadBookingTermsPort;
+	private final TransactionTemplate transactionTemplate;
 	private final Clock clock;
 
-	// 좌석 차감과 예약 저장을 한 트랜잭션으로 묶어 한쪽만 남지 않게 한다.
+	// 같은 멱등키 동시 요청은 UNIQUE 충돌·좌석 부족으로만 롤백되므로, 그때만 트랜잭션 밖에서 다시 읽어 먼저 커밋된 예약을 돌려준다. (BK-07)
 	@Override
-	@Transactional
 	public Booking createBooking(CreateBookingCommand command) {
-		SaleReferences sale = loadBookableSale(command.scheduleUuid(), command.programUuid());
+		try {
+			return transactionTemplate.execute(status -> findOrPlaceBooking(command));
+		} catch (DataIntegrityViolationException exception) {
+			return findByIdempotencyKey(command).orElseThrow(() -> exception);
+		} catch (BusinessException exception) {
+			if (exception.getErrorCode() != ErrorCode.SCHEDULE_SEATS_INSUFFICIENT) {
+				throw exception;
+			}
+			return findByIdempotencyKey(command).orElseThrow(() -> exception);
+		}
+	}
 
+	// 멱등키로 만든 예약이 있으면 좌석을 다시 차감하지 않고 그 예약을 돌려준다. (BK-07)
+	private Booking findOrPlaceBooking(CreateBookingCommand command) {
+		return findByIdempotencyKey(command).orElseGet(() -> placeBooking(command));
+	}
+
+	// 같은 키로 만든 예약이 있으면 내용이 같은지 확인한 뒤 돌려준다. 다르면 409다. (BK-07)
+	private Optional<Booking> findByIdempotencyKey(CreateBookingCommand command) {
+		Optional<Booking> existing = loadBookingPort.findByIdempotencyKey(command.userUuid(),
+			command.idempotencyKey());
+		existing.ifPresent(booking -> booking.validateSameRequest(command.scheduleUuid(), command.adultCount(),
+			command.youthCount()));
+		return existing;
+	}
+
+	// 확인을 모두 끝낸 뒤 좌석 차감 → 예약 → 참가자·약관 동의 → 상태 이력을 한 트랜잭션에 저장한다. (BK-07 ①~⑤)
+	private Booking placeBooking(CreateBookingCommand command) {
+		SaleReferences sale = loadBookableSale(command.scheduleUuid(), command.programUuid());
+		List<BookingTerms> currentTerms = validateParticipantsAndTerms(command, sale.program());
 		reserveSeats(command);
-		return saveBookingPort.save(placeBooking(command, sale.inventory(), sale.program(), sale.policy()));
+		Booking booking = saveBookingPort.save(newBooking(command, sale.inventory(), sale.program(), sale.policy()));
+		saveParticipants(booking, command.participants(), sale.program());
+		saveTermsAgreements(booking, currentTerms, command.agreedTermsUuids());
+		saveBookingPort.saveStatusHistory(BookingStatusHistory.record(booking.getId(), booking.getStatus(),
+			UpdateByType.USER, command.userUuid(), null));
+		return booking;
 	}
 
 	// 신청과 같은 판매 확인을 거치고, 좌석은 잠그거나 차감하지 않는다.
@@ -83,7 +129,38 @@ public class BookingService implements CreateBookingUseCase, GetBookingQuoteUseC
 		}
 	}
 
-	private Booking placeBooking(CreateBookingCommand command, ScheduleInventory inventory,
+	private void saveParticipants(Booking booking, List<CreateBookingCommand.Participant> participants,
+		ProgramReference program) {
+		saveBookingPort.saveParticipants(participants.stream()
+			.map(participant -> newParticipant(booking.getId(), participant, program))
+			.toList());
+	}
+
+	private BookingParticipant newParticipant(Long bookingId, CreateBookingCommand.Participant participant,
+		ProgramReference program) {
+		return BookingParticipant.create(bookingId, participant.representative(), participant.name(),
+			participant.age(), participant.gender(), participant.countryCode(), participant.phone(),
+			participant.email(), participant.type(), program.unitPriceOf(participant.type()));
+	}
+
+	// 성별·약관 확인은 좌석 행을 잠그기 전에 끝낸다. 고른 약관 목록은 동의 저장에 다시 쓴다. (BK-04, BK-05)
+	private List<BookingTerms> validateParticipantsAndTerms(CreateBookingCommand command, ProgramReference program) {
+		command.participants().forEach(participant -> program.validateParticipantGender(participant.gender()));
+		List<BookingTerms> currentTerms = BookingTerms.selectCurrent(
+			loadBookingTermsPort.listActiveForProgram(command.programUuid()), LocalDateTime.now(clock));
+		BookingTerms.validateAgreements(currentTerms, command.agreedTermsUuids());
+		return currentTerms;
+	}
+
+	// 적용 중인 약관마다 동의 여부를 남긴다. (BK-05, BK-07 ③)
+	private void saveTermsAgreements(Booking booking, List<BookingTerms> currentTerms, List<UUID> agreedTermsUuids) {
+		saveBookingPort.saveTermsAgreements(currentTerms.stream()
+			.map(terms -> BookingTermsAgreement.create(booking.getId(), terms,
+				agreedTermsUuids.contains(terms.getUuid())))
+			.toList());
+	}
+
+	private Booking newBooking(CreateBookingCommand command, ScheduleInventory inventory,
 		ProgramReference program, PolicyReference policy) {
 		LocalDateTime placedAt = LocalDateTime.now(clock);
 		return Booking.placeBuilder()

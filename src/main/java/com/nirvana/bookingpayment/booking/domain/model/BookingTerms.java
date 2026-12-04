@@ -1,7 +1,14 @@
 package com.nirvana.bookingpayment.booking.domain.model;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
@@ -15,6 +22,11 @@ import lombok.Getter;
 public class BookingTerms {
 
 	private static final boolean INITIAL_ACTIVE = true;
+	// 같은 코드면 프로그램 약관이 공통 약관보다 먼저, 그다음 적용 시작이 늦은(최신) 약관이 먼저다.
+	private static final Comparator<BookingTerms> CURRENT_FIRST = Comparator
+		.comparing(BookingTerms::isCommon)
+		.thenComparing(BookingTerms::getEffectiveAt, Comparator.reverseOrder())
+		.thenComparing(BookingTerms::getId, Comparator.reverseOrder());
 
 	private final Long id;
 	private final UUID uuid;
@@ -86,6 +98,25 @@ public class BookingTerms {
 	// 활성이고 적용 시작 시각이 지났으면 적용 중이다. 시작 시각이 없으면 초안이다. (BK-05)
 	public boolean isInEffect(LocalDateTime now) {
 		return active && effectiveAt != null && !effectiveAt.isAfter(now);
+	}
+
+	// 활성 약관 중 적용 중인 것을 항목 코드마다 1개씩 고른다. (BK-05)
+	public static List<BookingTerms> selectCurrent(List<BookingTerms> activeTerms, LocalDateTime now) {
+		Map<BookingTermsCode, BookingTerms> currentByCode = new EnumMap<>(BookingTermsCode.class);
+		activeTerms.stream()
+			.filter(terms -> terms.isInEffect(now))
+			.sorted(CURRENT_FIRST)
+			.forEach(terms -> currentByCode.putIfAbsent(terms.getCode(), terms));
+		return List.copyOf(currentByCode.values());
+	}
+
+	// 적용 중인 필수 약관에 모두 동의해야 하고, 적용 중이 아닌 약관에는 동의할 수 없다. (BK-05, BK-07)
+	public static void validateAgreements(List<BookingTerms> currentTerms, Collection<UUID> agreedTermsUuids) {
+		currentTerms.forEach(terms -> terms.validateAgreed(agreedTermsUuids.contains(terms.getUuid())));
+		Set<UUID> currentUuids = currentTerms.stream().map(BookingTerms::getUuid).collect(Collectors.toSet());
+		if (!currentUuids.containsAll(agreedTermsUuids)) {
+			throw new BusinessException(ErrorCode.TERMS_NOT_FOUND);
+		}
 	}
 
 	public boolean isCommon() {

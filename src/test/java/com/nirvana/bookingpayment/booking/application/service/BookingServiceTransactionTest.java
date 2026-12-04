@@ -1,0 +1,235 @@
+package com.nirvana.bookingpayment.booking.application.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.UUID;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.nirvana.bookingpayment.booking.adapter.out.persistence.BookingJpaRepository;
+import com.nirvana.bookingpayment.booking.adapter.out.persistence.BookingMapper;
+import com.nirvana.bookingpayment.booking.adapter.out.persistence.BookingParticipantJpaRepository;
+import com.nirvana.bookingpayment.booking.adapter.out.persistence.BookingParticipantMapper;
+import com.nirvana.bookingpayment.booking.adapter.out.persistence.BookingPersistenceAdapter;
+import com.nirvana.bookingpayment.booking.adapter.out.persistence.BookingStatusHistoryJpaRepository;
+import com.nirvana.bookingpayment.booking.adapter.out.persistence.BookingStatusHistoryMapper;
+import com.nirvana.bookingpayment.booking.adapter.out.persistence.BookingTermsAgreementJpaRepository;
+import com.nirvana.bookingpayment.booking.adapter.out.persistence.BookingTermsAgreementMapper;
+import com.nirvana.bookingpayment.booking.adapter.out.persistence.BookingTermsJpaRepository;
+import com.nirvana.bookingpayment.booking.adapter.out.persistence.BookingTermsMapper;
+import com.nirvana.bookingpayment.booking.adapter.out.persistence.BookingTermsPersistenceAdapter;
+import com.nirvana.bookingpayment.booking.adapter.out.persistence.PolicyReferenceJpaRepository;
+import com.nirvana.bookingpayment.booking.adapter.out.persistence.PolicyReferenceMapper;
+import com.nirvana.bookingpayment.booking.adapter.out.persistence.ProgramReferenceJpaRepository;
+import com.nirvana.bookingpayment.booking.adapter.out.persistence.ProgramReferenceMapper;
+import com.nirvana.bookingpayment.booking.adapter.out.persistence.SaleReferencePersistenceAdapter;
+import com.nirvana.bookingpayment.booking.adapter.out.persistence.ScheduleInventoryJpaRepository;
+import com.nirvana.bookingpayment.booking.adapter.out.persistence.ScheduleInventoryMapper;
+import com.nirvana.bookingpayment.booking.adapter.out.persistence.ScheduleInventoryPersistenceAdapter;
+import com.nirvana.bookingpayment.booking.adapter.out.persistence.TempleGateJpaRepository;
+import com.nirvana.bookingpayment.booking.adapter.out.persistence.TempleGateMapper;
+import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingCommand;
+import com.nirvana.bookingpayment.booking.domain.model.BookingTerms;
+import com.nirvana.bookingpayment.booking.domain.model.BookingTermsCode;
+import com.nirvana.bookingpayment.booking.domain.model.Gender;
+import com.nirvana.bookingpayment.booking.domain.model.ParticipantType;
+import com.nirvana.bookingpayment.booking.domain.model.PolicyReference;
+import com.nirvana.bookingpayment.booking.domain.model.ProgramReference;
+import com.nirvana.bookingpayment.booking.domain.model.ProgramReferenceCategory;
+import com.nirvana.bookingpayment.booking.domain.model.ProgramReferenceStatus;
+import com.nirvana.bookingpayment.booking.domain.model.ScheduleInventory;
+import com.nirvana.bookingpayment.booking.domain.model.TempleGate;
+import com.nirvana.bookingpayment.booking.domain.model.TempleGateStatus;
+import com.nirvana.bookingpayment.global.config.ClockConfig;
+import com.nirvana.bookingpayment.global.config.JpaAuditingConfig;
+import com.nirvana.bookingpayment.global.exception.BusinessException;
+import com.nirvana.bookingpayment.global.exception.ErrorCode;
+
+// 실제 트랜잭션 매니저와 H2로 예약 신청이 중간에 실패하면 좌석 차감과 예약 저장이 함께 롤백되는지 확인한다.
+@DataJpaTest(properties = "spring.jpa.hibernate.ddl-auto=create-drop")
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
+@Import({JpaAuditingConfig.class, ClockConfig.class, BookingService.class, BookingTermsService.class,
+	BookingPersistenceAdapter.class, BookingTermsPersistenceAdapter.class, SaleReferencePersistenceAdapter.class,
+	ScheduleInventoryPersistenceAdapter.class, BookingMapper.class, BookingParticipantMapper.class,
+	BookingTermsAgreementMapper.class, BookingStatusHistoryMapper.class, BookingTermsMapper.class,
+	ScheduleInventoryMapper.class, TempleGateMapper.class, ProgramReferenceMapper.class, PolicyReferenceMapper.class})
+class BookingServiceTransactionTest {
+
+	private static final UUID USER_UUID = UUID.randomUUID();
+	private static final UUID PROGRAM_UUID = UUID.randomUUID();
+	private static final UUID SCHEDULE_UUID = UUID.randomUUID();
+	private static final UUID TEMPLE_UUID = UUID.randomUUID();
+	private static final LocalDateTime UPDATED_AT = LocalDateTime.of(2026, 12, 1, 0, 0, 0);
+
+	@Autowired
+	private BookingService service;
+
+	@Autowired
+	private ScheduleInventoryJpaRepository inventoryRepository;
+	@Autowired
+	private TempleGateJpaRepository templeGateRepository;
+	@Autowired
+	private ProgramReferenceJpaRepository programRepository;
+	@Autowired
+	private PolicyReferenceJpaRepository policyRepository;
+	@Autowired
+	private BookingTermsJpaRepository termsRepository;
+	@Autowired
+	private BookingJpaRepository bookingRepository;
+	@Autowired
+	private BookingParticipantJpaRepository participantRepository;
+	@Autowired
+	private BookingTermsAgreementJpaRepository agreementRepository;
+	@Autowired
+	private BookingStatusHistoryJpaRepository historyRepository;
+
+	@Autowired
+	private ScheduleInventoryMapper inventoryMapper;
+	@Autowired
+	private TempleGateMapper templeGateMapper;
+	@Autowired
+	private ProgramReferenceMapper programMapper;
+	@Autowired
+	private PolicyReferenceMapper policyMapper;
+	@Autowired
+	private BookingTermsMapper termsMapper;
+
+	private UUID requiredTermsUuid;
+
+	@BeforeEach
+	void setUp() {
+		inventoryRepository.save(inventoryMapper.toJpaEntity(inventory()));
+		templeGateRepository.save(templeGateMapper.toJpaEntity(templeGate()));
+		programRepository.save(programMapper.toJpaEntity(program()));
+		policyRepository.save(policyMapper.toJpaEntity(policy()));
+		requiredTermsUuid = termsRepository.save(termsMapper.toJpaEntity(requiredTerms())).getUuid();
+	}
+
+	// 테스트 트랜잭션이 없어 커밋된 행을 직접 지운다.
+	@AfterEach
+	void tearDown() {
+		historyRepository.deleteAll();
+		agreementRepository.deleteAll();
+		participantRepository.deleteAll();
+		bookingRepository.deleteAll();
+		termsRepository.deleteAll();
+		inventoryRepository.deleteAll();
+		templeGateRepository.deleteAll();
+		programRepository.deleteAll();
+		policyRepository.deleteAll();
+	}
+
+	@Test
+	void 필수_약관_미동의로_실패하면_좌석_차감과_예약_저장이_롤백된다() {
+		CreateBookingCommand withoutTerms = command("key-1", List.of());
+
+		assertThatThrownBy(() -> service.createBooking(withoutTerms))
+			.isInstanceOf(BusinessException.class)
+			.extracting(e -> ((BusinessException)e).getErrorCode())
+			.isEqualTo(ErrorCode.REQUIRED_TERMS_NOT_AGREED);
+		assertThat(reservedCount()).isZero();
+		assertThat(bookingRepository.count()).isZero();
+		assertThat(participantRepository.count()).isZero();
+	}
+
+	@Test
+	void 성공하면_좌석과_예약_자식_행이_커밋되고_같은_키_재요청은_좌석을_다시_차감하지_않는다() {
+		UUID first = service.createBooking(command("key-1", List.of(requiredTermsUuid))).getUuid();
+		UUID second = service.createBooking(command("key-1", List.of(requiredTermsUuid))).getUuid();
+
+		assertThat(second).isEqualTo(first);
+		assertThat(reservedCount()).isEqualTo(1);
+		assertThat(bookingRepository.count()).isEqualTo(1);
+		assertThat(participantRepository.count()).isEqualTo(1);
+		assertThat(agreementRepository.count()).isEqualTo(1);
+		assertThat(historyRepository.count()).isEqualTo(1);
+	}
+
+	private int reservedCount() {
+		return inventoryRepository.findByScheduleUuid(SCHEDULE_UUID).orElseThrow().getReservedCount();
+	}
+
+	private CreateBookingCommand command(String idempotencyKey, List<UUID> agreedTermsUuids) {
+		CreateBookingCommand.Participant participant = new CreateBookingCommand.Participant(true, "홍길동", 30,
+			Gender.MALE, "KR", "010-1234-5678", null, ParticipantType.ADULT);
+		return new CreateBookingCommand(USER_UUID, idempotencyKey, PROGRAM_UUID, SCHEDULE_UUID, 1, 0, "홍길동",
+			"010-1234-5678", null, null, null, null, null, null, null, List.of(participant), agreedTermsUuids);
+	}
+
+	private ScheduleInventory inventory() {
+		return ScheduleInventory.builder()
+			.scheduleUuid(SCHEDULE_UUID)
+			.programUuid(PROGRAM_UUID)
+			.templeUuid(TEMPLE_UUID)
+			.startDate(LocalDate.now().plusDays(30))
+			.capacity(10)
+			.saleVersion(1)
+			.reservedCount(0)
+			.bookable(true)
+			.version(0)
+			.build();
+	}
+
+	private TempleGate templeGate() {
+		return TempleGate.builder()
+			.templeUuid(TEMPLE_UUID)
+			.templeName("봉은사")
+			.status(TempleGateStatus.ACTIVE)
+			.statusChanging(false)
+			.sourceVersion(1L)
+			.updatedAt(UPDATED_AT)
+			.build();
+	}
+
+	private ProgramReference program() {
+		return ProgramReference.builder()
+			.programUuid(PROGRAM_UUID)
+			.templeUuid(TEMPLE_UUID)
+			.templeName("봉은사")
+			.name("주말 템플스테이")
+			.category(ProgramReferenceCategory.OVERNIGHT)
+			.adultPrice(80_000)
+			.youthPrice(50_000)
+			.status(ProgramReferenceStatus.ACTIVE)
+			.sourceVersion(1L)
+			.updatedAt(UPDATED_AT)
+			.build();
+	}
+
+	private PolicyReference policy() {
+		return PolicyReference.builder()
+			.templeUuid(TEMPLE_UUID)
+			.policySetUuid(UUID.randomUUID())
+			.versionNo(1)
+			.rules("[{\"deadlineDaysBefore\":7,\"refundRate\":100}]")
+			.sourceVersion(1L)
+			.updatedAt(UPDATED_AT)
+			.build();
+	}
+
+	private BookingTerms requiredTerms() {
+		return BookingTerms.builder()
+			.uuid(UUID.randomUUID())
+			.code(BookingTermsCode.PRIVACY_REQUIRED)
+			.title("개인정보 수집·이용 동의")
+			.content("본문")
+			.version("1.0")
+			.required(true)
+			.active(true)
+			.effectiveAt(LocalDateTime.now().minusDays(1))
+			.createdBy(UUID.randomUUID())
+			.updatedBy(UUID.randomUUID())
+			.build();
+	}
+}

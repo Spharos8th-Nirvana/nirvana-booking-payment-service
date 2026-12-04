@@ -3,6 +3,7 @@ package com.nirvana.bookingpayment.booking.adapter.in.web;
 import static com.nirvana.bookingpayment.global.auth.InternalAuthTestHeaders.SECRET_PROPERTY;
 import static com.nirvana.bookingpayment.global.auth.InternalAuthTestHeaders.withAccount;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
@@ -88,6 +89,47 @@ class BookingControllerWebMvcTest {
 		assertThat(command.getValue().programUuid()).isEqualTo(PROGRAM_UUID);
 		assertThat(command.getValue().scheduleUuid()).isEqualTo(SCHEDULE_UUID);
 		assertThat(command.getValue().calculateHeadcount()).isEqualTo(2);
+		assertThat(command.getValue().participants())
+			.extracting(CreateBookingCommand.Participant::name, CreateBookingCommand.Participant::representative)
+			.containsExactly(tuple("홍길동", true), tuple("홍길순", false));
+		assertThat(command.getValue().agreedTermsUuids())
+			.containsExactly(UUID.fromString("55555555-0000-0000-0000-000000000001"));
+	}
+
+	@Test
+	void 필수_약관에_동의하지_않으면_400과_REQUIRED_TERMS_NOT_AGREED다() throws Exception {
+		given(createBookingUseCase.createBooking(any()))
+			.willThrow(new BusinessException(ErrorCode.REQUIRED_TERMS_NOT_AGREED));
+
+		mockMvc.perform(asUser(post(URL)).content(VALID_BODY))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.success").value(false))
+			.andExpect(jsonPath("$.data").doesNotExist())
+			.andExpect(jsonPath("$.error.code").value("REQUIRED_TERMS_NOT_AGREED"))
+			.andExpect(jsonPath("$.error.message").value("필수 약관에 동의해주세요."))
+			.andExpect(jsonPath("$.error.details").doesNotExist());
+	}
+
+	@Test
+	void 같은_멱등키로_다른_예약을_신청하면_409와_BOOKING_IDEMPOTENCY_KEY_REUSED다() throws Exception {
+		given(createBookingUseCase.createBooking(any()))
+			.willThrow(new BusinessException(ErrorCode.BOOKING_IDEMPOTENCY_KEY_REUSED));
+
+		mockMvc.perform(asUser(post(URL)).content(VALID_BODY))
+			.andExpect(status().isConflict())
+			.andExpect(jsonPath("$.success").value(false))
+			.andExpect(jsonPath("$.data").doesNotExist())
+			.andExpect(jsonPath("$.error.code").value("BOOKING_IDEMPOTENCY_KEY_REUSED"))
+			.andExpect(jsonPath("$.error.message").value("같은 요청 키로 다른 예약을 신청할 수 없습니다."));
+	}
+
+	@Test
+	void 적용_중이_아닌_약관을_보내면_404와_TERMS_NOT_FOUND다() throws Exception {
+		given(createBookingUseCase.createBooking(any())).willThrow(new BusinessException(ErrorCode.TERMS_NOT_FOUND));
+
+		mockMvc.perform(asUser(post(URL)).content(VALID_BODY))
+			.andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.error.code").value("TERMS_NOT_FOUND"));
 	}
 
 	@Test

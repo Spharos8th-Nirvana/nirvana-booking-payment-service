@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.nirvana.bookingpayment.booking.adapter.in.web.dto.BookingParticipantRequest;
 import com.nirvana.bookingpayment.booking.adapter.in.web.dto.CreateBookingRequest;
 import com.nirvana.bookingpayment.booking.adapter.in.web.dto.CreateBookingResponse;
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingCommand;
@@ -39,8 +40,9 @@ public class BookingController {
 	private final CreateBookingUseCase createBookingUseCase;
 
 	@Operation(summary = "예약 신청",
-		description = "회차 좌석을 차감하고 결제대기 예약을 만든다. 금액은 서버가 가격 사본으로 계산하고, "
-			+ "결제 만료 시각은 신청 3시간 뒤다. Idempotency-Key 헤더가 필요하다. (BK-07)")
+		description = "회차 좌석을 차감하고 결제대기 예약과 참가자·약관 동의·상태 이력을 저장한다. "
+			+ "금액은 서버가 가격 사본으로 계산하고, 결제 만료 시각은 신청 3시간 뒤다. "
+			+ "Idempotency-Key 헤더가 필요하고, 같은 키로 다시 보내면 처음 만든 예약을 그대로 돌려준다. (BK-07)")
 	@RequireAccountType(AccountType.USER)
 	@PostMapping
 	@ResponseStatus(HttpStatus.CREATED)
@@ -63,6 +65,13 @@ public class BookingController {
 		return new CreateBookingCommand(account.accountId(), idempotencyKey, request.programUuid(),
 			request.scheduleUuid(), request.adultCount(), request.youthCount(), request.contactName(),
 			request.contactPhone(), request.contactAge(), request.contactGender(), request.contactType(),
-			request.contactCountryCode(), request.contactRegion(), request.contactEmail(), request.requestNote());
+			request.contactCountryCode(), request.contactRegion(), request.contactEmail(), request.requestNote(),
+			request.participants().stream().map(this::toParticipant).toList(), request.agreedTermsUuids());
+	}
+
+	private CreateBookingCommand.Participant toParticipant(BookingParticipantRequest participant) {
+		return new CreateBookingCommand.Participant(participant.representative(), participant.name(),
+			participant.age(), participant.gender(), participant.countryCode(), participant.phone(),
+			participant.email(), participant.type());
 	}
 }

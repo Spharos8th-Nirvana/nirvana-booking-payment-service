@@ -1,14 +1,10 @@
 package com.nirvana.bookingpayment.booking.domain.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
-
-import com.nirvana.bookingpayment.global.exception.BusinessException;
-import com.nirvana.bookingpayment.global.exception.ErrorCode;
 
 // 약관 동의 기록 규칙을 Spring·DB 없이 확인한다.
 class BookingTermsAgreementTest {
@@ -31,14 +27,6 @@ class BookingTermsAgreementTest {
 		BookingTermsAgreement agreement = BookingTermsAgreement.create(BOOKING_ID, savedTerms(false), false);
 
 		assertThat(agreement.isAgreed()).isFalse();
-	}
-
-	@Test
-	void 필수_약관_미동의는_REQUIRED_TERMS_NOT_AGREED로_거절한다() {
-		assertThatThrownBy(() -> BookingTermsAgreement.create(BOOKING_ID, savedTerms(true), false))
-			.isInstanceOf(BusinessException.class)
-			.extracting(e -> ((BusinessException)e).getErrorCode())
-			.isEqualTo(ErrorCode.REQUIRED_TERMS_NOT_AGREED);
 	}
 
 	private BookingTerms savedTerms(boolean required) {

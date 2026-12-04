@@ -7,6 +7,8 @@ import lombok.Getter;
 @Getter
 public class BookingParticipant {
 
+	private static final String PHONE_SEPARATOR = "-";
+
 	private final Long id;
 	private final Long bookingId;
 	private final boolean representative;
@@ -36,10 +38,14 @@ public class BookingParticipant {
 		this.price = price;
 	}
 
-	// 저장된 예약에 참가자를 붙인다. (BK-04, BK-07 ③)
+	// 저장된 예약에 참가자를 붙인다. 연락처는 예약자와 같이 숫자만 둔다. (BK-04, BK-07 ③)
 	public static BookingParticipant create(Long bookingId, boolean representative, String name, int age,
 		Gender gender, String countryCode, String phone, String email, ParticipantType type, int price) {
-		return new BookingParticipant(null, bookingId, representative, name, age, gender, countryCode, phone, email,
-			type, price);
+		return new BookingParticipant(null, bookingId, representative, name, age, gender, countryCode,
+			removePhoneSeparator(phone), email, type, price);
+	}
+
+	private static String removePhoneSeparator(String phone) {
+		return phone == null ? null : phone.replace(PHONE_SEPARATOR, "");
 	}
 }

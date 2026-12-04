@@ -2,10 +2,7 @@ package com.nirvana.bookingpayment.booking.application.service;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
-import java.util.Comparator;
-import java.util.EnumMap;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
@@ -19,7 +16,6 @@ import com.nirvana.bookingpayment.booking.application.port.in.UpdateBookingTerms
 import com.nirvana.bookingpayment.booking.application.port.out.LoadBookingTermsPort;
 import com.nirvana.bookingpayment.booking.application.port.out.SaveBookingTermsPort;
 import com.nirvana.bookingpayment.booking.domain.model.BookingTerms;
-import com.nirvana.bookingpayment.booking.domain.model.BookingTermsCode;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
 
@@ -31,12 +27,6 @@ import lombok.RequiredArgsConstructor;
 public class BookingTermsService
 	implements ListCurrentBookingTermsUseCase, CreateBookingTermsUseCase, UpdateBookingTermsUseCase {
 
-	// 같은 코드면 프로그램 약관이 공통 약관보다 먼저, 그다음 적용 시작이 늦은(최신) 약관이 먼저다.
-	private static final Comparator<BookingTerms> CURRENT_FIRST = Comparator
-		.comparing(BookingTerms::isCommon)
-		.thenComparing(BookingTerms::getEffectiveAt, Comparator.reverseOrder())
-		.thenComparing(BookingTerms::getId, Comparator.reverseOrder());
-
 	private final LoadBookingTermsPort loadBookingTermsPort;
 	private final SaveBookingTermsPort saveBookingTermsPort;
 	private final Clock clock;
@@ -44,13 +34,8 @@ public class BookingTermsService
 	@Override
 	@Transactional(readOnly = true)
 	public List<BookingTerms> listCurrentBookingTerms(UUID programUuid) {
-		LocalDateTime now = LocalDateTime.now(clock);
-		Map<BookingTermsCode, BookingTerms> currentByCode = new EnumMap<>(BookingTermsCode.class);
-		loadBookingTermsPort.listActiveForProgram(programUuid).stream()
-			.filter(terms -> terms.isInEffect(now))
-			.sorted(CURRENT_FIRST)
-			.forEach(terms -> currentByCode.putIfAbsent(terms.getCode(), terms));
-		return List.copyOf(currentByCode.values());
+		return BookingTerms.selectCurrent(loadBookingTermsPort.listActiveForProgram(programUuid),
+			LocalDateTime.now(clock));
 	}
 
 	@Override
