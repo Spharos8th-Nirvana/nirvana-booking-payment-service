@@ -6,9 +6,12 @@ import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 
 import com.nirvana.bookingpayment.payment.domain.TransactionStatus;
 import com.nirvana.bookingpayment.payment.domain.TransactionType;
+
+import jakarta.persistence.LockModeType;
 
 interface PaymentTransactionJpaRepository extends JpaRepository<PaymentTransactionJpaEntity, Long> {
 
@@ -22,6 +25,9 @@ interface PaymentTransactionJpaRepository extends JpaRepository<PaymentTransacti
 		String bookingUuid, TransactionType type, Collection<TransactionStatus> statuses);
 
 	Optional<PaymentTransactionJpaEntity> findByUuidAndTransactionType(String uuid, TransactionType type);
+
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	Optional<PaymentTransactionJpaEntity> findLockedByUuidAndTransactionType(String uuid, TransactionType type);
 
 	Page<PaymentTransactionJpaEntity> findByBookingUuid(String bookingUuid, Pageable pageable);
 }
