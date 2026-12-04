@@ -39,4 +39,9 @@ public class ProgramReference {
 		this.sourceVersion = sourceVersion;
 		this.updatedAt = updatedAt;
 	}
+
+	// 예약 금액 = 성인 수 × 성인가 + 청소년 수 × 청소년가. 클라이언트 금액은 쓰지 않는다. (BK-04, BK-07)
+	public int calculateTotalPrice(int adultCount, int youthCount) {
+		return Math.addExact(Math.multiplyExact(adultCount, adultPrice), Math.multiplyExact(youthCount, youthPrice));
+	}
 }

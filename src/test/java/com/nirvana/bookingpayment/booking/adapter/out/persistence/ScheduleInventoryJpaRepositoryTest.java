@@ -49,17 +49,17 @@ class ScheduleInventoryJpaRepositoryTest {
 	}
 
 	@Test
-	void 도메인에서_바꾼_좌석을_저장하면_반영되고_version이_오른다() {
+	void 도메인에서_바꾼_정원을_저장하면_반영되고_version이_오른다() {
 		Long id = saveNewInventory();
 		ScheduleInventory inventory = mapper.toDomain(repository.findById(id).orElseThrow());
 		entityManager.clear();
 
-		inventory.reserveSeats(3);
+		inventory.updateCapacity(CAPACITY + 3);
 		repository.saveAndFlush(mapper.toJpaEntity(inventory));
 		entityManager.clear();
 		ScheduleInventoryJpaEntity found = repository.findById(id).orElseThrow();
 
-		assertThat(found.getReservedCount()).isEqualTo(3);
+		assertThat(found.getCapacity()).isEqualTo(CAPACITY + 3);
 		assertThat(found.getVersion()).isEqualTo(1);
 		assertThat(found.getCreatedAt()).isNotNull();
 	}
@@ -71,7 +71,7 @@ class ScheduleInventoryJpaRepositoryTest {
 		ScheduleInventory stale = mapper.toDomain(repository.findById(id).orElseThrow());
 		entityManager.clear();
 
-		first.reserveSeats(2);
+		first.updateCapacity(CAPACITY + 2);
 		repository.saveAndFlush(mapper.toJpaEntity(first));
 		entityManager.clear();
 		stale.updateCapacity(CAPACITY + 5);

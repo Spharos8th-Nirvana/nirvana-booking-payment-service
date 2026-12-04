@@ -16,7 +16,7 @@ import org.springframework.context.annotation.Import;
 import com.nirvana.bookingpayment.booking.domain.model.ScheduleInventory;
 import com.nirvana.bookingpayment.global.config.JpaAuditingConfig;
 
-// 프로그램·시작일 기간 조회 조건과 정렬을 H2로 확인한다.
+// 기간 조회 조건·정렬과 조건부 UPDATE 좌석 차감을 H2로 확인한다.
 @DataJpaTest(properties = "spring.jpa.hibernate.ddl-auto=create-drop")
 @Import({JpaAuditingConfig.class, ScheduleInventoryMapper.class, ScheduleInventoryPersistenceAdapter.class})
 class ScheduleInventoryPersistenceAdapterTest {
@@ -66,12 +66,72 @@ class ScheduleInventoryPersistenceAdapterTest {
 		assertThat(adapter.listByProgram(PROGRAM_UUID, FROM, TO)).isEmpty();
 	}
 
+	@Test
+	void 회차_UUID로_재고를_찾는다() {
+		ScheduleInventory saved = save(PROGRAM_UUID, FROM, 10, 3);
+		entityManager.clear();
+
+		assertThat(adapter.findByScheduleUuid(saved.getScheduleUuid()))
+			.get()
+			.extracting(ScheduleInventory::getProgramUuid, ScheduleInventory::getReservedCount)
+			.containsExactly(PROGRAM_UUID, 3);
+		assertThat(adapter.findByScheduleUuid(UUID.randomUUID())).isEmpty();
+	}
+
+	@Test
+	void 정원_안이면_좌석을_늘리고_version이_1_오른다() {
+		ScheduleInventory saved = save(PROGRAM_UUID, FROM, 10, 7);
+		entityManager.clear();
+
+		boolean reserved = adapter.reserveSeats(saved.getScheduleUuid(), 3);
+
+		ScheduleInventoryJpaEntity found = repository.findByScheduleUuid(saved.getScheduleUuid()).orElseThrow();
+		assertThat(reserved).isTrue();
+		assertThat(found.getReservedCount()).isEqualTo(10);
+		assertThat(found.getVersion()).isEqualTo(1);
+	}
+
+	@Test
+	void 정원을_넘으면_0줄이라_false이고_좌석과_version은_그대로다() {
+		ScheduleInventory saved = save(PROGRAM_UUID, FROM, 10, 8);
+		entityManager.clear();
+
+		boolean reserved = adapter.reserveSeats(saved.getScheduleUuid(), 3);
+
+		ScheduleInventoryJpaEntity found = repository.findByScheduleUuid(saved.getScheduleUuid()).orElseThrow();
+		assertThat(reserved).isFalse();
+		assertThat(found.getReservedCount()).isEqualTo(8);
+		assertThat(found.getVersion()).isZero();
+	}
+
+	@Test
+	void 판매_중지_회차도_좌석_차감_조건에는_bookable을_넣지_않는다() {
+		ScheduleInventory saved = save(PROGRAM_UUID, FROM, 10, 0);
+		entityManager.getEntityManager()
+			.createQuery("update ScheduleInventoryJpaEntity s set s.bookable = false where s.scheduleUuid = :uuid")
+			.setParameter("uuid", saved.getScheduleUuid())
+			.executeUpdate();
+		entityManager.clear();
+
+		assertThat(adapter.reserveSeats(saved.getScheduleUuid(), 1)).isTrue();
+	}
+
+	@Test
+	void 없는_회차면_0줄이라_false다() {
+		assertThat(adapter.reserveSeats(UUID.randomUUID(), 1)).isFalse();
+	}
+
 	private ScheduleInventory save(UUID programUuid, LocalDate startDate, int capacity, int reserved) {
-		ScheduleInventory inventory = ScheduleInventory.create(
-			UUID.randomUUID(), programUuid, TEMPLE_UUID, startDate, capacity);
-		if (reserved > 0) {
-			inventory.reserveSeats(reserved);
-		}
+		ScheduleInventory inventory = ScheduleInventory.builder()
+			.scheduleUuid(UUID.randomUUID())
+			.programUuid(programUuid)
+			.templeUuid(TEMPLE_UUID)
+			.startDate(startDate)
+			.capacity(capacity)
+			.saleVersion(1)
+			.reservedCount(reserved)
+			.bookable(true)
+			.build();
 		repository.saveAndFlush(mapper.toJpaEntity(inventory));
 		return inventory;
 	}

@@ -41,9 +41,14 @@ class ScheduleAvailabilityControllerWebMvcTest {
 
 	@Test
 	void 회차별_정원과_잔여_좌석을_공통_응답으로_준다() throws Exception {
-		ScheduleInventory inventory = ScheduleInventory.create(
-			SCHEDULE_UUID, PROGRAM_UUID, UUID.randomUUID(), LocalDate.of(2027, 1, 5), 10);
-		inventory.reserveSeats(9);
+		ScheduleInventory inventory = ScheduleInventory.builder()
+			.scheduleUuid(SCHEDULE_UUID)
+			.programUuid(PROGRAM_UUID)
+			.templeUuid(UUID.randomUUID())
+			.startDate(LocalDate.of(2027, 1, 5))
+			.capacity(10)
+			.reservedCount(9)
+			.build();
 		given(listScheduleAvailabilityUseCase.listScheduleAvailability(PROGRAM_UUID, FROM, TO))
 			.willReturn(List.of(inventory));
 

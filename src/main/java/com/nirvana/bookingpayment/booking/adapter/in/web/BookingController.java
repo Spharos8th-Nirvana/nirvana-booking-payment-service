@@ -1,0 +1,67 @@
+package com.nirvana.bookingpayment.booking.adapter.in.web;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.nirvana.bookingpayment.booking.adapter.in.web.dto.CreateBookingRequest;
+import com.nirvana.bookingpayment.booking.adapter.in.web.dto.CreateBookingResponse;
+import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingCommand;
+import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingUseCase;
+import com.nirvana.bookingpayment.global.auth.CurrentRequester;
+import com.nirvana.bookingpayment.global.auth.Requester;
+import com.nirvana.bookingpayment.global.auth.UserOnly;
+import com.nirvana.bookingpayment.global.exception.BusinessException;
+import com.nirvana.bookingpayment.global.exception.ErrorCode;
+import com.nirvana.bookingpayment.global.response.ApiResponse;
+
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+
+@Tag(name = "예약", description = "예약 신청")
+@RestController
+@RequiredArgsConstructor
+@RequestMapping("/api/v1/bookings")
+public class BookingController {
+
+	private static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
+	// DDL bookings.idempotencyKey VARCHAR(100)
+	private static final int IDEMPOTENCY_KEY_MAX_LENGTH = 100;
+
+	private final CreateBookingUseCase createBookingUseCase;
+
+	@Operation(summary = "예약 신청",
+		description = "회차 좌석을 차감하고 결제대기 예약을 만든다. 금액은 서버가 가격 사본으로 계산하고, "
+			+ "결제 만료 시각은 신청 3시간 뒤다. Idempotency-Key 헤더가 필요하다. (BK-07)")
+	@UserOnly
+	@PostMapping
+	@ResponseStatus(HttpStatus.CREATED)
+	public ApiResponse<CreateBookingResponse> createBooking(
+		@Parameter(hidden = true) @CurrentRequester Requester requester,
+		@RequestHeader(IDEMPOTENCY_KEY_HEADER) String idempotencyKey,
+		@Valid @RequestBody CreateBookingRequest request) {
+		validateIdempotencyKey(idempotencyKey);
+		CreateBookingCommand command = toCommand(request, requester, idempotencyKey);
+		return ApiResponse.success(CreateBookingResponse.from(createBookingUseCase.createBooking(command)));
+	}
+
+	private void validateIdempotencyKey(String idempotencyKey) {
+		if (idempotencyKey.isBlank() || idempotencyKey.length() > IDEMPOTENCY_KEY_MAX_LENGTH) {
+			throw new BusinessException(ErrorCode.VALIDATION_FAILED);
+		}
+	}
+
+	private CreateBookingCommand toCommand(CreateBookingRequest request, Requester requester, String idempotencyKey) {
+		return new CreateBookingCommand(requester.accountUuid(), idempotencyKey, request.programUuid(),
+			request.scheduleUuid(), request.adultCount(), request.youthCount(), request.contactName(),
+			request.contactPhone(), request.contactAge(), request.contactGender(), request.contactType(),
+			request.contactCountryCode(), request.contactRegion(), request.contactEmail(), request.requestNote());
+	}
+}

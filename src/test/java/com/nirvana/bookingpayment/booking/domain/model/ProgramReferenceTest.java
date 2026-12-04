@@ -1,0 +1,49 @@
+package com.nirvana.bookingpayment.booking.domain.model;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.util.UUID;
+
+import org.junit.jupiter.api.Test;
+
+// 예약 금액 계산 규칙을 Spring·DB 없이 확인한다.
+class ProgramReferenceTest {
+
+	private static final int ADULT_PRICE = 80_000;
+	private static final int YOUTH_PRICE = 50_000;
+
+	@Test
+	void 예약_금액은_성인_수_곱하기_성인가와_청소년_수_곱하기_청소년가의_합이다() {
+		ProgramReference program = programReference(ADULT_PRICE, YOUTH_PRICE);
+
+		assertThat(program.calculateTotalPrice(2, 1)).isEqualTo(210_000);
+		assertThat(program.calculateTotalPrice(0, 3)).isEqualTo(150_000);
+	}
+
+	@Test
+	void 무료_프로그램이면_금액은_0원이다() {
+		assertThat(programReference(0, 0).calculateTotalPrice(2, 2)).isZero();
+	}
+
+	@Test
+	void 금액이_int_범위를_넘으면_잘못된_값을_만들지_않고_거절한다() {
+		ProgramReference program = programReference(Integer.MAX_VALUE, YOUTH_PRICE);
+
+		assertThatThrownBy(() -> program.calculateTotalPrice(2, 0)).isInstanceOf(ArithmeticException.class);
+	}
+
+	private ProgramReference programReference(int adultPrice, int youthPrice) {
+		return ProgramReference.builder()
+			.programUuid(UUID.randomUUID())
+			.templeUuid(UUID.randomUUID())
+			.templeName("봉은사")
+			.name("주말 템플스테이")
+			.category(ProgramReferenceCategory.OVERNIGHT)
+			.adultPrice(adultPrice)
+			.youthPrice(youthPrice)
+			.status(ProgramReferenceStatus.ACTIVE)
+			.sourceVersion(1L)
+			.build();
+	}
+}

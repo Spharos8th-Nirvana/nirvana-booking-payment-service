@@ -39,6 +39,17 @@ class BookingTest {
 	}
 
 	@Test
+	void 연락처는_하이픈을_빼고_숫자만_저장한다() {
+		Booking booking = Booking.placeBuilder()
+			.adultCount(1)
+			.contactPhone("010-1234-5678")
+			.placedAt(PLACED_AT)
+			.build();
+
+		assertThat(booking.getContactPhone()).isEqualTo("01012345678");
+	}
+
+	@Test
 	void 기한_전_승인이면_확정하고_결제_UUID를_남긴다() {
 		Booking booking = placeBooking(1, 0);
 		UUID paymentUuid = UUID.randomUUID();
