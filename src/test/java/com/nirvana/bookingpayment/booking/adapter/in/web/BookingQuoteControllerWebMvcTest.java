@@ -18,11 +18,13 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import com.nirvana.bookingpayment.booking.application.port.in.BookingQuote;
 import com.nirvana.bookingpayment.booking.application.port.in.GetBookingQuoteUseCase;
+import com.nirvana.bookingpayment.global.auth.InternalAuthTestHeaders;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
 
 // 예약 정보 확인 API의 요청 검증과 응답 모양을 확인한다. 인증 헤더 없이 호출한다.
-@WebMvcTest(controllers = BookingQuoteController.class)
+@WebMvcTest(controllers = BookingQuoteController.class,
+	properties = InternalAuthTestHeaders.SECRET_PROPERTY)
 class BookingQuoteControllerWebMvcTest {
 
 	private static final String URL = "/api/v1/bookings/quote";

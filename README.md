@@ -76,14 +76,29 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 4. 레포 루트에 `.env`를 만들고 1번의 계정을 넣습니다. `.env`는 커밋하지 않습니다.
 
    ```bash
-   cp .env.example .env   # DB_USERNAME=booking, DB_PASSWORD=booking 입력
+   cp .env.example .env   # DB_USERNAME=booking, DB_PASSWORD=booking, INTERNAL_TOKEN_SECRET(32자 이상) 입력
    ```
 
 5. `./gradlew bootRun` 후 `GET /actuator/health`의 `db`가 `UP`인지 확인합니다.
 
 - `DB_USERNAME`, `DB_PASSWORD`는 기본값이 없어 필수입니다. `.env`나 환경변수로 넣습니다(환경변수가 우선).
+- `INTERNAL_TOKEN_SECRET`은 게이트웨이와 같은 내부 인증 시크릿입니다. 없거나 32자 미만이면 앱이 뜨지 않습니다.
 - `DB_HOST`, `DB_PORT`는 환경변수로 바꿀 수 있습니다(기본값 `localhost`, `13308`).
 - JPA `ddl-auto`는 `validate`입니다. 테이블은 DDL로 만들고 애플리케이션이 생성하지 않습니다.
+
+## 요청 인증
+
+요청은 게이트웨이를 거쳐 들어옵니다. 공통 내부 인증 필터(`global/auth`, [nirvana-internal-auth-filter](https://github.com/Spharos8th-Nirvana/nirvana-internal-auth-filter))가 헤더를 확인합니다. (AUTH-36)
+
+| 받은 헤더 | 결과 |
+| --- | --- |
+| 헤더 없음(비로그인) | 통과. 로그인 필요 API는 401 `UNAUTHORIZED` |
+| `X-Internal-Token` + `X-User-Id` + `X-Account-Type` | 통과. 컨트롤러는 `@LoginAccount CurrentAccount`로 받음 |
+| 시크릿 없음·다름, 신원 헤더 하나만 있음·형식 틀림 | 401 `INVALID_INTERNAL_TOKEN` |
+| `@RequireAccountType`과 계정 유형이 다름 | 403 `FORBIDDEN` |
+| `/actuator/**`, `/v3/api-docs/**`, `/swagger-ui/**` | 검사 안 함 |
+
+로컬에서 직접 호출할 때는 `.env`의 `INTERNAL_TOKEN_SECRET` 값을 `X-Internal-Token`에 넣습니다.
 
 ## 빌드·테스트
 

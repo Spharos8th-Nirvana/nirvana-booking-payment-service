@@ -15,9 +15,12 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.nirvana.bookingpayment.global.auth.InternalAuthTestHeaders;
+
 // application.yml의 spring.data.web.pageable 값이 실제 요청 처리에 적용되는지 확인한다.
 // MVC 슬라이스만 띄우므로 DB 연결이 필요 없다.
-@WebMvcTest(controllers = PageableSettingsTest.PageableEchoController.class)
+@WebMvcTest(controllers = PageableSettingsTest.PageableEchoController.class,
+	properties = InternalAuthTestHeaders.SECRET_PROPERTY)
 @Import(PageableSettingsTest.PageableEchoController.class)
 class PageableSettingsTest {
 

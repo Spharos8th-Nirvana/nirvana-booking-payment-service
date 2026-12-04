@@ -1,5 +1,7 @@
 package com.nirvana.bookingpayment.booking.adapter.in.web;
 
+import static com.nirvana.bookingpayment.global.auth.InternalAuthTestHeaders.SECRET_PROPERTY;
+import static com.nirvana.bookingpayment.global.auth.InternalAuthTestHeaders.withAccount;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
@@ -27,18 +29,18 @@ import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingComma
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingUseCase;
 import com.nirvana.bookingpayment.booking.domain.model.Booking;
 import com.nirvana.bookingpayment.booking.domain.model.BookingStatus;
+import com.nirvana.bookingpayment.global.auth.AccountType;
+import com.nirvana.bookingpayment.global.auth.InternalAuthFilter;
 import com.nirvana.bookingpayment.global.config.JacksonTimeConfig;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
 
 // 예약 신청 API의 권한, 요청 검증, 응답 형식을 확인한다. DB 연결이 필요 없다.
-@WebMvcTest(controllers = BookingController.class)
+@WebMvcTest(controllers = BookingController.class, properties = SECRET_PROPERTY)
 @Import(JacksonTimeConfig.class)
 class BookingControllerWebMvcTest {
 
 	private static final String URL = "/api/v1/bookings";
-	private static final String USER_ID_HEADER = "X-User-Id";
-	private static final String ACCOUNT_TYPE_HEADER = "X-Account-Type";
 	private static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
 	private static final UUID USER_UUID = UUID.fromString("3f2504e0-4f89-41d3-9a0c-0305e82c3301");
 	private static final UUID PROGRAM_UUID = UUID.fromString("22222222-0000-0000-0000-000000000001");
@@ -157,10 +159,8 @@ class BookingControllerWebMvcTest {
 
 	@Test
 	void 멱등키_헤더가_없으면_400이다() throws Exception {
-		mockMvc.perform(post(URL)
+		mockMvc.perform(withAccount(post(URL), USER_UUID, AccountType.USER)
 				.contentType(MediaType.APPLICATION_JSON)
-				.header(USER_ID_HEADER, USER_UUID.toString())
-				.header(ACCOUNT_TYPE_HEADER, "USER")
 				.content(VALID_BODY))
 			.andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.success").value(false));
@@ -187,11 +187,22 @@ class BookingControllerWebMvcTest {
 	}
 
 	@Test
-	void 일반_회원이_아니면_403이다() throws Exception {
+	void 내부_시크릿_없이_신원_헤더만_오면_401_INVALID_INTERNAL_TOKEN이다() throws Exception {
 		mockMvc.perform(post(URL)
 				.contentType(MediaType.APPLICATION_JSON)
-				.header(USER_ID_HEADER, USER_UUID.toString())
-				.header(ACCOUNT_TYPE_HEADER, "OPERATOR")
+				.header(InternalAuthFilter.USER_ID, USER_UUID.toString())
+				.header(InternalAuthFilter.ACCOUNT_TYPE, "USER")
+				.header(IDEMPOTENCY_KEY_HEADER, "key-1")
+				.content(VALID_BODY))
+			.andExpect(status().isUnauthorized())
+			.andExpect(jsonPath("$.error.code").value("INVALID_INTERNAL_TOKEN"));
+		verifyNoInteractions(createBookingUseCase);
+	}
+
+	@Test
+	void 일반_회원이_아니면_403이다() throws Exception {
+		mockMvc.perform(withAccount(post(URL), USER_UUID, AccountType.OPERATOR)
+				.contentType(MediaType.APPLICATION_JSON)
 				.header(IDEMPOTENCY_KEY_HEADER, "key-1")
 				.content(VALID_BODY))
 			.andExpect(status().isForbidden())
@@ -210,10 +221,8 @@ class BookingControllerWebMvcTest {
 	}
 
 	private MockHttpServletRequestBuilder asUser(MockHttpServletRequestBuilder request) {
-		return request
+		return withAccount(request, USER_UUID, AccountType.USER)
 			.contentType(MediaType.APPLICATION_JSON)
-			.header(USER_ID_HEADER, USER_UUID.toString())
-			.header(ACCOUNT_TYPE_HEADER, "USER")
 			.header(IDEMPOTENCY_KEY_HEADER, "key-1");
 	}
 
