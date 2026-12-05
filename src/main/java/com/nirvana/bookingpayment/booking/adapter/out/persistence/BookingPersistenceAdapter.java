@@ -4,12 +4,17 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Component;
 
 import com.nirvana.bookingpayment.booking.application.port.out.LoadBookingPort;
 import com.nirvana.bookingpayment.booking.application.port.out.SaveBookingPort;
 import com.nirvana.bookingpayment.booking.domain.model.Booking;
 import com.nirvana.bookingpayment.booking.domain.model.BookingParticipant;
+import com.nirvana.bookingpayment.booking.domain.model.BookingStatus;
 import com.nirvana.bookingpayment.booking.domain.model.BookingStatusHistory;
 import com.nirvana.bookingpayment.booking.domain.model.BookingTermsAgreement;
 
@@ -19,6 +24,9 @@ import lombok.RequiredArgsConstructor;
 @Component
 @RequiredArgsConstructor
 public class BookingPersistenceAdapter implements LoadBookingPort, SaveBookingPort {
+
+	// 최신 신청순. 같은 시각이면 나중에 들어온 행이 먼저다. 클라이언트 정렬은 받지 않는다. (BK-10)
+	private static final Sort LATEST_FIRST = Sort.by(Sort.Direction.DESC, "createdAt", "id");
 
 	private final BookingJpaRepository bookingJpaRepository;
 	private final BookingParticipantJpaRepository bookingParticipantJpaRepository;
@@ -33,6 +41,20 @@ public class BookingPersistenceAdapter implements LoadBookingPort, SaveBookingPo
 	public Optional<Booking> findByIdempotencyKey(UUID userUuid, String idempotencyKey) {
 		return bookingJpaRepository.findByUserUuidAndIdempotencyKey(userUuid, idempotencyKey)
 			.map(bookingMapper::toDomain);
+	}
+
+	@Override
+	public Optional<Booking> findOwnedBooking(UUID bookingUuid, UUID userUuid) {
+		return bookingJpaRepository.findByUuidAndUserUuid(bookingUuid, userUuid).map(bookingMapper::toDomain);
+	}
+
+	@Override
+	public Page<Booking> listOwnedBookings(UUID userUuid, BookingStatus status, Pageable pageable) {
+		Pageable latestFirst = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), LATEST_FIRST);
+		Page<BookingJpaEntity> page = status == null
+			? bookingJpaRepository.findAllByUserUuid(userUuid, latestFirst)
+			: bookingJpaRepository.findAllByUserUuidAndStatus(userUuid, status, latestFirst);
+		return page.map(bookingMapper::toDomain);
 	}
 
 	@Override
