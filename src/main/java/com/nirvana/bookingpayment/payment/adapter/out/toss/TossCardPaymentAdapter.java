@@ -107,8 +107,13 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 			if (response == null || !identifier.equals(responseIdentifier.apply(response)) || response.status() == null) {
 				throw new IllegalStateException("Toss Payments lookup response does not match the requested identifier");
 			}
+			var cancellations = response.cancels() == null ? List.<Cancellation>of() : response.cancels().stream()
+				.filter(entry -> "DONE".equals(entry.cancelStatus()) && entry.transactionKey() != null
+					&& !entry.transactionKey().isBlank() && entry.canceledAt() != null && entry.cancelAmount() > 0)
+				.map(entry -> new Cancellation(entry.transactionKey(), entry.cancelReason(), entry.cancelAmount()))
+				.toList();
 			return Optional.of(new CardPaymentSnapshot(response.paymentKey(), response.orderId(), response.totalAmount(),
-				toLookupStatus(response), response.approvedAt()));
+				toLookupStatus(response), response.approvedAt(), cancellations));
 		} catch (HttpClientErrorException.NotFound exception) {
 			var error = exception.getResponseBodyAs(ErrorResponse.class);
 			if (error != null && "NOT_FOUND_PAYMENT".equals(error.code())) {
@@ -133,7 +138,7 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 	}
 
 	private record PaymentResponse(String paymentKey, String orderId, int totalAmount, String status,
-		OffsetDateTime approvedAt) {
+		OffsetDateTime approvedAt, List<CancelEntry> cancels) {
 	}
 
 	private record ErrorResponse(String code) {
@@ -146,6 +151,7 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 	private record CancelResponse(String paymentKey, String lastTransactionKey, List<CancelEntry> cancels) {
 	}
 
-	private record CancelEntry(String transactionKey, int cancelAmount, String cancelStatus, OffsetDateTime canceledAt) {
+	private record CancelEntry(String transactionKey, int cancelAmount, String cancelStatus, OffsetDateTime canceledAt,
+		String cancelReason) {
 	}
 }

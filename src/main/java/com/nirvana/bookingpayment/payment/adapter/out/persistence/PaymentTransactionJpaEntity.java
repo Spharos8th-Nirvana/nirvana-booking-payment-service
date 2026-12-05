@@ -97,4 +97,19 @@ class PaymentTransactionJpaEntity extends BaseTimeEntity {
         return new PaymentTransaction(UUID.fromString(uuid), UUID.fromString(bookingUuid), UUID.fromString(userUuid),
             idempotencyKey, transactionType, method, amount, status, orderId, expiresAt, approvedAt, getCreatedAt());
     }
+
+    String getPaymentKey() {
+        return paymentKey;
+    }
+
+    void finishRefund(TransactionStatus outcome, String cancellationKey) {
+        if (transactionType == TransactionType.REFUND && status == TransactionStatus.SUCCEEDED) {
+            return;
+        }
+        if (transactionType != TransactionType.REFUND || status != TransactionStatus.PROCESSING) {
+            throw new IllegalStateException("Refund is not processing");
+        }
+        status = outcome;
+        transactionKey = cancellationKey;
+    }
 }
