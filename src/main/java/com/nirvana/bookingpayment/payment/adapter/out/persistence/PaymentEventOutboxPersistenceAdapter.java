@@ -31,7 +31,7 @@ class PaymentEventOutboxPersistenceAdapter implements PaymentEventOutboxPort {
 		payload.put("amount", event.amount());
 		payload.put("approvedAt", utc(event.approvedAt()));
 		events.save(new OutboxEventJpaEntity(event.eventId().toString(), PaymentSucceeded.EVENT_TYPE,
-			event.bookingUuid().toString(), JSON.writeValueAsString(payload)));
+			event.bookingUuid().toString(), JSON.writeValueAsString(payload), event.occurredAt()));
 	}
 
 	// 팀 시간 규칙대로 DATETIME은 오프셋을 붙인 ISO 8601(예: 2026-12-05T01:00:00Z)로 보낸다.

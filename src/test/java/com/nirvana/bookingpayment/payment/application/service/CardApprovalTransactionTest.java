@@ -11,6 +11,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -108,11 +109,13 @@ class CardApprovalTransactionTest {
 		assertThat(stored.status()).isEqualTo(TransactionStatus.SUCCEEDED);
 		assertThat(stored.approvedAt()).isEqualTo(LocalDateTime.of(2026, 12, 5, 1, 0));
 		var event = jdbc.queryForMap(
-			"select eventType, aggregateUuid, status, payload from nirvana_payment.outboxEvents");
+			"select eventType, aggregateType, aggregateUuid, status, payload from nirvana_payment.outboxEvents");
 		assertThat(event.get("eventType")).isEqualTo("PaymentSucceeded");
+		assertThat(event.get("aggregateType")).isEqualTo("PAYMENT");
 		assertThat(event.get("aggregateUuid")).isEqualTo(payment.bookingUuid().toString());
 		assertThat(event.get("status")).isEqualTo("PENDING");
-		assertThat((String)event.get("payload"))
+		// H2는 JSON 칸을 바이트로 돌려준다.
+		assertThat(new String((byte[])event.get("payload"), StandardCharsets.UTF_8))
 			.contains("\"bookingUuid\":\"" + payment.bookingUuid() + "\"")
 			.contains("\"paymentUuid\":\"" + payment.uuid() + "\"")
 			.contains("\"amount\":12500")
