@@ -20,7 +20,8 @@ import lombok.RequiredArgsConstructor;
 class PaymentTransactionPersistenceAdapter implements PaymentTransactionPort {
 
 	private static final List<TransactionStatus> BLOCKING_STATUSES = List.of(
-		TransactionStatus.WAITING_DEPOSIT, TransactionStatus.UNKNOWN, TransactionStatus.SUCCEEDED);
+		TransactionStatus.APPROVING, TransactionStatus.WAITING_DEPOSIT, TransactionStatus.UNKNOWN,
+		TransactionStatus.SUCCEEDED);
 
 	private final PaymentTransactionJpaRepository repository;
 
