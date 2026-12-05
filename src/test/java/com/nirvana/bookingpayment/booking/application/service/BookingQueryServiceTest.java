@@ -7,6 +7,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -34,6 +35,8 @@ import com.nirvana.bookingpayment.booking.domain.model.TempleGateStatus;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
 
+import tools.jackson.databind.json.JsonMapper;
+
 // 가짜 포트로 본인 예약 조회와 404 처리를 확인한다. DB 없이 돈다.
 class BookingQueryServiceTest {
 
@@ -54,7 +57,8 @@ class BookingQueryServiceTest {
 		loadBookingPort = mock(LoadBookingPort.class);
 		loadScheduleInventoryPort = mock(LoadScheduleInventoryPort.class);
 		loadSaleReferencePort = mock(LoadSaleReferencePort.class);
-		service = new BookingQueryService(loadBookingPort, loadScheduleInventoryPort, loadSaleReferencePort);
+		service = new BookingQueryService(loadBookingPort, loadScheduleInventoryPort, loadSaleReferencePort,
+			JsonMapper.builder().build(), Clock.systemUTC());
 	}
 
 	@Test
