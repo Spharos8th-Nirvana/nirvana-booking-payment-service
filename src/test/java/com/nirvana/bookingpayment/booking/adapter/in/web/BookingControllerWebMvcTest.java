@@ -33,6 +33,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import com.nirvana.bookingpayment.booking.application.port.in.BookingDetail;
 import com.nirvana.bookingpayment.booking.application.port.in.BookingResult;
 import com.nirvana.bookingpayment.booking.application.port.in.BookingSummary;
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingCommand;
@@ -42,6 +43,10 @@ import com.nirvana.bookingpayment.booking.application.port.in.GetBookingUseCase;
 import com.nirvana.bookingpayment.booking.application.port.in.ListMyBookingsUseCase;
 import com.nirvana.bookingpayment.booking.domain.model.Booking;
 import com.nirvana.bookingpayment.booking.domain.model.BookingStatus;
+import com.nirvana.bookingpayment.booking.domain.model.Gender;
+import com.nirvana.bookingpayment.booking.domain.model.ParticipantType;
+import com.nirvana.bookingpayment.booking.domain.model.RefundRule;
+import com.nirvana.bookingpayment.booking.domain.model.UpdateByType;
 import com.nirvana.bookingpayment.global.auth.AccountType;
 import com.nirvana.bookingpayment.global.auth.InternalAuthFilter;
 import com.nirvana.bookingpayment.global.config.JacksonTimeConfig;
@@ -342,6 +347,49 @@ class BookingControllerWebMvcTest {
 		verifyNoInteractions(listMyBookingsUseCase);
 	}
 
+	@Test
+	void 본인_예약_상세를_조회하면_200이고_참가자_상태_이력_환불_안내를_준다() throws Exception {
+		given(getBookingDetailUseCase.getBookingDetail(BOOKING_UUID, USER_UUID)).willReturn(bookingDetail());
+
+		mockMvc.perform(withAccount(get(URL + "/" + BOOKING_UUID + "/detail"), USER_UUID, AccountType.USER))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.data.bookingUuid").value(BOOKING_UUID.toString()))
+			.andExpect(jsonPath("$.data.templeName").value("테스트사찰"))
+			.andExpect(jsonPath("$.data.startDate").value("2027-02-04"))
+			.andExpect(jsonPath("$.data.contact.name").value("홍길동"))
+			.andExpect(jsonPath("$.data.contact.phone").value("01012345678"))
+			.andExpect(jsonPath("$.data.participants[0].name").value("홍길동"))
+			.andExpect(jsonPath("$.data.participants[0].representative").value(true))
+			.andExpect(jsonPath("$.data.participants[0].price").value(80000))
+			.andExpect(jsonPath("$.data.statusHistories[0].status").value("PENDING_PAYMENT"))
+			.andExpect(jsonPath("$.data.statusHistories[0].createdAt").value("2027-01-05T01:00:00Z"))
+			.andExpect(jsonPath("$.data.statusHistories[0].updateByType").value("USER"))
+			.andExpect(jsonPath("$.data.statusHistories[0].updateBy").doesNotExist())
+			.andExpect(jsonPath("$.data.refundGuide.rules[0].deadlineDaysBefore").value(7))
+			.andExpect(jsonPath("$.data.refundGuide.rules[0].refundRate").value(100))
+			.andExpect(jsonPath("$.data.refundGuide.daysBeforeStart").value(5))
+			.andExpect(jsonPath("$.data.refundGuide.todayRule.refundRate").value(50))
+			.andExpect(jsonPath("$.data.refundGuide.refundable").value(true));
+	}
+
+	@Test
+	void 남의_예약이나_없는_예약의_상세를_조회하면_404다() throws Exception {
+		given(getBookingDetailUseCase.getBookingDetail(BOOKING_UUID, USER_UUID))
+			.willThrow(new BusinessException(ErrorCode.BOOKING_NOT_FOUND));
+
+		mockMvc.perform(withAccount(get(URL + "/" + BOOKING_UUID + "/detail"), USER_UUID, AccountType.USER))
+			.andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.error.code").value("BOOKING_NOT_FOUND"));
+	}
+
+	@Test
+	void 로그인하지_않고_예약_상세를_조회하면_401이다() throws Exception {
+		mockMvc.perform(get(URL + "/" + BOOKING_UUID + "/detail"))
+			.andExpect(status().isUnauthorized())
+			.andExpect(jsonPath("$.error.code").value("UNAUTHORIZED"));
+		verifyNoInteractions(getBookingDetailUseCase);
+	}
+
 	private MockHttpServletRequestBuilder asUser(MockHttpServletRequestBuilder request) {
 		return withAccount(request, USER_UUID, AccountType.USER)
 			.contentType(MediaType.APPLICATION_JSON)
@@ -370,5 +418,17 @@ class BookingControllerWebMvcTest {
 	private BookingSummary bookingSummary() {
 		return new BookingSummary(BOOKING_UUID, "테스트사찰", "템플스테이", LocalDate.of(2027, 2, 4), 1, 1,
 			BookingStatus.CONFIRMED);
+	}
+
+	private BookingDetail bookingDetail() {
+		return new BookingDetail(BOOKING_UUID, "BK20270105ABCD2345", "테스트사찰", "템플스테이", LocalDate.of(2027, 2, 4),
+			1, 0, 80_000, BookingStatus.CONFIRMED, LocalDateTime.of(2027, 1, 5, 4, 0, 0),
+			new BookingDetail.Contact("홍길동", "01012345678", null, null, null, null, null, null, null),
+			List.of(new BookingDetail.Participant(true, "홍길동", 30, Gender.MALE, null, null, null,
+				ParticipantType.ADULT, 80_000)),
+			List.of(new BookingDetail.StatusHistory(BookingStatus.PENDING_PAYMENT, LocalDateTime.of(2027, 1, 5, 1, 0),
+				UpdateByType.USER, null)),
+			new BookingDetail.RefundGuide(List.of(new RefundRule(7, 100), new RefundRule(3, 50)), 5,
+				new RefundRule(3, 50)));
 	}
 }
