@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 
 import com.nirvana.bookingpayment.booking.application.port.in.BookingResult;
 import com.nirvana.bookingpayment.booking.application.port.out.LoadBookingPort;
+import com.nirvana.bookingpayment.booking.application.port.out.LoadSaleReferencePort;
 import com.nirvana.bookingpayment.booking.application.port.out.LoadScheduleInventoryPort;
 import com.nirvana.bookingpayment.booking.domain.model.Booking;
 import com.nirvana.bookingpayment.booking.domain.model.BookingStatus;
@@ -38,7 +39,8 @@ class BookingQueryServiceTest {
 	void setUp() {
 		loadBookingPort = mock(LoadBookingPort.class);
 		loadScheduleInventoryPort = mock(LoadScheduleInventoryPort.class);
-		service = new BookingQueryService(loadBookingPort, loadScheduleInventoryPort);
+		service = new BookingQueryService(loadBookingPort, loadScheduleInventoryPort,
+			mock(LoadSaleReferencePort.class));
 	}
 
 	@Test

@@ -1,35 +1,78 @@
 package com.nirvana.bookingpayment.booking.application.service;
 
 import java.time.LocalDate;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.nirvana.bookingpayment.booking.application.port.in.BookingResult;
+import com.nirvana.bookingpayment.booking.application.port.in.BookingSummary;
 import com.nirvana.bookingpayment.booking.application.port.in.GetBookingUseCase;
+import com.nirvana.bookingpayment.booking.application.port.in.ListMyBookingsUseCase;
 import com.nirvana.bookingpayment.booking.application.port.out.LoadBookingPort;
+import com.nirvana.bookingpayment.booking.application.port.out.LoadSaleReferencePort;
 import com.nirvana.bookingpayment.booking.application.port.out.LoadScheduleInventoryPort;
 import com.nirvana.bookingpayment.booking.domain.model.Booking;
+import com.nirvana.bookingpayment.booking.domain.model.BookingStatus;
 import com.nirvana.bookingpayment.booking.domain.model.ScheduleInventory;
+import com.nirvana.bookingpayment.booking.domain.model.TempleGate;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
 
 import lombok.RequiredArgsConstructor;
 
-// 사용자 본인 예약 조회. 남의 예약은 존재 여부를 숨기려고 없는 예약과 같은 404로 답한다. (BK-09)
+// 사용자 본인 예약 조회. 남의 예약은 존재 여부를 숨기려고 없는 예약과 같은 404로 답한다. (BK-09, BK-10)
 @Service
 @RequiredArgsConstructor
-public class BookingQueryService implements GetBookingUseCase {
+public class BookingQueryService implements GetBookingUseCase, ListMyBookingsUseCase {
 
 	private final LoadBookingPort loadBookingPort;
 	private final LoadScheduleInventoryPort loadScheduleInventoryPort;
+	private final LoadSaleReferencePort loadSaleReferencePort;
 
 	@Override
 	@Transactional(readOnly = true)
 	public BookingResult getBooking(UUID bookingUuid, UUID userUuid) {
 		Booking booking = getOwnedBooking(bookingUuid, userUuid);
 		return BookingResult.of(booking, findStartDate(booking.getScheduleUuid()));
+	}
+
+	// 사찰명·체험 날짜는 페이지의 예약을 모아 한 번씩만 읽어 N+1을 막는다.
+	@Override
+	@Transactional(readOnly = true)
+	public Page<BookingSummary> listMyBookings(UUID userUuid, BookingStatus status, Pageable pageable) {
+		Page<Booking> bookings = loadBookingPort.listOwnedBookings(userUuid, status, pageable);
+		Map<UUID, String> templeNames = mapTempleNames(collect(bookings, Booking::getTempleUuid));
+		Map<UUID, LocalDate> startDates = mapStartDates(collect(bookings, Booking::getScheduleUuid));
+		return bookings.map(booking -> BookingSummary.of(booking, templeNames.get(booking.getTempleUuid()),
+			startDates.get(booking.getScheduleUuid())));
+	}
+
+	private Set<UUID> collect(Page<Booking> bookings, Function<Booking, UUID> key) {
+		return bookings.stream().map(key).collect(Collectors.toSet());
+	}
+
+	private Map<UUID, String> mapTempleNames(Set<UUID> templeUuids) {
+		if (templeUuids.isEmpty()) {
+			return Map.of();
+		}
+		return loadSaleReferencePort.listTempleGates(templeUuids).stream()
+			.collect(Collectors.toMap(TempleGate::getTempleUuid, TempleGate::getTempleName));
+	}
+
+	private Map<UUID, LocalDate> mapStartDates(Set<UUID> scheduleUuids) {
+		if (scheduleUuids.isEmpty()) {
+			return Map.of();
+		}
+		return loadScheduleInventoryPort.listByScheduleUuids(scheduleUuids).stream()
+			.collect(Collectors.toMap(ScheduleInventory::getScheduleUuid, ScheduleInventory::getStartDate));
 	}
 
 	private Booking getOwnedBooking(UUID bookingUuid, UUID userUuid) {
