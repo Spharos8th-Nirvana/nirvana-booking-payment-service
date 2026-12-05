@@ -60,6 +60,17 @@ class BookingPersistenceAdapterTest {
 	}
 
 	@Test
+	void 본인_예약만_UUID로_찾는다() {
+		Booking saved = adapter.save(placeBooking("key-1"));
+		entityManager.clear();
+
+		assertThat(adapter.findOwnedBooking(saved.getUuid(), USER_UUID))
+			.get().extracting(Booking::getId).isEqualTo(saved.getId());
+		assertThat(adapter.findOwnedBooking(saved.getUuid(), UUID.randomUUID())).isEmpty();
+		assertThat(adapter.findOwnedBooking(UUID.randomUUID(), USER_UUID)).isEmpty();
+	}
+
+	@Test
 	void 같은_사용자의_같은_멱등키로_두_번_저장하면_UNIQUE_위반이다() {
 		adapter.save(placeBooking("key-1"));
 

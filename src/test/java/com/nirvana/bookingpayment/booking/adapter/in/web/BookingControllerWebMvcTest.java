@@ -8,10 +8,12 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
@@ -25,6 +27,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import com.nirvana.bookingpayment.booking.application.port.in.BookingResult;
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingCommand;
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingUseCase;
 import com.nirvana.bookingpayment.booking.application.port.in.GetBookingUseCase;
@@ -224,6 +227,51 @@ class BookingControllerWebMvcTest {
 			.andExpect(jsonPath("$.error.code").value("SCHEDULE_SEATS_INSUFFICIENT"));
 	}
 
+	@Test
+	void 본인_예약_결과를_조회하면_200이고_체험_날짜_인원_금액_상태_결제_만료_시각을_준다() throws Exception {
+		given(getBookingUseCase.getBooking(BOOKING_UUID, USER_UUID)).willReturn(bookingResult());
+
+		mockMvc.perform(withAccount(get(URL + "/" + BOOKING_UUID), USER_UUID, AccountType.USER))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.success").value(true))
+			.andExpect(jsonPath("$.data.bookingUuid").value(BOOKING_UUID.toString()))
+			.andExpect(jsonPath("$.data.bookingNumber").value("BK20270105ABCD2345"))
+			.andExpect(jsonPath("$.data.programTitle").value("템플스테이"))
+			.andExpect(jsonPath("$.data.startDate").value("2027-02-04"))
+			.andExpect(jsonPath("$.data.adultCount").value(1))
+			.andExpect(jsonPath("$.data.youthCount").value(1))
+			.andExpect(jsonPath("$.data.totalPrice").value(130000))
+			.andExpect(jsonPath("$.data.status").value("CONFIRMED"))
+			.andExpect(jsonPath("$.data.paymentExpiresAt").value("2027-01-05T04:00:00Z"));
+	}
+
+	@Test
+	void 남의_예약이나_없는_예약을_조회하면_404와_BOOKING_NOT_FOUND다() throws Exception {
+		UUID otherUserUuid = UUID.randomUUID();
+		given(getBookingUseCase.getBooking(BOOKING_UUID, otherUserUuid))
+			.willThrow(new BusinessException(ErrorCode.BOOKING_NOT_FOUND));
+
+		mockMvc.perform(withAccount(get(URL + "/" + BOOKING_UUID), otherUserUuid, AccountType.USER))
+			.andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.success").value(false))
+			.andExpect(jsonPath("$.error.code").value("BOOKING_NOT_FOUND"));
+	}
+
+	@Test
+	void 로그인하지_않고_예약_결과를_조회하면_401이다() throws Exception {
+		mockMvc.perform(get(URL + "/" + BOOKING_UUID))
+			.andExpect(status().isUnauthorized())
+			.andExpect(jsonPath("$.error.code").value("UNAUTHORIZED"));
+		verifyNoInteractions(getBookingUseCase);
+	}
+
+	@Test
+	void 일반_회원이_아니면_예약_결과를_조회할_수_없다() throws Exception {
+		mockMvc.perform(withAccount(get(URL + "/" + BOOKING_UUID), USER_UUID, AccountType.OPERATOR))
+			.andExpect(status().isForbidden());
+		verifyNoInteractions(getBookingUseCase);
+	}
+
 	private MockHttpServletRequestBuilder asUser(MockHttpServletRequestBuilder request) {
 		return withAccount(request, USER_UUID, AccountType.USER)
 			.contentType(MediaType.APPLICATION_JSON)
@@ -242,5 +290,10 @@ class BookingControllerWebMvcTest {
 			.expiresAt(LocalDateTime.of(2027, 1, 5, 4, 0, 0))
 			.version(0)
 			.build();
+	}
+
+	private BookingResult bookingResult() {
+		return new BookingResult(BOOKING_UUID, "BK20270105ABCD2345", "템플스테이", LocalDate.of(2027, 2, 4), 1, 1,
+			130_000, BookingStatus.CONFIRMED, LocalDateTime.of(2027, 1, 5, 4, 0, 0));
 	}
 }
