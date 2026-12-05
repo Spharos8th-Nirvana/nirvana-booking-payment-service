@@ -2,6 +2,7 @@ package com.nirvana.bookingpayment.booking.adapter.in.web;
 
 import java.util.UUID;
 
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -9,16 +10,20 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.nirvana.bookingpayment.booking.adapter.in.web.dto.BookingParticipantRequest;
 import com.nirvana.bookingpayment.booking.adapter.in.web.dto.CreateBookingRequest;
 import com.nirvana.bookingpayment.booking.adapter.in.web.dto.BookingResultResponse;
+import com.nirvana.bookingpayment.booking.adapter.in.web.dto.BookingSummaryResponse;
 import com.nirvana.bookingpayment.booking.adapter.in.web.dto.CreateBookingResponse;
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingCommand;
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingUseCase;
 import com.nirvana.bookingpayment.booking.application.port.in.GetBookingUseCase;
+import com.nirvana.bookingpayment.booking.application.port.in.ListMyBookingsUseCase;
+import com.nirvana.bookingpayment.booking.domain.model.BookingStatus;
 import com.nirvana.bookingpayment.global.auth.AccountType;
 import com.nirvana.bookingpayment.global.auth.CurrentAccount;
 import com.nirvana.bookingpayment.global.auth.LoginAccount;
@@ -26,6 +31,7 @@ import com.nirvana.bookingpayment.global.auth.RequireAccountType;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
 import com.nirvana.bookingpayment.global.response.ApiResponse;
+import com.nirvana.bookingpayment.global.response.PageResponse;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -45,6 +51,7 @@ public class BookingController {
 
 	private final CreateBookingUseCase createBookingUseCase;
 	private final GetBookingUseCase getBookingUseCase;
+	private final ListMyBookingsUseCase listMyBookingsUseCase;
 
 	@Operation(summary = "예약 신청",
 		description = "회차 좌석을 차감하고 결제대기 예약과 참가자·약관 동의·상태 이력을 저장한다. "
@@ -60,6 +67,20 @@ public class BookingController {
 		validateIdempotencyKey(idempotencyKey);
 		CreateBookingCommand command = toCommand(request, account, idempotencyKey);
 		return ApiResponse.success(CreateBookingResponse.from(createBookingUseCase.createBooking(command)));
+	}
+
+	@Operation(summary = "내 예약 내역 조회",
+		description = "본인 예약을 최신 신청순으로 페이지 조회한다. 항목은 사찰명, 체험명, 체험 날짜, 성인·청소년 수, 상태다. "
+			+ "status를 보내면 그 상태만 준다. page는 0부터, size 기본 20·최대 100이다. (BK-10)")
+	@RequireAccountType(AccountType.USER)
+	@GetMapping("/me")
+	public ApiResponse<PageResponse<BookingSummaryResponse>> listMyBookings(
+		@Parameter(hidden = true) @LoginAccount CurrentAccount account,
+		@RequestParam(required = false) BookingStatus status,
+		Pageable pageable) {
+		return ApiResponse.success(PageResponse.from(listMyBookingsUseCase
+			.listMyBookings(account.accountId(), status, pageable)
+			.map(BookingSummaryResponse::from)));
 	}
 
 	@Operation(summary = "예약 결과 조회",
