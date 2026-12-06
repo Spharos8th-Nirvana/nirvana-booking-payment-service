@@ -34,6 +34,7 @@ import com.nirvana.bookingpayment.booking.domain.model.TempleGate;
 import com.nirvana.bookingpayment.booking.domain.model.UpdateByType;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
+import com.nirvana.bookingpayment.global.outbox.OutboxEventRecorder;
 
 import lombok.RequiredArgsConstructor;
 
@@ -48,6 +49,7 @@ public class BookingService implements CreateBookingUseCase, GetBookingQuoteUseC
 	private final LoadBookingPort loadBookingPort;
 	private final SaveBookingPort saveBookingPort;
 	private final LoadBookingTermsPort loadBookingTermsPort;
+	private final OutboxEventRecorder outboxEventRecorder;
 	private final TransactionTemplate transactionTemplate;
 	private final Clock clock;
 
@@ -80,7 +82,7 @@ public class BookingService implements CreateBookingUseCase, GetBookingQuoteUseC
 		return existing;
 	}
 
-	// 확인을 모두 끝낸 뒤 좌석 차감 → 예약 → 참가자·약관 동의 → 상태 이력을 한 트랜잭션에 저장한다. (BK-07 ①~⑤)
+	// 확인을 모두 끝낸 뒤 좌석 차감 → 예약 → 참가자·약관 동의 → 상태 이력 → 신청 이벤트를 한 트랜잭션에 저장한다. (BK-07 ①~⑤, BK-44)
 	private Booking placeBooking(CreateBookingCommand command) {
 		SaleReferences sale = loadBookableSale(command.scheduleUuid(), command.programUuid());
 		List<BookingTerms> currentTerms = validateParticipantsAndTerms(command, sale.program());
@@ -90,6 +92,8 @@ public class BookingService implements CreateBookingUseCase, GetBookingQuoteUseC
 		saveTermsAgreements(booking, currentTerms, command.agreedTermsUuids());
 		saveBookingPort.saveStatusHistory(BookingStatusHistory.record(booking.getId(), booking.getStatus(),
 			UpdateByType.USER, command.userUuid(), null));
+		outboxEventRecorder.record(BookingPlacedPayload.AGGREGATE_TYPE, booking.getUuid(),
+			BookingPlacedPayload.EVENT_TYPE, BookingPlacedPayload.from(booking));
 		return booking;
 	}
 
