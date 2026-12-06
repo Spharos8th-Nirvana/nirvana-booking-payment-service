@@ -84,7 +84,7 @@ public class BookingService implements CreateBookingUseCase, GetBookingQuoteUseC
 			seatsReserved = placement.seatsReserved();
 			return placement.booking();
 		} finally {
-			if (hold == SeatHoldResult.HELD && !seatsReserved) {
+			if (hold.mayHaveHeld() && !seatsReserved) {
 				seatHoldPort.release(command.scheduleUuid(), headcount);
 			}
 		}

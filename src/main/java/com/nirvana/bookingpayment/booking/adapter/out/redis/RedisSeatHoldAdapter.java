@@ -7,6 +7,7 @@ import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Component;
@@ -50,6 +51,9 @@ public class RedisSeatHoldAdapter implements SeatHoldPort {
 		try {
 			Long result = redisTemplate.execute(HOLD_SCRIPT, List.of(keyOf(scheduleUuid)), String.valueOf(headcount));
 			return toHoldResult(result);
+		} catch (QueryTimeoutException exception) {
+			log.warn("좌석 선차감 응답 시간 초과, 차감됐을 수 있어 DB에서 좌석을 못 쓰면 되돌린다. scheduleUuid={}", scheduleUuid);
+			return SeatHoldResult.UNCERTAIN;
 		} catch (DataAccessException exception) {
 			log.warn("좌석 선차감 실패, DB 방식으로 진행한다. scheduleUuid={}, cause={}", scheduleUuid, exception.toString());
 			return SeatHoldResult.SKIPPED;
