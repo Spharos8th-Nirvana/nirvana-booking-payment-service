@@ -96,6 +96,9 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
   토픽은 `booking.events`(예약 상태), `payment.events`(결제 성공)입니다. 로컬에서 Kafka 없이 예약만 확인할 때는
   `BOOKING_PAYMENT_EVENTS_ENABLED=false`로 발행·수신을 끌 수 있습니다. 이 경우 신규 결제 준비는 이벤트 처리 전까지 409를 반환합니다.
 
+- Kafka의 예약 취소·확정 실패 이벤트는 카드 환불을 접수합니다. 환불 실행과 재확인 작업은
+  `payment.refund.worker.enabled=true`로 활성화합니다.
+
 ## 요청 인증
 
 요청은 게이트웨이를 거쳐 들어옵니다. 공통 내부 인증 필터(`global/auth`, [nirvana-internal-auth-filter](https://github.com/Spharos8th-Nirvana/nirvana-internal-auth-filter))가 헤더를 확인합니다. (AUTH-36)

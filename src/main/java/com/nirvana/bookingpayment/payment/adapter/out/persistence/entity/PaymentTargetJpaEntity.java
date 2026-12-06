@@ -39,6 +39,10 @@ public class PaymentTargetJpaEntity {
 	protected PaymentTargetJpaEntity() {
 	}
 
+	public void close() {
+		status = PaymentTargetStatus.CLOSED;
+	}
+
 	public PaymentTarget toDomain() {
 		return new PaymentTarget(UUID.fromString(bookingUuid), UUID.fromString(userUuid), amount, expiresAt,
 			orderName, status);

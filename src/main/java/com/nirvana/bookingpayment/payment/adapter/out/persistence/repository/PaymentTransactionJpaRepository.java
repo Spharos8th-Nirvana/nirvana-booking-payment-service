@@ -65,5 +65,24 @@ public interface PaymentTransactionJpaRepository extends JpaRepository<PaymentTr
 	int finishApproval(String uuid, TransactionType type, TransactionStatus approving, TransactionStatus outcome,
 		LocalDateTime approvedAt, String failureCode);
 
+	@Modifying
+	@Query("""
+		update PaymentTransactionJpaEntity t
+		set t.status = :processing, t.updatedAt = current_timestamp, t.version = t.version + 1
+		where t.uuid = :uuid and t.transactionType = :type and t.status = :requested
+		""")
+	int claimRequestedRefund(String uuid, TransactionType type, TransactionStatus requested,
+		TransactionStatus processing);
+
+	@Modifying
+	@Query("""
+		update PaymentTransactionJpaEntity t
+		set t.status = :succeeded, t.transactionKey = :transactionKey,
+		    t.updatedAt = current_timestamp, t.version = t.version + 1
+		where t.uuid = :uuid and t.transactionType = :type and t.status in :pending
+		""")
+	int completeReconciledRefund(String uuid, TransactionType type, Collection<TransactionStatus> pending,
+		TransactionStatus succeeded, String transactionKey);
+
 	Page<PaymentTransactionJpaEntity> findByBookingUuid(String bookingUuid, Pageable pageable);
 }
