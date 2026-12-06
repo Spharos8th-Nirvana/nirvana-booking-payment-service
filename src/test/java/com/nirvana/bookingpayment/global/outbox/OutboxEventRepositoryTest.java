@@ -1,7 +1,9 @@
 package com.nirvana.bookingpayment.global.outbox;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -10,20 +12,29 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.Limit;
+import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.nirvana.bookingpayment.global.config.JpaAuditingConfig;
 
-// 아웃박스 저장과 발행 대상 조회를 H2 메모리 DB로 확인한다. (BK-44)
+import tools.jackson.databind.json.JsonMapper;
+
+// 아웃박스 저장, 발행 대상 조회, 트랜잭션 밖 기록 거절을 H2 메모리 DB로 확인한다. (BK-44)
 @DataJpaTest(properties = "spring.jpa.hibernate.ddl-auto=create-drop")
-@Import(JpaAuditingConfig.class)
+@Import({JpaAuditingConfig.class, OutboxEventRecorder.class, OutboxEventRepositoryTest.RecorderConfig.class})
 class OutboxEventRepositoryTest {
 
 	private static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 6, 12, 0);
 
 	@Autowired
 	private OutboxEventRepository outboxEventRepository;
+	@Autowired
+	private OutboxEventRecorder outboxEventRecorder;
 	@Autowired
 	private TestEntityManager entityManager;
 
@@ -60,6 +71,32 @@ class OutboxEventRepositoryTest {
 		assertThat(limited).containsExactly(first.getId(), second.getId());
 	}
 
+	@Test
+	void 트랜잭션_안에서_기록하면_PENDING이_남는다() {
+		UUID bookingUuid = UUID.randomUUID();
+
+		outboxEventRecorder.record("BOOKING", bookingUuid, "BookingPlaced", new SamplePayload(bookingUuid));
+		entityManager.flush();
+		entityManager.clear();
+
+		assertThat(outboxEventRepository.findAll()).singleElement().satisfies(event -> {
+			assertThat(event.getAggregateUuid()).isEqualTo(bookingUuid);
+			assertThat(event.getStatus()).isEqualTo(OutboxStatus.PENDING);
+			assertThat(event.getCreatedAt()).isNotNull();
+		});
+	}
+
+	@Test
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
+	void 트랜잭션_밖에서_기록하면_실패한다() {
+		UUID bookingUuid = UUID.randomUUID();
+
+		assertThatThrownBy(() -> outboxEventRecorder.record("BOOKING", bookingUuid, "BookingPlaced",
+			new SamplePayload(bookingUuid)))
+			.isInstanceOf(IllegalTransactionStateException.class);
+		assertThat(outboxEventRepository.count()).isZero();
+	}
+
 	private OutboxEvent save(OutboxEvent event) {
 		return entityManager.persistFlushFind(event);
 	}
@@ -67,5 +104,22 @@ class OutboxEventRepositoryTest {
 	private static OutboxEvent pending(LocalDateTime nextAttemptAt) {
 		return OutboxEvent.pending(UUID.randomUUID(), "BOOKING", UUID.randomUUID(), "BookingPlaced", "{}",
 			nextAttemptAt);
+	}
+
+	private record SamplePayload(UUID bookingUuid) {
+	}
+
+	@TestConfiguration
+	static class RecorderConfig {
+
+		@Bean
+		JsonMapper jsonMapper() {
+			return JsonMapper.builder().build();
+		}
+
+		@Bean
+		Clock clock() {
+			return Clock.systemUTC();
+		}
 	}
 }
