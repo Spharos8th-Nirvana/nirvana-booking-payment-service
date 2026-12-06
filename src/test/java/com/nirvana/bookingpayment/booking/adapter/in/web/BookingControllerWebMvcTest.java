@@ -5,6 +5,8 @@ import static com.nirvana.bookingpayment.global.auth.InternalAuthTestHeaders.wit
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -15,6 +17,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -22,15 +25,20 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import com.nirvana.bookingpayment.booking.application.port.in.BookingResult;
+import com.nirvana.bookingpayment.booking.application.port.in.BookingSummary;
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingCommand;
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingUseCase;
 import com.nirvana.bookingpayment.booking.application.port.in.GetBookingUseCase;
+import com.nirvana.bookingpayment.booking.application.port.in.ListMyBookingsUseCase;
 import com.nirvana.bookingpayment.booking.domain.model.Booking;
 import com.nirvana.bookingpayment.booking.domain.model.BookingStatus;
 import com.nirvana.bookingpayment.global.auth.AccountType;
@@ -74,6 +82,9 @@ class BookingControllerWebMvcTest {
 
 	@MockitoBean
 	private GetBookingUseCase getBookingUseCase;
+
+	@MockitoBean
+	private ListMyBookingsUseCase listMyBookingsUseCase;
 
 	@Test
 	void 사용자가_예약을_신청하면_201이고_예약번호_상태_금액_결제_만료_시각을_준다() throws Exception {
@@ -272,6 +283,61 @@ class BookingControllerWebMvcTest {
 		verifyNoInteractions(getBookingUseCase);
 	}
 
+	@Test
+	void 내_예약_내역을_조회하면_200이고_컨벤션_페이지_형식으로_준다() throws Exception {
+		Pageable pageable = PageRequest.of(1, 5);
+		given(listMyBookingsUseCase.listMyBookings(eq(USER_UUID), eq(BookingStatus.CONFIRMED), any()))
+			.willReturn(new PageImpl<>(List.of(bookingSummary()), pageable, 6));
+
+		mockMvc.perform(withAccount(get(URL + "/me"), USER_UUID, AccountType.USER)
+				.param("status", "CONFIRMED").param("page", "1").param("size", "5"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.success").value(true))
+			.andExpect(jsonPath("$.data.content[0].bookingUuid").value(BOOKING_UUID.toString()))
+			.andExpect(jsonPath("$.data.content[0].templeName").value("테스트사찰"))
+			.andExpect(jsonPath("$.data.content[0].programTitle").value("템플스테이"))
+			.andExpect(jsonPath("$.data.content[0].startDate").value("2027-02-04"))
+			.andExpect(jsonPath("$.data.content[0].adultCount").value(1))
+			.andExpect(jsonPath("$.data.content[0].youthCount").value(1))
+			.andExpect(jsonPath("$.data.content[0].status").value("CONFIRMED"))
+			.andExpect(jsonPath("$.data.page").value(1))
+			.andExpect(jsonPath("$.data.size").value(5))
+			.andExpect(jsonPath("$.data.totalElements").value(6))
+			.andExpect(jsonPath("$.data.totalPages").value(2));
+
+		ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+		verify(listMyBookingsUseCase).listMyBookings(eq(USER_UUID), eq(BookingStatus.CONFIRMED), captor.capture());
+		assertThat(captor.getValue().getPageNumber()).isEqualTo(1);
+		assertThat(captor.getValue().getPageSize()).isEqualTo(5);
+	}
+
+	@Test
+	void me_경로는_예약_UUID_조회가_아니라_내_예약_내역으로_간다() throws Exception {
+		given(listMyBookingsUseCase.listMyBookings(eq(USER_UUID), isNull(), any()))
+			.willReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
+
+		mockMvc.perform(withAccount(get(URL + "/me"), USER_UUID, AccountType.USER))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.data.content").isEmpty())
+			.andExpect(jsonPath("$.data.totalElements").value(0));
+		verifyNoInteractions(getBookingUseCase);
+	}
+
+	@Test
+	void 없는_상태로_거르면_400이다() throws Exception {
+		mockMvc.perform(withAccount(get(URL + "/me"), USER_UUID, AccountType.USER).param("status", "UNKNOWN"))
+			.andExpect(status().isBadRequest());
+		verifyNoInteractions(listMyBookingsUseCase);
+	}
+
+	@Test
+	void 로그인하지_않고_내_예약_내역을_조회하면_401이다() throws Exception {
+		mockMvc.perform(get(URL + "/me"))
+			.andExpect(status().isUnauthorized())
+			.andExpect(jsonPath("$.error.code").value("UNAUTHORIZED"));
+		verifyNoInteractions(listMyBookingsUseCase);
+	}
+
 	private MockHttpServletRequestBuilder asUser(MockHttpServletRequestBuilder request) {
 		return withAccount(request, USER_UUID, AccountType.USER)
 			.contentType(MediaType.APPLICATION_JSON)
@@ -295,5 +361,10 @@ class BookingControllerWebMvcTest {
 	private BookingResult bookingResult() {
 		return new BookingResult(BOOKING_UUID, "BK20270105ABCD2345", "템플스테이", LocalDate.of(2027, 2, 4), 1, 1,
 			130_000, BookingStatus.CONFIRMED, LocalDateTime.of(2027, 1, 5, 4, 0, 0));
+	}
+
+	private BookingSummary bookingSummary() {
+		return new BookingSummary(BOOKING_UUID, "테스트사찰", "템플스테이", LocalDate.of(2027, 2, 4), 1, 1,
+			BookingStatus.CONFIRMED);
 	}
 }
