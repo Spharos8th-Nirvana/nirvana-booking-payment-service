@@ -105,6 +105,7 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 | `SEAT_HOLD_REDIS_ENABLED` | `false` | `true`면 좌석 선차감을 켭니다. `false`면 Redis에 접속하지 않고 DB 방식으로만 예약합니다 |
 | `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` | `localhost` / `6379` / 없음 | Redis 접속 정보 |
 | `SEAT_HOLD_REDIS_TTL` | `PT10M` | 남은 좌석 키(`booking:seats:<scheduleUuid>`) 유지 시간. 지나면 DB 값(`capacity - reservedCount`)으로 다시 채웁니다 |
+| `SEAT_HOLD_REDIS_PAUSE_AFTER_FAILURE` | `PT30S` | Redis 연결에 실패하면 이 시간 동안 Redis를 부르지 않고 DB 방식으로만 예약합니다 |
 
 - Redis가 없거나 응답이 늦으면(200ms) 경고 로그를 남기고 DB 방식으로 예약합니다. Redis 상태는 헬스 체크에 넣지 않습니다.
 - 로컬에서 켤 때는 Redis 컨테이너를 띄우고 `.env`에 `SEAT_HOLD_REDIS_ENABLED=true`, `REDIS_PORT=16380`을 넣습니다.

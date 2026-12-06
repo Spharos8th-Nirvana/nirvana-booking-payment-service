@@ -10,7 +10,10 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
@@ -28,12 +31,14 @@ class RedisSeatHoldAdapterTest {
 	private static final UUID SCHEDULE_UUID = UUID.randomUUID();
 	private static final String KEY = "booking:seats:" + SCHEDULE_UUID;
 	private static final Duration TTL = Duration.ofMinutes(10);
+	private static final Duration PAUSE = Duration.ofSeconds(30);
+	private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-12-07T00:00:00Z"), ZoneOffset.UTC);
 
 	private final StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
 
 	@Test
 	void 꺼져_있으면_Redis를_부르지_않고_SKIPPED다() {
-		RedisSeatHoldAdapter adapter = new RedisSeatHoldAdapter(redisTemplate, false, TTL);
+		RedisSeatHoldAdapter adapter = new RedisSeatHoldAdapter(redisTemplate, false, TTL, PAUSE, CLOCK);
 
 		assertThat(adapter.tryHold(SCHEDULE_UUID, 1)).isEqualTo(SeatHoldResult.SKIPPED);
 		adapter.loadRemainingSeats(SCHEDULE_UUID, 5);
@@ -44,7 +49,7 @@ class RedisSeatHoldAdapterTest {
 
 	@Test
 	void 스크립트_결과가_1이면_HELD_0이면_SOLD_OUT_마이너스1이면_NOT_LOADED다() {
-		RedisSeatHoldAdapter adapter = new RedisSeatHoldAdapter(redisTemplate, true, TTL);
+		RedisSeatHoldAdapter adapter = new RedisSeatHoldAdapter(redisTemplate, true, TTL, PAUSE, CLOCK);
 		given(redisTemplate.execute(any(RedisScript.class), eq(List.of(KEY)), eq("2")))
 			.willReturn(1L, 0L, -1L);
 
@@ -55,7 +60,7 @@ class RedisSeatHoldAdapterTest {
 
 	@Test
 	void Redis에_닿지_못하면_SKIPPED로_DB_방식에_맡긴다() {
-		RedisSeatHoldAdapter adapter = new RedisSeatHoldAdapter(redisTemplate, true, TTL);
+		RedisSeatHoldAdapter adapter = new RedisSeatHoldAdapter(redisTemplate, true, TTL, PAUSE, CLOCK);
 		given(redisTemplate.execute(any(RedisScript.class), anyList(), any()))
 			.willThrow(new RedisConnectionFailureException("connection refused"));
 
@@ -64,7 +69,7 @@ class RedisSeatHoldAdapterTest {
 
 	@Test
 	void 되돌리기가_Redis_오류로_실패해도_예외를_던지지_않는다() {
-		RedisSeatHoldAdapter adapter = new RedisSeatHoldAdapter(redisTemplate, true, TTL);
+		RedisSeatHoldAdapter adapter = new RedisSeatHoldAdapter(redisTemplate, true, TTL, PAUSE, CLOCK);
 		given(redisTemplate.execute(any(RedisScript.class), anyList(), any()))
 			.willThrow(new RedisConnectionFailureException("connection refused"));
 
@@ -74,7 +79,7 @@ class RedisSeatHoldAdapterTest {
 	@SuppressWarnings("unchecked")
 	@Test
 	void 남은_좌석은_값이_없을_때만_유지_시간과_함께_채운다() {
-		RedisSeatHoldAdapter adapter = new RedisSeatHoldAdapter(redisTemplate, true, TTL);
+		RedisSeatHoldAdapter adapter = new RedisSeatHoldAdapter(redisTemplate, true, TTL, PAUSE, CLOCK);
 		ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
 		given(redisTemplate.opsForValue()).willReturn(valueOperations);
 
