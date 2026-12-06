@@ -17,6 +17,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.test.context.EmbeddedKafka;
 import org.springframework.test.annotation.DirtiesContext;
@@ -33,7 +34,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(properties = {
 	InternalAuthTestHeaders.SECRET_PROPERTY,
-	"spring.datasource.url=jdbc:h2:mem:booking-placed-payment",
+	"spring.datasource.url=jdbc:h2:mem:booking-placed-payment;MODE=MySQL",
 	"spring.datasource.username=sa",
 	"spring.datasource.password=",
 	"spring.jpa.hibernate.ddl-auto=create-drop"
@@ -104,6 +105,22 @@ class BookingPlacedPaymentTest {
 		assertThatThrownBy(() -> prepare(event, "second"))
 			.isInstanceOfSatisfying(BusinessException.class,
 				error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.BOOKING_NOT_PAYABLE));
+	}
+
+	@Test
+	void 결제_대상_저장이_실패하면_이벤트_처리_기록도_롤백된다() {
+		var event = bookingPlaced();
+		var invalidEvent = new BookingPlaced(event.eventId(), event.eventType(), event.occurredAt(),
+			event.bookingUuid(), event.userUuid(), event.amount(), event.expiresAt(), "가".repeat(151));
+		var mapper = JsonMapper.builder().build();
+
+		assertThatThrownBy(() -> listener.onBookingEvent(mapper.writeValueAsString(invalidEvent)))
+			.isInstanceOf(DataIntegrityViolationException.class);
+		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM nirvana_payment.processedEvents WHERE eventId = ?",
+			Integer.class, event.eventId().toString())).isZero();
+
+		listener.onBookingEvent(mapper.writeValueAsString(event));
+		assertThat(prepare(event, "retry").transaction().status()).isEqualTo(TransactionStatus.READY);
 	}
 
 	@Test

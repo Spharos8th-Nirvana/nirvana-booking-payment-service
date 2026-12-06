@@ -33,7 +33,7 @@ class PreparePaymentService implements PreparePaymentUseCase {
 		if (!target.userUuid().equals(userUuid)) {
 			throw new BusinessException(ErrorCode.PAYMENT_TARGET_NOT_FOUND);
 		}
-		if (!target.open() || !LocalDateTime.now(clock).isBefore(target.expiresAt())) {
+		if (!target.isPayableAt(LocalDateTime.now(clock))) {
 			throw new BusinessException(ErrorCode.BOOKING_NOT_PAYABLE);
 		}
 		var existing = payments.findAttemptByKey(bookingUuid, idempotencyKey);

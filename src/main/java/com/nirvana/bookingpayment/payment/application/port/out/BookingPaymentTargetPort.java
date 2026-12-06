@@ -1,16 +1,12 @@
 package com.nirvana.bookingpayment.payment.application.port.out;
 
-import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.nirvana.bookingpayment.payment.domain.PaymentTarget;
+
 public interface BookingPaymentTargetPort {
+	Optional<PaymentTarget> findOwnedTarget(UUID bookingUuid, UUID userUuid);
 
-	Optional<Target> findOwnedTarget(UUID bookingUuid, UUID userUuid);
-
-	Optional<Target> lockTarget(UUID bookingUuid);
-
-	record Target(UUID bookingUuid, UUID userUuid, int amount, LocalDateTime expiresAt,
-		boolean open, String orderName) {
-	}
+	Optional<PaymentTarget> lockTarget(UUID bookingUuid);
 }
