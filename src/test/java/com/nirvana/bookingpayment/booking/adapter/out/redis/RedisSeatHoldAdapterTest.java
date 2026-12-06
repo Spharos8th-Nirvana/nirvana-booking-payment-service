@@ -7,17 +7,20 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
@@ -86,5 +89,80 @@ class RedisSeatHoldAdapterTest {
 		adapter.loadRemainingSeats(SCHEDULE_UUID, 7);
 
 		verify(valueOperations).setIfAbsent(KEY, "7", TTL);
+	}
+
+	@Test
+	void 응답_시간이_초과되면_차감됐을_수_있어_UNCERTAIN이다() {
+		RedisSeatHoldAdapter adapter = new RedisSeatHoldAdapter(redisTemplate, true, TTL, PAUSE, CLOCK);
+		given(redisTemplate.execute(any(RedisScript.class), anyList(), any()))
+			.willThrow(new QueryTimeoutException("Redis command timed out"));
+
+		assertThat(adapter.tryHold(SCHEDULE_UUID, 1)).isEqualTo(SeatHoldResult.UNCERTAIN);
+	}
+
+	@Test
+	void 예상_밖_오류도_예약을_막지_않고_UNCERTAIN이다() {
+		RedisSeatHoldAdapter adapter = new RedisSeatHoldAdapter(redisTemplate, true, TTL, PAUSE, CLOCK);
+		given(redisTemplate.execute(any(RedisScript.class), anyList(), any()))
+			.willThrow(new IllegalStateException("unexpected"));
+
+		assertThat(adapter.tryHold(SCHEDULE_UUID, 1)).isEqualTo(SeatHoldResult.UNCERTAIN);
+	}
+
+	@Test
+	void 되돌리기에서_예상_밖_오류가_나도_예외를_던지지_않는다() {
+		RedisSeatHoldAdapter adapter = new RedisSeatHoldAdapter(redisTemplate, true, TTL, PAUSE, CLOCK);
+		given(redisTemplate.execute(any(RedisScript.class), anyList(), any()))
+			.willThrow(new IllegalStateException("unexpected"));
+
+		assertThatCode(() -> adapter.release(SCHEDULE_UUID, 1)).doesNotThrowAnyException();
+	}
+
+	@Test
+	void 연결에_실패하면_쉬는_시간_동안_Redis를_부르지_않고_지나면_다시_부른다() {
+		MutableClock clock = new MutableClock(Instant.parse("2026-12-07T00:00:00Z"));
+		RedisSeatHoldAdapter adapter = new RedisSeatHoldAdapter(redisTemplate, true, TTL, PAUSE, clock);
+		given(redisTemplate.execute(any(RedisScript.class), anyList(), any()))
+			.willThrow(new RedisConnectionFailureException("connection refused"))
+			.willReturn(1L);
+
+		assertThat(adapter.tryHold(SCHEDULE_UUID, 1)).isEqualTo(SeatHoldResult.SKIPPED);
+		clock.advance(PAUSE.minusSeconds(1));
+		assertThat(adapter.tryHold(SCHEDULE_UUID, 1)).isEqualTo(SeatHoldResult.SKIPPED);
+		adapter.release(SCHEDULE_UUID, 1);
+		verify(redisTemplate, times(1)).execute(any(RedisScript.class), anyList(), any());
+
+		clock.advance(Duration.ofSeconds(1));
+		assertThat(adapter.tryHold(SCHEDULE_UUID, 1)).isEqualTo(SeatHoldResult.HELD);
+		verify(redisTemplate, times(2)).execute(any(RedisScript.class), anyList(), any());
+	}
+
+	// 테스트 안에서 시각을 앞으로 옮길 수 있는 Clock.
+	private static final class MutableClock extends Clock {
+
+		private Instant now;
+
+		private MutableClock(Instant now) {
+			this.now = now;
+		}
+
+		void advance(Duration duration) {
+			now = now.plus(duration);
+		}
+
+		@Override
+		public ZoneId getZone() {
+			return ZoneOffset.UTC;
+		}
+
+		@Override
+		public Clock withZone(ZoneId zone) {
+			return this;
+		}
+
+		@Override
+		public Instant instant() {
+			return now;
+		}
 	}
 }

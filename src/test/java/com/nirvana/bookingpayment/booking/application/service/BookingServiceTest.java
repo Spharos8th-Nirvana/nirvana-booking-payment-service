@@ -478,6 +478,25 @@ class BookingServiceTest {
 	}
 
 	@Test
+	void Redis_응답_시간_초과_뒤_DB_좌석이_부족하면_Redis_좌석을_한_번_되돌린다() {
+		given(seatHoldPort.tryHold(SCHEDULE_UUID, 3)).willReturn(SeatHoldResult.UNCERTAIN);
+		given(reserveScheduleSeatsPort.reserveSeats(SCHEDULE_UUID, 3)).willReturn(false);
+
+		assertErrorCode(() -> service.createBooking(command(2, 1)), ErrorCode.SCHEDULE_SEATS_INSUFFICIENT);
+		verify(seatHoldPort, times(1)).release(SCHEDULE_UUID, 3);
+	}
+
+	@Test
+	void Redis_응답_시간_초과_뒤_DB에서_예약에_성공하면_되돌리지_않는다() {
+		given(seatHoldPort.tryHold(SCHEDULE_UUID, 3)).willReturn(SeatHoldResult.UNCERTAIN);
+
+		service.createBooking(command(2, 1));
+
+		verify(reserveScheduleSeatsPort).reserveSeats(SCHEDULE_UUID, 3);
+		verify(seatHoldPort, never()).release(any(), anyInt());
+	}
+
+	@Test
 	void Redis_남은_좌석_값이_없으면_DB의_남은_좌석으로_채우고_다시_잡는다() {
 		given(seatHoldPort.tryHold(SCHEDULE_UUID, 3)).willReturn(SeatHoldResult.NOT_LOADED, SeatHoldResult.HELD);
 

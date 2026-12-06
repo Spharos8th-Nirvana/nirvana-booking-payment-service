@@ -59,13 +59,15 @@ import com.nirvana.bookingpayment.global.outbox.OutboxEventRepository;
 import com.nirvana.bookingpayment.support.MySqlContainerConfig;
 import com.nirvana.bookingpayment.support.RedisContainerConfig;
 
-// 실제 MySQL과 Redis에서 좌석 선차감을 켜고 동시 신청이 정원을 넘지 않는지, 실패하면 Redis 좌석이 돌아오는지 확인한다.
+// 실제 MySQL과 Redis에서 좌석 선차감을 켜고(컨테이너가 느려도 시간 초과가 나지 않게 2초로 늘린다) 동시 신청이 정원을 넘지 않는지, 실패하면 Redis 좌석이 돌아오는지 확인한다.
 // Docker가 없으면 건너뛴다. (BK-07)
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(properties = {
 	"spring.jpa.hibernate.ddl-auto=none",
 	"booking.outbox.dispatch.enabled=false",
 	"booking.seat-hold.redis.enabled=true",
+	"spring.data.redis.timeout=2s",
+	"spring.data.redis.connect-timeout=2s",
 	"INTERNAL_TOKEN_SECRET=seat-hold-test-internal-token-secret"})
 @ActiveProfiles("test")
 @Import({MySqlContainerConfig.class, RedisContainerConfig.class})
