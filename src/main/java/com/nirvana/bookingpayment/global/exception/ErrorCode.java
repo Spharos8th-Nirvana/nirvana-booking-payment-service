@@ -46,6 +46,7 @@ public enum ErrorCode {
 
 	// 결제
 	PAYMENT_TARGET_NOT_FOUND(HttpStatus.NOT_FOUND, "결제 대상 예약을 찾을 수 없습니다."),
+	PAYMENT_TARGET_NOT_READY(HttpStatus.CONFLICT, "결제 준비 중입니다. 잠시 후 다시 시도해 주세요."),
 	BOOKING_NOT_PAYABLE(HttpStatus.CONFLICT, "지금은 결제할 수 없는 예약입니다."),
 	PAYMENT_METHOD_MISMATCH(HttpStatus.CONFLICT, "처음 선택한 결제 수단을 사용해주세요."),
 	PAYMENT_METHOD_UNAVAILABLE(HttpStatus.CONFLICT, "현재 사용할 수 없는 결제 수단입니다."),

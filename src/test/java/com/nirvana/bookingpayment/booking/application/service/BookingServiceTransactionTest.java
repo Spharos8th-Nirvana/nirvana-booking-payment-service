@@ -2,6 +2,8 @@ package com.nirvana.bookingpayment.booking.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -14,6 +16,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -53,8 +57,11 @@ import com.nirvana.bookingpayment.booking.domain.model.TempleGate;
 import com.nirvana.bookingpayment.booking.domain.model.TempleGateStatus;
 import com.nirvana.bookingpayment.global.config.ClockConfig;
 import com.nirvana.bookingpayment.global.config.JpaAuditingConfig;
+import com.nirvana.bookingpayment.global.event.BookingPlaced;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
+
+import tools.jackson.databind.json.JsonMapper;
 
 // 실제 트랜잭션 매니저와 H2로 예약 신청이 중간에 실패하면 좌석 차감과 예약 저장이 함께 롤백되는지 확인한다.
 @DataJpaTest(properties = "spring.jpa.hibernate.ddl-auto=create-drop")
@@ -74,6 +81,12 @@ class BookingServiceTransactionTest {
 
 	@Autowired
 	private BookingService service;
+
+	@Autowired
+	private JdbcTemplate jdbc;
+
+	@MockitoSpyBean
+	private BookingPersistenceAdapter bookingPersistence;
 
 	@Autowired
 	private ScheduleInventoryJpaRepository inventoryRepository;
@@ -119,6 +132,7 @@ class BookingServiceTransactionTest {
 	// 테스트 트랜잭션이 없어 커밋된 행을 직접 지운다.
 	@AfterEach
 	void tearDown() {
+		jdbc.update("DELETE FROM outboxEvents");
 		historyRepository.deleteAll();
 		agreementRepository.deleteAll();
 		participantRepository.deleteAll();
@@ -141,6 +155,7 @@ class BookingServiceTransactionTest {
 		assertThat(reservedCount()).isZero();
 		assertThat(bookingRepository.count()).isZero();
 		assertThat(participantRepository.count()).isZero();
+		assertThat(outboxCount()).isZero();
 	}
 
 	@Test
@@ -154,6 +169,31 @@ class BookingServiceTransactionTest {
 		assertThat(participantRepository.count()).isEqualTo(1);
 		assertThat(agreementRepository.count()).isEqualTo(1);
 		assertThat(historyRepository.count()).isEqualTo(1);
+		assertThat(outboxCount()).isEqualTo(1);
+		String payload = jdbc.queryForObject("SELECT payload FROM outboxEvents", String.class);
+		var event = JsonMapper.builder().build().readValue(payload, BookingPlaced.class);
+		assertThat(event.bookingUuid()).isEqualTo(first);
+		assertThat(event.eventType()).isEqualTo(BookingPlaced.TYPE);
+		assertThat(event.userUuid()).isEqualTo(USER_UUID);
+		assertThat(event.amount()).isEqualTo(80_000);
+	}
+
+	@Test
+	void outbox_저장_후_실패하면_예약과_이벤트가_함께_롤백된다() {
+		doAnswer(invocation -> {
+			invocation.callRealMethod();
+			throw new IllegalStateException("rollback");
+		}).when(bookingPersistence).saveBookingPlaced(any(), any());
+
+		assertThatThrownBy(() -> service.createBooking(command("rollback", List.of(requiredTermsUuid))))
+			.isInstanceOf(IllegalStateException.class);
+		assertThat(outboxCount()).isZero();
+		assertThat(bookingRepository.count()).isZero();
+		assertThat(reservedCount()).isZero();
+	}
+
+	private int outboxCount() {
+		return jdbc.queryForObject("SELECT COUNT(*) FROM outboxEvents", Integer.class);
 	}
 
 	private int reservedCount() {

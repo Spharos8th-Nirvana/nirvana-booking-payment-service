@@ -6,6 +6,9 @@ import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import com.nirvana.bookingpayment.payment.domain.TransactionStatus;
 import com.nirvana.bookingpayment.payment.domain.TransactionType;
@@ -20,6 +23,14 @@ interface PaymentTransactionJpaRepository extends JpaRepository<PaymentTransacti
 
 	boolean existsByBookingUuidAndTransactionTypeAndStatusIn(
 		String bookingUuid, TransactionType type, Collection<TransactionStatus> statuses);
+
+	@Modifying
+	@Query("""
+		UPDATE PaymentTransactionJpaEntity p SET p.status = :expired, p.version = p.version + 1
+		WHERE p.bookingUuid = :bookingUuid AND p.transactionType = :type AND p.status = :ready
+		""")
+	int expireReadyAttempts(@Param("bookingUuid") String bookingUuid, @Param("type") TransactionType type,
+		@Param("ready") TransactionStatus ready, @Param("expired") TransactionStatus expired);
 
 	Optional<PaymentTransactionJpaEntity> findByUuidAndTransactionType(String uuid, TransactionType type);
 

@@ -90,6 +90,7 @@ public class BookingService implements CreateBookingUseCase, GetBookingQuoteUseC
 		saveTermsAgreements(booking, currentTerms, command.agreedTermsUuids());
 		saveBookingPort.saveStatusHistory(BookingStatusHistory.record(booking.getId(), booking.getStatus(),
 			UpdateByType.USER, command.userUuid(), null));
+		saveBookingPort.saveBookingPlaced(booking, LocalDateTime.now(clock));
 		return booking;
 	}
 
