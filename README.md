@@ -96,6 +96,25 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 | `BOOKING_STATUS_TOPIC` | `booking-status` | 예약 상태 이벤트 토픽. 메시지 키는 예약 UUID(`aggregateUuid`) |
 | `OUTBOX_DISPATCH_ENABLED` | `true` | `false`면 발행기를 만들지 않아 Kafka에 접속하지 않습니다. 이벤트는 `PENDING`으로 쌓입니다 |
 
+### Redis 좌석 선차감 (선택)
+
+예약 신청 때 Redis에서 회차 남은 좌석을 먼저 확인·차감해, 매진 요청은 DB 잠금 없이 바로 409 `SCHEDULE_SEATS_INSUFFICIENT`로 거절합니다. 최종 기준은 DB 조건부 UPDATE입니다. (BK-07)
+
+| 환경변수 | 기본값 | 설명 |
+| --- | --- | --- |
+| `SEAT_HOLD_REDIS_ENABLED` | `false` | `true`면 좌석 선차감을 켭니다. `false`면 Redis에 접속하지 않고 DB 방식으로만 예약합니다 |
+| `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` | `localhost` / `6379` / 없음 | Redis 접속 정보 |
+| `SEAT_HOLD_REDIS_TTL` | `PT10M` | 남은 좌석 키(`booking:seats:<scheduleUuid>`) 유지 시간. 지나면 DB 값(`capacity - reservedCount`)으로 다시 채웁니다 |
+
+- Redis가 없거나 응답이 늦으면(200ms) 경고 로그를 남기고 DB 방식으로 예약합니다. Redis 상태는 헬스 체크에 넣지 않습니다.
+- 로컬에서 켤 때는 Redis 컨테이너를 띄우고 `.env`에 `SEAT_HOLD_REDIS_ENABLED=true`, `REDIS_PORT=16380`을 넣습니다.
+
+   ```bash
+   docker run -d --name booking-redis -p 127.0.0.1:16380:6379 redis:7-alpine
+   ```
+
+- DB의 `reservedCount`를 직접 고쳤다면 Redis 키도 지웁니다: `docker exec booking-redis redis-cli del booking:seats:<scheduleUuid>`
+
 ## 요청 인증
 
 요청은 게이트웨이를 거쳐 들어옵니다. 공통 내부 인증 필터(`global/auth`, [nirvana-internal-auth-filter](https://github.com/Spharos8th-Nirvana/nirvana-internal-auth-filter))가 헤더를 확인합니다. (AUTH-36)
