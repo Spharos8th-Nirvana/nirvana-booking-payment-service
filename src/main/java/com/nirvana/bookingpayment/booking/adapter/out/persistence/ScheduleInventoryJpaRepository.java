@@ -1,6 +1,7 @@
 package com.nirvana.bookingpayment.booking.adapter.out.persistence;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -18,6 +19,9 @@ public interface ScheduleInventoryJpaRepository extends JpaRepository<ScheduleIn
 
 	// 단건 조회: UK_scheduleInventory_scheduleUuid로 회차 재고를 읽는다. 예약 신청에서 쓴다. (BK-07)
 	Optional<ScheduleInventoryJpaEntity> findByScheduleUuid(UUID scheduleUuid);
+
+	// 다건 조회: UK_scheduleInventory_scheduleUuid로 여러 회차를 한 번에 읽는다. 내 예약 내역에서 쓴다. (BK-10)
+	List<ScheduleInventoryJpaEntity> findAllByScheduleUuidIn(Collection<UUID> scheduleUuids);
 
 	// 동시 신청이 정원을 넘지 않게 확인과 증가를 한 문장으로 한다. 0이면 좌석 부족이다. (BK-07 ①)
 	@Modifying(flushAutomatically = true, clearAutomatically = true)
