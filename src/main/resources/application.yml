@@ -20,6 +20,17 @@ spring:
       pageable:
         default-page-size: 20
         max-page-size: 100
+  # 아웃박스 이벤트를 보내는 Kafka. 키·값은 문자열(값은 JSON)이다. (BK-44)
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      # Kafka가 꺼져 있어도 발행 한 번이 오래 멈추지 않게 짧게 기다린다. 못 보낸 이벤트는 다음 실행에 다시 보낸다.
+      properties:
+        max.block.ms: 2000
+        request.timeout.ms: 3000
+        delivery.timeout.ms: 5000
 
 eureka:
   client:
@@ -30,6 +41,15 @@ springdoc:
     enabled: false
   swagger-ui:
     enabled: false
+
+booking:
+  outbox:
+    dispatch:
+      # 아웃박스 발행기를 켠다. 끄면 이벤트는 PENDING으로 쌓였다가 켠 뒤에 보내진다. (BK-44)
+      enabled: ${OUTBOX_DISPATCH_ENABLED:true}
+    topics:
+      # 예약 상태 이벤트를 보내는 토픽.
+      booking-status: ${BOOKING_STATUS_TOPIC:booking-status}
 ---
 spring:
   config:
@@ -43,6 +63,9 @@ spring:
     # 계정은 기본값 없이 환경변수나 레포 루트의 .env에서 받는다.
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
+  # 로컬 Kafka 브로커 3대.
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092,localhost:9094,localhost:9096}
   jpa:
     hibernate:
       ddl-auto: validate
