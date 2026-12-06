@@ -45,6 +45,8 @@ import com.nirvana.bookingpayment.booking.adapter.out.persistence.ScheduleInvent
 import com.nirvana.bookingpayment.booking.adapter.out.persistence.TempleGateJpaRepository;
 import com.nirvana.bookingpayment.booking.adapter.out.persistence.TempleGateMapper;
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingCommand;
+import com.nirvana.bookingpayment.booking.application.port.out.SeatHoldPort;
+import com.nirvana.bookingpayment.booking.application.port.out.SeatHoldResult;
 import com.nirvana.bookingpayment.booking.domain.model.Booking;
 import com.nirvana.bookingpayment.booking.domain.model.BookingTerms;
 import com.nirvana.bookingpayment.booking.domain.model.BookingTermsCode;
@@ -75,7 +77,8 @@ import tools.jackson.databind.json.JsonMapper;
 	ScheduleInventoryPersistenceAdapter.class, BookingMapper.class, BookingParticipantMapper.class,
 	BookingTermsAgreementMapper.class, BookingStatusHistoryMapper.class, BookingTermsMapper.class,
 	ScheduleInventoryMapper.class, TempleGateMapper.class, ProgramReferenceMapper.class, PolicyReferenceMapper.class,
-	OutboxEventRecorder.class, BookingServiceTransactionTest.JsonConfig.class})
+	OutboxEventRecorder.class, BookingServiceTransactionTest.JsonConfig.class,
+	BookingServiceTransactionTest.SeatHoldConfig.class})
 class BookingServiceTransactionTest {
 
 	private static final UUID USER_UUID = UUID.randomUUID();
@@ -280,6 +283,29 @@ class BookingServiceTransactionTest {
 		@Bean
 		JsonMapper jsonMapper() {
 			return JsonMapper.builder().build();
+		}
+	}
+
+	// 좌석 선차감은 꺼진 것처럼 두고 DB 트랜잭션만 본다.
+	@TestConfiguration
+	static class SeatHoldConfig {
+
+		@Bean
+		SeatHoldPort seatHoldPort() {
+			return new SeatHoldPort() {
+				@Override
+				public SeatHoldResult tryHold(UUID scheduleUuid, int headcount) {
+					return SeatHoldResult.SKIPPED;
+				}
+
+				@Override
+				public void loadRemainingSeats(UUID scheduleUuid, int remainingSeats) {
+				}
+
+				@Override
+				public void release(UUID scheduleUuid, int headcount) {
+				}
+			};
 		}
 	}
 }

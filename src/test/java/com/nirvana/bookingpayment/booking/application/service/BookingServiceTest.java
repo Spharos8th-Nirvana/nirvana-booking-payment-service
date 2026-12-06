@@ -40,6 +40,8 @@ import com.nirvana.bookingpayment.booking.application.port.out.LoadSaleReference
 import com.nirvana.bookingpayment.booking.application.port.out.LoadScheduleInventoryPort;
 import com.nirvana.bookingpayment.booking.application.port.out.ReserveScheduleSeatsPort;
 import com.nirvana.bookingpayment.booking.application.port.out.SaveBookingPort;
+import com.nirvana.bookingpayment.booking.application.port.out.SeatHoldPort;
+import com.nirvana.bookingpayment.booking.application.port.out.SeatHoldResult;
 import com.nirvana.bookingpayment.booking.domain.model.Booking;
 import com.nirvana.bookingpayment.booking.domain.model.BookingParticipant;
 import com.nirvana.bookingpayment.booking.domain.model.BookingStatus;
@@ -79,6 +81,7 @@ class BookingServiceTest {
 	private LoadScheduleInventoryPort loadScheduleInventoryPort;
 	private LoadSaleReferencePort loadSaleReferencePort;
 	private ReserveScheduleSeatsPort reserveScheduleSeatsPort;
+	private SeatHoldPort seatHoldPort;
 	private LoadBookingPort loadBookingPort;
 	private SaveBookingPort saveBookingPort;
 	private LoadBookingTermsPort loadBookingTermsPort;
@@ -90,13 +93,14 @@ class BookingServiceTest {
 		loadScheduleInventoryPort = mock(LoadScheduleInventoryPort.class);
 		loadSaleReferencePort = mock(LoadSaleReferencePort.class);
 		reserveScheduleSeatsPort = mock(ReserveScheduleSeatsPort.class);
+		seatHoldPort = mock(SeatHoldPort.class);
 		loadBookingPort = mock(LoadBookingPort.class);
 		saveBookingPort = mock(SaveBookingPort.class);
 		loadBookingTermsPort = mock(LoadBookingTermsPort.class);
 		outboxEventRecorder = mock(OutboxEventRecorder.class);
 		TransactionTemplate transactionTemplate = new TransactionTemplate(mock(PlatformTransactionManager.class));
 		service = new BookingService(loadScheduleInventoryPort, loadSaleReferencePort, reserveScheduleSeatsPort,
-			loadBookingPort, saveBookingPort, loadBookingTermsPort, outboxEventRecorder, transactionTemplate,
+			seatHoldPort, loadBookingPort, saveBookingPort, loadBookingTermsPort, outboxEventRecorder, transactionTemplate,
 			FIXED_CLOCK);
 		given(loadBookingPort.findByIdempotencyKey(USER_UUID, "key-1")).willReturn(Optional.empty());
 		given(loadBookingTermsPort.listActiveForProgram(PROGRAM_UUID))
@@ -107,6 +111,7 @@ class BookingServiceTest {
 		given(loadSaleReferencePort.findProgramReference(PROGRAM_UUID)).willReturn(Optional.of(program()));
 		given(loadSaleReferencePort.findPolicyReference(TEMPLE_UUID)).willReturn(Optional.of(policy()));
 		given(reserveScheduleSeatsPort.reserveSeats(SCHEDULE_UUID, 3)).willReturn(true);
+		given(seatHoldPort.tryHold(any(), anyInt())).willReturn(SeatHoldResult.SKIPPED);
 		given(saveBookingPort.save(any())).willAnswer(invocation -> withId(invocation.getArgument(0)));
 	}
 
