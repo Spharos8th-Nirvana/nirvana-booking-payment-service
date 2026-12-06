@@ -13,6 +13,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -55,6 +57,9 @@ import com.nirvana.bookingpayment.global.config.ClockConfig;
 import com.nirvana.bookingpayment.global.config.JpaAuditingConfig;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
+import com.nirvana.bookingpayment.global.outbox.OutboxEventRecorder;
+
+import tools.jackson.databind.json.JsonMapper;
 
 // 실제 트랜잭션 매니저와 H2로 예약 신청이 중간에 실패하면 좌석 차감과 예약 저장이 함께 롤백되는지 확인한다.
 @DataJpaTest(properties = "spring.jpa.hibernate.ddl-auto=create-drop")
@@ -63,7 +68,8 @@ import com.nirvana.bookingpayment.global.exception.ErrorCode;
 	BookingPersistenceAdapter.class, BookingTermsPersistenceAdapter.class, SaleReferencePersistenceAdapter.class,
 	ScheduleInventoryPersistenceAdapter.class, BookingMapper.class, BookingParticipantMapper.class,
 	BookingTermsAgreementMapper.class, BookingStatusHistoryMapper.class, BookingTermsMapper.class,
-	ScheduleInventoryMapper.class, TempleGateMapper.class, ProgramReferenceMapper.class, PolicyReferenceMapper.class})
+	ScheduleInventoryMapper.class, TempleGateMapper.class, ProgramReferenceMapper.class, PolicyReferenceMapper.class,
+	OutboxEventRecorder.class, BookingServiceTransactionTest.JsonConfig.class})
 class BookingServiceTransactionTest {
 
 	private static final UUID USER_UUID = UUID.randomUUID();
@@ -231,5 +237,14 @@ class BookingServiceTransactionTest {
 			.createdBy(UUID.randomUUID())
 			.updatedBy(UUID.randomUUID())
 			.build();
+	}
+
+	@TestConfiguration
+	static class JsonConfig {
+
+		@Bean
+		JsonMapper jsonMapper() {
+			return JsonMapper.builder().build();
+		}
 	}
 }

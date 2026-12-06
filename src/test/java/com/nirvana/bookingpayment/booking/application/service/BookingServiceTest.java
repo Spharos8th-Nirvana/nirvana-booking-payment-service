@@ -58,6 +58,7 @@ import com.nirvana.bookingpayment.booking.domain.model.TempleGateStatus;
 import com.nirvana.bookingpayment.booking.domain.model.UpdateByType;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
+import com.nirvana.bookingpayment.global.outbox.OutboxEventRecorder;
 
 // 고정 Clock과 가짜 포트로 예약 신청 순서와 거절 조건을 확인한다. DB 없이 돈다.
 class BookingServiceTest {
@@ -80,6 +81,7 @@ class BookingServiceTest {
 	private LoadBookingPort loadBookingPort;
 	private SaveBookingPort saveBookingPort;
 	private LoadBookingTermsPort loadBookingTermsPort;
+	private OutboxEventRecorder outboxEventRecorder;
 	private BookingService service;
 
 	@BeforeEach
@@ -90,9 +92,11 @@ class BookingServiceTest {
 		loadBookingPort = mock(LoadBookingPort.class);
 		saveBookingPort = mock(SaveBookingPort.class);
 		loadBookingTermsPort = mock(LoadBookingTermsPort.class);
+		outboxEventRecorder = mock(OutboxEventRecorder.class);
 		TransactionTemplate transactionTemplate = new TransactionTemplate(mock(PlatformTransactionManager.class));
 		service = new BookingService(loadScheduleInventoryPort, loadSaleReferencePort, reserveScheduleSeatsPort,
-			loadBookingPort, saveBookingPort, loadBookingTermsPort, transactionTemplate, FIXED_CLOCK);
+			loadBookingPort, saveBookingPort, loadBookingTermsPort, outboxEventRecorder, transactionTemplate,
+			FIXED_CLOCK);
 		given(loadBookingPort.findByIdempotencyKey(USER_UUID, "key-1")).willReturn(Optional.empty());
 		given(loadBookingTermsPort.listActiveForProgram(PROGRAM_UUID))
 			.willReturn(List.of(REQUIRED_TERMS, OPTIONAL_TERMS));
