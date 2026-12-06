@@ -55,7 +55,7 @@ import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
 import com.nirvana.bookingpayment.support.MySqlContainerConfig;
 
-// 실제 MySQL에서 동시 예약 신청이 정원을 넘지 않는지 확인한다. Docker가 없으면 건너뛴다. (BK-07)
+// 실제 MySQL에서 동시 예약 신청이 정원을 넘지 않고, 같은 멱등키는 예약 1건이 되는지 확인한다. Docker가 없으면 건너뛴다. (BK-07)
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(properties = {
 	"spring.jpa.hibernate.ddl-auto=none",
@@ -156,6 +156,25 @@ class BookingConcurrencyTest {
 		assertThat(result.failures()).hasSize(16).allMatch(this::isSeatsInsufficient);
 		assertThat(reservedCount()).isEqualTo(8);
 		assertThat(bookingRepository.count()).isEqualTo(4);
+	}
+
+	@Test
+	void 같은_사용자가_같은_멱등키로_20번_동시에_신청하면_예약은_1건이고_좌석은_1번만_차감된다() throws Exception {
+		saveInventory(10);
+		UUID userUuid = UUID.randomUUID();
+		List<CreateBookingCommand> commands = IntStream.range(0, 20)
+			.mapToObj(i -> command(userUuid, "same-key", 1))
+			.toList();
+
+		ConcurrentResult result = runConcurrently(commands);
+
+		result.print("같은 멱등키 x 20", reservedCount());
+		assertThat(result.failures()).isEmpty();
+		assertThat(result.successes()).hasSize(20)
+			.extracting(Booking::getUuid)
+			.containsOnly(result.successes().getFirst().getUuid());
+		assertThat(reservedCount()).isEqualTo(1);
+		assertThat(bookingRepository.count()).isEqualTo(1);
 	}
 
 	// 모든 요청을 스레드 하나씩에 맡기고 래치로 한꺼번에 출발시킨다.
