@@ -46,11 +46,11 @@ eureka:
   client:
     enabled: false   # 로컬에서는 Eureka 없이 실행 (서버는 aws 프로필에서 켠다)
 
-# Redis 헬스 체크는 좌석 선차감을 켰을 때만 한다. Redis가 없는 서버에서 헬스가 DOWN이 되지 않게 한다.
+# Redis가 없어도 예약은 DB 방식으로 되므로 Redis 상태를 앱 헬스에 넣지 않는다.
 management:
   health:
     redis:
-      enabled: ${SEAT_HOLD_REDIS_ENABLED:false}
+      enabled: false
 
 springdoc:
   api-docs:
