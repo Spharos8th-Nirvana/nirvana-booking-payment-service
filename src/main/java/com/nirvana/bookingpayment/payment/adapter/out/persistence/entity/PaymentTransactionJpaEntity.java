@@ -1,13 +1,13 @@
-package com.nirvana.bookingpayment.payment.adapter.out.persistence;
+package com.nirvana.bookingpayment.payment.adapter.out.persistence.entity;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
 
 import com.nirvana.bookingpayment.global.entity.BaseTimeEntity;
-import com.nirvana.bookingpayment.payment.domain.PaymentMethod;
+import com.nirvana.bookingpayment.payment.domain.enums.PaymentMethod;
+import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
+import com.nirvana.bookingpayment.payment.domain.enums.TransactionType;
 import com.nirvana.bookingpayment.payment.domain.PaymentTransaction;
-import com.nirvana.bookingpayment.payment.domain.TransactionStatus;
-import com.nirvana.bookingpayment.payment.domain.TransactionType;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -21,7 +21,7 @@ import jakarta.persistence.Version;
 
 @Entity
 @Table(catalog = "nirvana_payment", name = "paymentTransactions")
-class PaymentTransactionJpaEntity extends BaseTimeEntity {
+public class PaymentTransactionJpaEntity extends BaseTimeEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -79,7 +79,7 @@ class PaymentTransactionJpaEntity extends BaseTimeEntity {
     protected PaymentTransactionJpaEntity() {
     }
 
-    PaymentTransactionJpaEntity(PaymentTransaction payment) {
+    public PaymentTransactionJpaEntity(PaymentTransaction payment) {
         uuid = payment.uuid().toString();
         bookingUuid = payment.bookingUuid().toString();
         userUuid = payment.userUuid().toString();
@@ -93,7 +93,7 @@ class PaymentTransactionJpaEntity extends BaseTimeEntity {
         expiresAt = payment.expiresAt();
     }
 
-    PaymentTransaction toDomain() {
+    public PaymentTransaction toDomain() {
         return new PaymentTransaction(UUID.fromString(uuid), UUID.fromString(bookingUuid), UUID.fromString(userUuid),
             idempotencyKey, transactionType, method, amount, status, orderId, expiresAt, approvedAt, getCreatedAt());
     }

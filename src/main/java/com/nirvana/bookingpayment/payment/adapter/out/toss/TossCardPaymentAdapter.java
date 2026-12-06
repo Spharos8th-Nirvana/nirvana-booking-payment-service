@@ -15,7 +15,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.nirvana.bookingpayment.payment.application.port.out.CancelCardPaymentPort;
 import com.nirvana.bookingpayment.payment.application.port.out.ConfirmCardPaymentPort;
 import com.nirvana.bookingpayment.payment.application.port.out.LookupCardPaymentPort;
-import com.nirvana.bookingpayment.payment.domain.TransactionStatus;
+import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
 
 @Component
 class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymentPort, CancelCardPaymentPort {

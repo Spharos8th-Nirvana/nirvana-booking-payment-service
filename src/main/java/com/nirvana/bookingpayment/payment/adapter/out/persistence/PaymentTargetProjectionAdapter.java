@@ -6,6 +6,8 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 import com.nirvana.bookingpayment.global.event.BookingPlaced;
+import com.nirvana.bookingpayment.payment.adapter.out.persistence.entity.PaymentTargetJpaEntity;
+import com.nirvana.bookingpayment.payment.adapter.out.persistence.repository.PaymentTargetJpaRepository;
 import com.nirvana.bookingpayment.payment.application.port.out.BookingPaymentTargetPort;
 import com.nirvana.bookingpayment.payment.application.port.out.RegisterPaymentTargetPort;
 import com.nirvana.bookingpayment.payment.domain.PaymentTarget;

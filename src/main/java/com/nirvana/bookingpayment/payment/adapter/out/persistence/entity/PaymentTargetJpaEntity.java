@@ -1,8 +1,9 @@
-package com.nirvana.bookingpayment.payment.adapter.out.persistence;
+package com.nirvana.bookingpayment.payment.adapter.out.persistence.entity;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
 
+import com.nirvana.bookingpayment.payment.domain.enums.PaymentTargetStatus;
 import com.nirvana.bookingpayment.payment.domain.PaymentTarget;
 
 import jakarta.persistence.Column;
@@ -14,7 +15,7 @@ import jakarta.persistence.Table;
 
 @Entity
 @Table(catalog = "nirvana_payment", name = "paymentTargets")
-class PaymentTargetJpaEntity {
+public class PaymentTargetJpaEntity {
 	@Id
 	@Column(length = 36, columnDefinition = "CHAR(36)")
 	private String bookingUuid;
@@ -33,12 +34,12 @@ class PaymentTargetJpaEntity {
 
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false)
-	private PaymentTarget.Status status;
+	private PaymentTargetStatus status;
 
 	protected PaymentTargetJpaEntity() {
 	}
 
-	PaymentTarget toDomain() {
+	public PaymentTarget toDomain() {
 		return new PaymentTarget(UUID.fromString(bookingUuid), UUID.fromString(userUuid), amount, expiresAt,
 			orderName, status);
 	}

@@ -27,8 +27,8 @@ import com.nirvana.bookingpayment.global.event.BookingPlaced;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
 import com.nirvana.bookingpayment.payment.application.port.in.PreparePaymentUseCase;
-import com.nirvana.bookingpayment.payment.domain.PaymentMethod;
-import com.nirvana.bookingpayment.payment.domain.TransactionStatus;
+import com.nirvana.bookingpayment.payment.domain.enums.PaymentMethod;
+import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
 
 import tools.jackson.databind.json.JsonMapper;
 

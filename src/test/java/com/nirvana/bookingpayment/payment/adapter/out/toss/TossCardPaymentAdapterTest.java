@@ -18,7 +18,7 @@ import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.web.client.RestClient;
 
-import com.nirvana.bookingpayment.payment.domain.TransactionStatus;
+import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
 
 class TossCardPaymentAdapterTest {
 

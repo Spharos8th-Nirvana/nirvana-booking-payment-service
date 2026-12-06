@@ -24,8 +24,8 @@ import com.nirvana.bookingpayment.global.response.ApiResponse;
 import com.nirvana.bookingpayment.payment.application.port.in.GetPaymentDetailUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.ListBookingPaymentsUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.PreparePaymentUseCase;
-import com.nirvana.bookingpayment.payment.domain.PaymentMethod;
-import com.nirvana.bookingpayment.payment.domain.TransactionStatus;
+import com.nirvana.bookingpayment.payment.domain.enums.PaymentMethod;
+import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
 
 import io.swagger.v3.oas.annotations.Parameter;
 import jakarta.validation.Valid;

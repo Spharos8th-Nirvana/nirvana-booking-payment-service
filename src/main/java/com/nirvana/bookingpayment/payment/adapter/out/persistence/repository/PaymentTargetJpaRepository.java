@@ -1,4 +1,4 @@
-package com.nirvana.bookingpayment.payment.adapter.out.persistence;
+package com.nirvana.bookingpayment.payment.adapter.out.persistence.repository;
 
 import java.time.LocalDateTime;
 import java.util.Optional;
@@ -8,9 +8,11 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
+import com.nirvana.bookingpayment.payment.adapter.out.persistence.entity.PaymentTargetJpaEntity;
+
 import jakarta.persistence.LockModeType;
 
-interface PaymentTargetJpaRepository extends JpaRepository<PaymentTargetJpaEntity, String> {
+public interface PaymentTargetJpaRepository extends JpaRepository<PaymentTargetJpaEntity, String> {
 	Optional<PaymentTargetJpaEntity> findByBookingUuidAndUserUuid(String bookingUuid, String userUuid);
 
 	@Lock(LockModeType.PESSIMISTIC_WRITE)

@@ -3,6 +3,10 @@ package com.nirvana.bookingpayment.payment.domain;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
+import com.nirvana.bookingpayment.payment.domain.enums.PaymentMethod;
+import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
+import com.nirvana.bookingpayment.payment.domain.enums.TransactionType;
+
 public record PaymentTransaction(UUID uuid, UUID bookingUuid, UUID userUuid, String idempotencyKey,
 	TransactionType transactionType, PaymentMethod method, int amount, TransactionStatus status, String orderId,
 	LocalDateTime expiresAt, LocalDateTime approvedAt, LocalDateTime createdAt) {

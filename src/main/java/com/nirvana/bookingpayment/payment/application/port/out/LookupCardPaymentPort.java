@@ -3,7 +3,7 @@ package com.nirvana.bookingpayment.payment.application.port.out;
 import java.time.OffsetDateTime;
 import java.util.Optional;
 
-import com.nirvana.bookingpayment.payment.domain.TransactionStatus;
+import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
 
 public interface LookupCardPaymentPort {
 

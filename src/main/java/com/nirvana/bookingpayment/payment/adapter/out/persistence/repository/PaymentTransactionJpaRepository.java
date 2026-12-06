@@ -1,4 +1,4 @@
-package com.nirvana.bookingpayment.payment.adapter.out.persistence;
+package com.nirvana.bookingpayment.payment.adapter.out.persistence.repository;
 
 import java.util.Collection;
 import java.util.Optional;
@@ -10,10 +10,11 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-import com.nirvana.bookingpayment.payment.domain.TransactionStatus;
-import com.nirvana.bookingpayment.payment.domain.TransactionType;
+import com.nirvana.bookingpayment.payment.adapter.out.persistence.entity.PaymentTransactionJpaEntity;
+import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
+import com.nirvana.bookingpayment.payment.domain.enums.TransactionType;
 
-interface PaymentTransactionJpaRepository extends JpaRepository<PaymentTransactionJpaEntity, Long> {
+public interface PaymentTransactionJpaRepository extends JpaRepository<PaymentTransactionJpaEntity, Long> {
 
 	Optional<PaymentTransactionJpaEntity> findByBookingUuidAndIdempotencyKeyAndTransactionType(
 		String bookingUuid, String idempotencyKey, TransactionType type);

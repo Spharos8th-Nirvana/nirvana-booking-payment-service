@@ -12,7 +12,7 @@ import com.nirvana.bookingpayment.global.exception.ErrorCode;
 import com.nirvana.bookingpayment.payment.application.port.in.PreparePaymentUseCase;
 import com.nirvana.bookingpayment.payment.application.port.out.BookingPaymentTargetPort;
 import com.nirvana.bookingpayment.payment.application.port.out.PaymentTransactionPort;
-import com.nirvana.bookingpayment.payment.domain.PaymentMethod;
+import com.nirvana.bookingpayment.payment.domain.enums.PaymentMethod;
 import com.nirvana.bookingpayment.payment.domain.PaymentTransaction;
 
 import lombok.RequiredArgsConstructor;
