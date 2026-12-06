@@ -15,6 +15,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.context.annotation.ComponentScan;
+import org.springframework.context.annotation.FilterType;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -55,6 +57,8 @@ import com.nirvana.bookingpayment.booking.domain.model.ProgramReferenceStatus;
 import com.nirvana.bookingpayment.booking.domain.model.ScheduleInventory;
 import com.nirvana.bookingpayment.booking.domain.model.TempleGate;
 import com.nirvana.bookingpayment.booking.domain.model.TempleGateStatus;
+import com.nirvana.bookingpayment.booking.application.port.in.ConfirmBookingPaymentUseCase;
+import com.nirvana.bookingpayment.booking.domain.model.BookingStatus;
 import com.nirvana.bookingpayment.global.config.ClockConfig;
 import com.nirvana.bookingpayment.global.config.JpaAuditingConfig;
 import com.nirvana.bookingpayment.global.event.BookingPlaced;
@@ -64,10 +68,14 @@ import com.nirvana.bookingpayment.global.exception.ErrorCode;
 import tools.jackson.databind.json.JsonMapper;
 
 // 실제 트랜잭션 매니저와 H2로 예약 신청이 중간에 실패하면 좌석 차감과 예약 저장이 함께 롤백되는지 확인한다.
-@DataJpaTest(properties = "spring.jpa.hibernate.ddl-auto=create-drop")
+@DataJpaTest(properties = "spring.jpa.hibernate.ddl-auto=create-drop",
+	includeFilters = @ComponentScan.Filter(
+		type = FilterType.REGEX,
+		pattern = ".*BookingPaymentConfirmationPersistenceAdapter"))
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @Import({JpaAuditingConfig.class, ClockConfig.class, BookingService.class, BookingTermsService.class,
-	BookingPersistenceAdapter.class, BookingTermsPersistenceAdapter.class, SaleReferencePersistenceAdapter.class,
+	ConfirmBookingPaymentService.class, BookingPersistenceAdapter.class, BookingTermsPersistenceAdapter.class,
+	SaleReferencePersistenceAdapter.class,
 	ScheduleInventoryPersistenceAdapter.class, BookingMapper.class, BookingParticipantMapper.class,
 	BookingTermsAgreementMapper.class, BookingStatusHistoryMapper.class, BookingTermsMapper.class,
 	ScheduleInventoryMapper.class, TempleGateMapper.class, ProgramReferenceMapper.class, PolicyReferenceMapper.class})
@@ -81,6 +89,9 @@ class BookingServiceTransactionTest {
 
 	@Autowired
 	private BookingService service;
+
+	@Autowired
+	private ConfirmBookingPaymentUseCase confirmations;
 
 	@Autowired
 	private JdbcTemplate jdbc;
@@ -133,6 +144,7 @@ class BookingServiceTransactionTest {
 	@AfterEach
 	void tearDown() {
 		jdbc.update("DELETE FROM outboxEvents");
+		jdbc.update("DELETE FROM processedEvents");
 		historyRepository.deleteAll();
 		agreementRepository.deleteAll();
 		participantRepository.deleteAll();
@@ -190,6 +202,68 @@ class BookingServiceTransactionTest {
 		assertThat(outboxCount()).isZero();
 		assertThat(bookingRepository.count()).isZero();
 		assertThat(reservedCount()).isZero();
+	}
+
+	@Test
+	void 정상_승인을_재수신해도_한_번만_확정하고_다른_결제는_중복으로_기록한다() {
+		var booking = service.createBooking(command("confirm", List.of(requiredTermsUuid)));
+		var paymentUuid = UUID.randomUUID();
+		var approvedAt = booking.getExpiresAt().minusSeconds(1);
+		var event = new ConfirmBookingPaymentUseCase.Command(UUID.randomUUID(), booking.getUuid(), paymentUuid,
+			booking.getTotalPrice(), approvedAt);
+
+		confirmations.confirm(event);
+		confirmations.confirm(event);
+		confirmations.confirm(new ConfirmBookingPaymentUseCase.Command(UUID.randomUUID(), booking.getUuid(),
+			paymentUuid, booking.getTotalPrice(), approvedAt));
+		confirmations.confirm(new ConfirmBookingPaymentUseCase.Command(UUID.randomUUID(), booking.getUuid(),
+			UUID.randomUUID(), booking.getTotalPrice(), approvedAt));
+
+		var stored = bookingRepository.findByUuidAndUserUuid(booking.getUuid(), USER_UUID).orElseThrow();
+		assertThat(stored.getStatus()).isEqualTo(BookingStatus.CONFIRMED);
+		assertThat(stored.getConfirmedPaymentUuid()).isEqualTo(paymentUuid);
+		assertThat(historyRepository.count()).isEqualTo(2);
+		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM outboxEvents WHERE eventType = 'BookingConfirmed'",
+			Integer.class)).isEqualTo(1);
+		assertThat(jdbc.queryForObject("SELECT payload FROM outboxEvents WHERE eventType = 'BookingConfirmFailed'",
+			String.class)).contains("DUPLICATE");
+	}
+
+	@Test
+	void 기한에_도달한_승인은_예약을_만료하고_좌석을_한_번만_반환한다() {
+		var booking = service.createBooking(command("late", List.of(requiredTermsUuid)));
+		var event = new ConfirmBookingPaymentUseCase.Command(UUID.randomUUID(), booking.getUuid(),
+			UUID.randomUUID(), booking.getTotalPrice(), booking.getExpiresAt());
+
+		confirmations.confirm(event);
+		confirmations.confirm(event);
+
+		var stored = bookingRepository.findByUuidAndUserUuid(booking.getUuid(), USER_UUID).orElseThrow();
+		assertThat(stored.getStatus()).isEqualTo(BookingStatus.CANCELED);
+		assertThat(reservedCount()).isZero();
+		assertThat(historyRepository.count()).isEqualTo(2);
+		assertThat(jdbc.queryForObject("SELECT payload FROM outboxEvents WHERE eventType = 'BookingCanceled'",
+			String.class)).contains("EXPIRED", "\"refundAmount\":0");
+		assertThat(jdbc.queryForObject("SELECT payload FROM outboxEvents WHERE eventType = 'BookingConfirmFailed'",
+			String.class)).contains("NOT_PAYABLE");
+	}
+
+	@Test
+	void 이력_저장_실패는_예약_확정과_중복_처리_기록을_롤백한다() {
+		var booking = service.createBooking(command("confirm-rollback", List.of(requiredTermsUuid)));
+		var event = new ConfirmBookingPaymentUseCase.Command(UUID.randomUUID(), booking.getUuid(),
+			UUID.randomUUID(), booking.getTotalPrice(), booking.getExpiresAt().minusSeconds(1));
+		doAnswer(invocation -> {
+			invocation.callRealMethod();
+			throw new IllegalStateException("rollback");
+		}).when(bookingPersistence).saveStatusHistory(any());
+
+		assertThatThrownBy(() -> confirmations.confirm(event)).isInstanceOf(IllegalStateException.class);
+		var stored = bookingRepository.findByUuidAndUserUuid(booking.getUuid(), USER_UUID).orElseThrow();
+		assertThat(stored.getStatus()).isEqualTo(BookingStatus.PENDING_PAYMENT);
+		assertThat(historyRepository.count()).isEqualTo(1);
+		assertThat(outboxCount()).isEqualTo(1);
+		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM processedEvents", Integer.class)).isZero();
 	}
 
 	private int outboxCount() {

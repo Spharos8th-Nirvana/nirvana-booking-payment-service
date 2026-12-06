@@ -13,14 +13,12 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import com.nirvana.bookingpayment.global.event.BookingPlaced;
-
 import lombok.RequiredArgsConstructor;
 
 @Component
 @ConditionalOnProperty(name = "booking-payment.events.enabled", havingValue = "true")
 @RequiredArgsConstructor
-class BookingPlacedPublisher {
+class BookingOutboxPublisher {
 
 	private static final int BATCH_SIZE = 50;
 	private final JdbcTemplate jdbc;
@@ -39,11 +37,18 @@ class BookingPlacedPublisher {
 
 	private boolean publishNext() {
 		var pending = jdbc.query("""
-			SELECT id, aggregateUuid, payload FROM outboxEvents
-			WHERE status = 'PENDING' AND nextAttemptAt <= ? AND eventType = ?
-			ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED
+			SELECT pending.id, pending.aggregateUuid, pending.payload FROM outboxEvents pending
+			WHERE pending.aggregateType = 'BOOKING' AND pending.status = 'PENDING' AND pending.nextAttemptAt <= ?
+				AND pending.eventType IN ('BookingPlaced', 'BookingConfirmed', 'BookingConfirmFailed', 'BookingCanceled')
+				AND NOT EXISTS (
+					SELECT 1 FROM outboxEvents earlier
+					WHERE earlier.aggregateType = 'BOOKING' AND earlier.aggregateUuid = pending.aggregateUuid
+						AND earlier.status = 'PENDING' AND earlier.id < pending.id
+						AND earlier.eventType IN ('BookingPlaced', 'BookingConfirmed', 'BookingConfirmFailed', 'BookingCanceled')
+				)
+			ORDER BY pending.id LIMIT 1 FOR UPDATE SKIP LOCKED
 			""", (row, index) -> new PendingEvent(row.getLong("id"), row.getString("aggregateUuid"),
-			row.getString("payload")), LocalDateTime.now(clock), BookingPlaced.TYPE);
+			row.getString("payload")), LocalDateTime.now(clock));
 		if (pending.isEmpty()) {
 			return false;
 		}

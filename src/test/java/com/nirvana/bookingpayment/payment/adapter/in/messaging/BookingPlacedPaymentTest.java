@@ -22,11 +22,17 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.test.context.EmbeddedKafka;
 import org.springframework.test.annotation.DirtiesContext;
 
+import com.nirvana.bookingpayment.booking.application.port.out.LoadBookingPort;
+import com.nirvana.bookingpayment.booking.application.port.out.SaveBookingPort;
+import com.nirvana.bookingpayment.booking.domain.model.Booking;
+import com.nirvana.bookingpayment.booking.domain.model.BookingStatus;
 import com.nirvana.bookingpayment.global.auth.InternalAuthTestHeaders;
 import com.nirvana.bookingpayment.global.event.BookingPlaced;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
 import com.nirvana.bookingpayment.payment.application.port.in.PreparePaymentUseCase;
+import com.nirvana.bookingpayment.payment.application.port.out.PaymentEventOutboxPort;
+import com.nirvana.bookingpayment.payment.domain.PaymentSucceeded;
 import com.nirvana.bookingpayment.payment.domain.enums.PaymentMethod;
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
 
@@ -39,7 +45,7 @@ import tools.jackson.databind.json.JsonMapper;
 	"spring.datasource.password=",
 	"spring.jpa.hibernate.ddl-auto=create-drop"
 })
-@EmbeddedKafka(topics = "booking.events", partitions = 1)
+@EmbeddedKafka(topics = {"booking.events", "payment.events"}, partitions = 1)
 @DirtiesContext
 class BookingPlacedPaymentTest {
 
@@ -51,6 +57,12 @@ class BookingPlacedPaymentTest {
 	private JdbcTemplate jdbc;
 	@Autowired
 	private Clock clock;
+	@Autowired
+	private LoadBookingPort bookings;
+	@Autowired
+	private SaveBookingPort saveBooking;
+	@Autowired
+	private PaymentEventOutboxPort paymentOutbox;
 
 	@Test
 	void 예약_outbox를_Kafka로_발행하면_결제_대상이_등록된다() {
@@ -167,6 +179,44 @@ class BookingPlacedPaymentTest {
 		assertThat(jdbc.queryForObject("""
 			SELECT COUNT(*) FROM nirvana_payment.paymentTransactions WHERE bookingUuid = ? AND status = 'READY'
 			""", Integer.class, event.bookingUuid().toString())).isEqualTo(1);
+	}
+
+	@Test
+	void 결제_outbox를_Kafka로_발행하면_예약이_확정된다() {
+		var now = LocalDateTime.now(clock).withNano(0);
+		var key = UUID.randomUUID().toString();
+		var userUuid = UUID.randomUUID();
+		var booking = saveBooking.save(Booking.placeBuilder()
+			.bookingNumber(key.substring(0, 20))
+			.scheduleUuid(UUID.randomUUID())
+			.userUuid(userUuid)
+			.programUuid(UUID.randomUUID())
+			.templeUuid(UUID.randomUUID())
+			.programTitle("테스트 예약")
+			.adultCount(1)
+			.totalPrice(80_000)
+			.contactName("예약자")
+			.contactPhone("01012345678")
+			.idempotencyKey(key)
+			.policySetUuid(UUID.randomUUID())
+			.refundPolicySnapshot("[]")
+			.placedAt(now)
+			.build());
+		var event = new PaymentSucceeded(UUID.randomUUID(), now, booking.getUuid(), UUID.randomUUID(),
+			booking.getTotalPrice(), now);
+		paymentOutbox.append(event);
+
+		await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
+			var stored = bookings.findByIdempotencyKey(userUuid, key).orElseThrow();
+			assertThat(stored.getStatus()).isEqualTo(BookingStatus.CONFIRMED);
+			assertThat(stored.getConfirmedPaymentUuid()).isEqualTo(event.paymentUuid());
+			assertThat(jdbc.queryForObject(
+				"SELECT status FROM nirvana_payment.outboxEvents WHERE eventId = ?", String.class,
+				event.eventId().toString())).isEqualTo("PUBLISHED");
+			assertThat(jdbc.queryForObject(
+				"SELECT status FROM outboxEvents WHERE aggregateUuid = ? AND eventType = 'BookingConfirmed'",
+				String.class, booking.getUuid().toString())).isEqualTo("PUBLISHED");
+		});
 	}
 
 	private BookingPlaced bookingPlaced() {

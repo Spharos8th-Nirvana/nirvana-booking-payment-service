@@ -16,5 +16,8 @@ public interface BookingJpaRepository extends JpaRepository<BookingJpaEntity, Lo
 	Optional<BookingJpaEntity> findByUserUuidAndIdempotencyKey(UUID userUuid, String idempotencyKey);
 
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	Optional<BookingJpaEntity> findLockedByUuid(UUID uuid);
+
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	Optional<BookingJpaEntity> findLockedByUuidAndUserUuid(UUID uuid, UUID userUuid);
 }

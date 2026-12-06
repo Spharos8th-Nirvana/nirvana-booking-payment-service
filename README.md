@@ -88,12 +88,12 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 
 ## 결제 대상 이벤트
 
-- 예약 DB의 `outboxEvents`와 결제 DB의 `processedEvents`는 팀 DDL을 적용합니다.
+- 예약 DB와 결제 DB에 팀 DDL의 `outboxEvents`, `processedEvents`를 적용합니다.
 - 기존 환경을 전환할 때는 예약 쓰기를 일시 중지한 뒤 마이그레이션 SQL
-  `db/migrations/V001__booking_payment_targets.sql`을 적용하고 새 버전을 시작합니다.
+  `db/migrations/V001__booking_payment_targets.sql`과 `db/migrations/V002__payment_approving_status.sql`을 순서대로 적용하고 새 버전을 시작합니다.
   마이그레이션은 기존 예약의 결제 대상을 채웁니다. 실행 계정에는 두 스키마의 테이블 접근 권한이 필요합니다.
 - Kafka 브로커는 `KAFKA_BOOTSTRAP_SERVERS`로 지정합니다. 기본값은 `localhost:9092`이며
-  토픽은 `booking.events`입니다. 로컬에서 Kafka 없이 예약만 확인할 때는
+  토픽은 `booking.events`(예약 상태), `payment.events`(결제 성공)입니다. 로컬에서 Kafka 없이 예약만 확인할 때는
   `BOOKING_PAYMENT_EVENTS_ENABLED=false`로 발행·수신을 끌 수 있습니다. 이 경우 신규 결제 준비는 이벤트 처리 전까지 409를 반환합니다.
 
 ## 요청 인증

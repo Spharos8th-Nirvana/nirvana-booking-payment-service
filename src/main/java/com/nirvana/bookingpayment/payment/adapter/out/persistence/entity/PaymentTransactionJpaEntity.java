@@ -97,4 +97,8 @@ public class PaymentTransactionJpaEntity extends BaseTimeEntity {
         return new PaymentTransaction(UUID.fromString(uuid), UUID.fromString(bookingUuid), UUID.fromString(userUuid),
             idempotencyKey, transactionType, method, amount, status, orderId, expiresAt, approvedAt, getCreatedAt());
     }
+
+    public String getPaymentKey() {
+        return paymentKey;
+    }
 }
