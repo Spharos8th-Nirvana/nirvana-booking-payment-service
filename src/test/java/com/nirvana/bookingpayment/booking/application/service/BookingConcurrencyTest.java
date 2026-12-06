@@ -53,12 +53,14 @@ import com.nirvana.bookingpayment.booking.domain.model.TempleGate;
 import com.nirvana.bookingpayment.booking.domain.model.TempleGateStatus;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
+import com.nirvana.bookingpayment.global.outbox.OutboxEventRepository;
 import com.nirvana.bookingpayment.support.MySqlContainerConfig;
 
 // 실제 MySQL에서 동시 예약 신청이 정원을 넘지 않고, 같은 멱등키는 예약 1건이 되는지 확인한다. Docker가 없으면 건너뛴다. (BK-07)
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(properties = {
 	"spring.jpa.hibernate.ddl-auto=none",
+	"booking.outbox.dispatch.enabled=false",
 	"INTERNAL_TOKEN_SECRET=concurrency-test-internal-token-secret"})
 @ActiveProfiles("test")
 @Import(MySqlContainerConfig.class)
@@ -90,6 +92,8 @@ class BookingConcurrencyTest {
 	private BookingTermsAgreementJpaRepository agreementRepository;
 	@Autowired
 	private BookingStatusHistoryJpaRepository historyRepository;
+	@Autowired
+	private OutboxEventRepository outboxEventRepository;
 
 	@Autowired
 	private ScheduleInventoryMapper inventoryMapper;
@@ -115,6 +119,7 @@ class BookingConcurrencyTest {
 	// 서비스가 각자 커밋하므로 자식 행부터 직접 지운다.
 	@AfterEach
 	void tearDown() {
+		outboxEventRepository.deleteAll();
 		historyRepository.deleteAll();
 		agreementRepository.deleteAll();
 		participantRepository.deleteAll();
@@ -140,6 +145,7 @@ class BookingConcurrencyTest {
 		assertThat(result.failures()).hasSize(40).allMatch(this::isSeatsInsufficient);
 		assertThat(reservedCount()).isEqualTo(10);
 		assertThat(bookingRepository.count()).isEqualTo(10);
+		assertThat(outboxEventRepository.count()).isEqualTo(10);
 	}
 
 	@Test
@@ -156,6 +162,7 @@ class BookingConcurrencyTest {
 		assertThat(result.failures()).hasSize(16).allMatch(this::isSeatsInsufficient);
 		assertThat(reservedCount()).isEqualTo(8);
 		assertThat(bookingRepository.count()).isEqualTo(4);
+		assertThat(outboxEventRepository.count()).isEqualTo(4);
 	}
 
 	@Test
@@ -175,6 +182,7 @@ class BookingConcurrencyTest {
 			.containsOnly(result.successes().getFirst().getUuid());
 		assertThat(reservedCount()).isEqualTo(1);
 		assertThat(bookingRepository.count()).isEqualTo(1);
+		assertThat(outboxEventRepository.count()).isEqualTo(1);
 	}
 
 	// 모든 요청을 스레드 하나씩에 맡기고 래치로 한꺼번에 출발시킨다.
