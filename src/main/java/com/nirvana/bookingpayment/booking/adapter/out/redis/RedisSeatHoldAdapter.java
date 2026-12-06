@@ -69,6 +69,10 @@ public class RedisSeatHoldAdapter implements SeatHoldPort {
 		} catch (DataAccessException exception) {
 			log.warn("좌석 선차감 실패, DB 방식으로 진행한다. scheduleUuid={}, cause={}", scheduleUuid, exception.toString());
 			return SeatHoldResult.SKIPPED;
+		} catch (RuntimeException exception) {
+			// 예상 밖 오류는 차감 여부를 모르니 UNCERTAIN으로 두어, 예약은 DB로 진행하고 실패하면 되돌린다.
+			log.warn("좌석 선차감 중 예상 밖 오류. scheduleUuid={}", scheduleUuid, exception);
+			return SeatHoldResult.UNCERTAIN;
 		}
 	}
 
@@ -81,7 +85,7 @@ public class RedisSeatHoldAdapter implements SeatHoldPort {
 			redisTemplate.opsForValue().setIfAbsent(keyOf(scheduleUuid), String.valueOf(remainingSeats), ttl);
 		} catch (RedisConnectionFailureException exception) {
 			pauseAfterConnectionFailure(exception);
-		} catch (DataAccessException exception) {
+		} catch (RuntimeException exception) {
 			log.warn("남은 좌석 채우기 실패. scheduleUuid={}, cause={}", scheduleUuid, exception.toString());
 		}
 	}
@@ -95,7 +99,8 @@ public class RedisSeatHoldAdapter implements SeatHoldPort {
 			redisTemplate.execute(RELEASE_SCRIPT, List.of(keyOf(scheduleUuid)), String.valueOf(headcount));
 		} catch (RedisConnectionFailureException exception) {
 			pauseAfterConnectionFailure(exception);
-		} catch (DataAccessException exception) {
+		} catch (RuntimeException exception) {
+			// 되돌리기 실패가 예약 결과나 원래 예외를 덮지 않게 삼킨다.
 			log.warn("좌석 되돌리기 실패, 키 만료 뒤 DB 값으로 다시 채운다. scheduleUuid={}, headcount={}, cause={}",
 				scheduleUuid, headcount, exception.toString());
 		}
