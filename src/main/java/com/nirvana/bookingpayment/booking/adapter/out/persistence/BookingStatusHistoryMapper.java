@@ -16,6 +16,7 @@ public class BookingStatusHistoryMapper {
 			.updateBy(entity.getUpdateBy())
 			.status(entity.getStatus())
 			.changeReason(entity.getChangeReason())
+			.createdAt(entity.getCreatedAt())
 			.build();
 	}
 

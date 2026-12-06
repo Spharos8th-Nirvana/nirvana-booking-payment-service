@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.nirvana.bookingpayment.booking.adapter.in.web.dto.BookingDetailResponse;
 import com.nirvana.bookingpayment.booking.adapter.in.web.dto.BookingParticipantRequest;
 import com.nirvana.bookingpayment.booking.adapter.in.web.dto.CreateBookingRequest;
 import com.nirvana.bookingpayment.booking.adapter.in.web.dto.BookingResultResponse;
@@ -21,6 +22,7 @@ import com.nirvana.bookingpayment.booking.adapter.in.web.dto.BookingSummaryRespo
 import com.nirvana.bookingpayment.booking.adapter.in.web.dto.CreateBookingResponse;
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingCommand;
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingUseCase;
+import com.nirvana.bookingpayment.booking.application.port.in.GetBookingDetailUseCase;
 import com.nirvana.bookingpayment.booking.application.port.in.GetBookingUseCase;
 import com.nirvana.bookingpayment.booking.application.port.in.ListMyBookingsUseCase;
 import com.nirvana.bookingpayment.booking.domain.model.BookingStatus;
@@ -52,6 +54,7 @@ public class BookingController {
 	private final CreateBookingUseCase createBookingUseCase;
 	private final GetBookingUseCase getBookingUseCase;
 	private final ListMyBookingsUseCase listMyBookingsUseCase;
+	private final GetBookingDetailUseCase getBookingDetailUseCase;
 
 	@Operation(summary = "예약 신청",
 		description = "회차 좌석을 차감하고 결제대기 예약과 참가자·약관 동의·상태 이력을 저장한다. "
@@ -93,6 +96,19 @@ public class BookingController {
 		@PathVariable UUID bookingUuid) {
 		return ApiResponse.success(
 			BookingResultResponse.from(getBookingUseCase.getBooking(bookingUuid, account.accountId())));
+	}
+
+	@Operation(summary = "예약 상세·상태 이력 조회",
+		description = "본인 예약의 예약 정보, 예약자, 참가자, 상태 이력(상태·시각·변경 주체 유형·사유)을 준다. "
+			+ "취소할 수 있는 예약이면 예약 때 저장한 환불 규정과 오늘(한국 날짜) 적용되는 구간을 함께 준다. "
+			+ "남의 예약이나 없는 예약은 404다. (BK-11)")
+	@RequireAccountType(AccountType.USER)
+	@GetMapping("/{bookingUuid}/detail")
+	public ApiResponse<BookingDetailResponse> getBookingDetail(
+		@Parameter(hidden = true) @LoginAccount CurrentAccount account,
+		@PathVariable UUID bookingUuid) {
+		return ApiResponse.success(
+			BookingDetailResponse.from(getBookingDetailUseCase.getBookingDetail(bookingUuid, account.accountId())));
 	}
 
 	private void validateIdempotencyKey(String idempotencyKey) {
