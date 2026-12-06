@@ -50,12 +50,12 @@ dependencies {
     compileOnly 'org.projectlombok:lombok'                                   // 컴파일할 때 Lombok 애너테이션 사용
     annotationProcessor 'org.projectlombok:lombok'                           // 컴파일 중 Getter, Setter, Builder 등 생성
     // =========================================================================
-    // 테스트 - JUnit, MockMvc, JPA(H2), Testcontainers(MySQL, Redis)
+    // 테스트 - JUnit, MockMvc, JPA(H2), Testcontainers(MySQL)
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'  // JUnit, AssertJ, MockMvc 등 Spring MVC 테스트 도구
     testImplementation 'org.springframework.boot:spring-boot-starter-data-jpa-test'  // @DataJpaTest로 JPA 저장·조회 테스트
     testRuntimeOnly 'com.h2database:h2'                                             // 테스트용 메모리 DB (MySQL 없이 실행)
-    testImplementation 'org.springframework.boot:spring-boot-testcontainers'        // @ServiceConnection으로 테스트 컨테이너 연결
-    testImplementation 'org.testcontainers:testcontainers-mysql'                    // 좌석 선차감 동시성 테스트용 실제 MySQL
+    testImplementation 'org.springframework.boot:spring-boot-testcontainers'        // @ServiceConnection으로 테스트 컨테이너 DB 연결
+    testImplementation 'org.testcontainers:testcontainers-mysql'                    // 동시성 테스트용 실제 MySQL 컨테이너
     testImplementation 'org.testcontainers:testcontainers-junit-jupiter'            // Docker가 없으면 테스트 건너뛰기
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'                    // Gradle에서 JUnit 테스트 실행
 }
