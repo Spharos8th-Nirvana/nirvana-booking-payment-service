@@ -173,10 +173,13 @@ class BookingServiceTest {
 	}
 
 	@Test
-	void 회차가_판매_중지면_SCHEDULE_NOT_BOOKABLE로_거절한다() {
+	void 회차_bookable이_false여도_다른_판매_조건이_맞으면_신청한다() {
 		given(loadScheduleInventoryPort.findByScheduleUuid(SCHEDULE_UUID)).willReturn(Optional.of(inventory(false)));
 
-		assertRejectedBeforeReserve(ErrorCode.SCHEDULE_NOT_BOOKABLE);
+		Booking booking = service.createBooking(command(2, 1));
+
+		assertThat(booking.getStatus()).isEqualTo(BookingStatus.PENDING_PAYMENT);
+		verify(reserveScheduleSeatsPort).reserveSeats(SCHEDULE_UUID, 3);
 	}
 
 	@Test
@@ -455,11 +458,12 @@ class BookingServiceTest {
 	}
 
 	@Test
-	void 예약_정보_확인은_회차가_판매_중지면_SCHEDULE_NOT_BOOKABLE로_거절한다() {
+	void 예약_정보_확인은_회차_bookable이_false여도_다른_판매_조건이_맞으면_통과한다() {
 		given(loadScheduleInventoryPort.findByScheduleUuid(SCHEDULE_UUID)).willReturn(Optional.of(inventory(false)));
 
-		assertErrorCode(() -> service.getBookingQuote(PROGRAM_UUID, SCHEDULE_UUID, 2, 1),
-			ErrorCode.SCHEDULE_NOT_BOOKABLE);
+		BookingQuote quote = service.getBookingQuote(PROGRAM_UUID, SCHEDULE_UUID, 2, 1);
+
+		assertThat(quote.scheduleUuid()).isEqualTo(SCHEDULE_UUID);
 	}
 
 	@Test
