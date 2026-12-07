@@ -137,6 +137,39 @@ class RedisSeatHoldAdapterTest {
 		verify(redisTemplate, times(2)).execute(any(RedisScript.class), anyList(), any());
 	}
 
+	@Test
+	void 응답_시간_초과가_3번_이어지면_쉬는_시간_동안_Redis를_부르지_않는다() {
+		RedisSeatHoldAdapter adapter = new RedisSeatHoldAdapter(redisTemplate, true, TTL, PAUSE, CLOCK);
+		given(redisTemplate.execute(any(RedisScript.class), anyList(), any()))
+			.willThrow(new QueryTimeoutException("Redis command timed out"));
+
+		adapter.tryHold(SCHEDULE_UUID, 1);
+		adapter.tryHold(SCHEDULE_UUID, 1);
+		assertThat(adapter.tryHold(SCHEDULE_UUID, 1)).isEqualTo(SeatHoldResult.UNCERTAIN);
+
+		assertThat(adapter.tryHold(SCHEDULE_UUID, 1)).isEqualTo(SeatHoldResult.SKIPPED);
+		verify(redisTemplate, times(3)).execute(any(RedisScript.class), anyList(), any());
+	}
+
+	@Test
+	void 성공_응답이_오면_연속_시간_초과_횟수를_처음부터_센다() {
+		RedisSeatHoldAdapter adapter = new RedisSeatHoldAdapter(redisTemplate, true, TTL, PAUSE, CLOCK);
+		QueryTimeoutException timeout = new QueryTimeoutException("Redis command timed out");
+		given(redisTemplate.execute(any(RedisScript.class), anyList(), any()))
+			.willThrow(timeout, timeout)
+			.willReturn(1L)
+			.willThrow(timeout, timeout)
+			.willReturn(1L);
+
+		adapter.tryHold(SCHEDULE_UUID, 1);
+		adapter.tryHold(SCHEDULE_UUID, 1);
+		assertThat(adapter.tryHold(SCHEDULE_UUID, 1)).isEqualTo(SeatHoldResult.HELD);
+		adapter.tryHold(SCHEDULE_UUID, 1);
+		adapter.tryHold(SCHEDULE_UUID, 1);
+
+		assertThat(adapter.tryHold(SCHEDULE_UUID, 1)).isEqualTo(SeatHoldResult.HELD);
+	}
+
 	// 테스트 안에서 시각을 앞으로 옮길 수 있는 Clock.
 	private static final class MutableClock extends Clock {
 
