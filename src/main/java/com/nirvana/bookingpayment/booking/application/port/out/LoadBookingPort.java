@@ -1,5 +1,6 @@
 package com.nirvana.bookingpayment.booking.application.port.out;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -7,7 +8,9 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
 import com.nirvana.bookingpayment.booking.domain.model.Booking;
+import com.nirvana.bookingpayment.booking.domain.model.BookingParticipant;
 import com.nirvana.bookingpayment.booking.domain.model.BookingStatus;
+import com.nirvana.bookingpayment.booking.domain.model.BookingStatusHistory;
 
 // 예약 조회 포트.
 public interface LoadBookingPort {
@@ -20,4 +23,10 @@ public interface LoadBookingPort {
 
 	// 다건 조회: 본인 예약을 최신 신청순으로 한 페이지 읽는다. status가 null이면 전체다. 내 예약 내역에서 쓴다. (BK-10)
 	Page<Booking> listOwnedBookings(UUID userUuid, BookingStatus status, Pageable pageable);
+
+	// 다건 조회: 예약의 참가자를 입력 순서대로 읽는다. 예약 상세에서 쓴다. (BK-11)
+	List<BookingParticipant> listParticipants(Long bookingId);
+
+	// 다건 조회: 예약의 상태 이력을 오래된 순으로 읽는다. 예약 상세에서 쓴다. (BK-11, BK-45)
+	List<BookingStatusHistory> listStatusHistories(Long bookingId);
 }

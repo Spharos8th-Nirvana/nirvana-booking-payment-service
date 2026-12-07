@@ -1,7 +1,5 @@
 package com.nirvana.bookingpayment.booking.adapter.out.persistence;
 
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -13,18 +11,18 @@ import org.springframework.stereotype.Component;
 
 import com.nirvana.bookingpayment.booking.application.port.out.BookingPaymentConfirmationPort;
 import com.nirvana.bookingpayment.booking.domain.model.Booking;
+import com.nirvana.bookingpayment.global.outbox.OutboxEventRecorder;
 
 import lombok.RequiredArgsConstructor;
-import tools.jackson.databind.json.JsonMapper;
 
 @Component
 @RequiredArgsConstructor
 class BookingPaymentConfirmationPersistenceAdapter implements BookingPaymentConfirmationPort {
-	private static final JsonMapper JSON = JsonMapper.builder().build();
 	private final BookingJpaRepository bookings;
 	private final BookingMapper mapper;
 	private final ScheduleInventoryJpaRepository inventory;
 	private final JdbcTemplate jdbc;
+	private final OutboxEventRecorder outbox;
 
 	@Override
 	public boolean recordPaymentSucceeded(UUID eventId) {
@@ -50,18 +48,18 @@ class BookingPaymentConfirmationPersistenceAdapter implements BookingPaymentConf
 	}
 
 	@Override
-	public void appendConfirmed(Booking booking, UUID paymentUuid, LocalDateTime now) {
-		append(booking.getUuid(), "BookingConfirmed", now,
+	public void appendConfirmed(Booking booking, UUID paymentUuid) {
+		append(booking.getUuid(), "BookingConfirmed",
 			Map.of("paymentUuid", paymentUuid, "userUuid", booking.getUserUuid()));
 	}
 
 	@Override
-	public void appendConfirmFailed(UUID bookingUuid, UUID paymentUuid, FailureReason reason, LocalDateTime now) {
-		append(bookingUuid, "BookingConfirmFailed", now, Map.of("paymentUuid", paymentUuid, "reason", reason.name()));
+	public void appendConfirmFailed(UUID bookingUuid, UUID paymentUuid, FailureReason reason) {
+		append(bookingUuid, "BookingConfirmFailed", Map.of("paymentUuid", paymentUuid, "reason", reason.name()));
 	}
 
 	@Override
-	public void appendExpired(Booking booking, LocalDateTime now) {
+	public void appendExpired(Booking booking) {
 		var details = new LinkedHashMap<String, Object>();
 		details.put("userUuid", booking.getUserUuid());
 		details.put("cancelType", "EXPIRED");
@@ -69,21 +67,13 @@ class BookingPaymentConfirmationPersistenceAdapter implements BookingPaymentConf
 		details.put("refundAmount", 0);
 		details.put("refundRate", 0);
 		details.put("cancelRequestKey", null);
-		append(booking.getUuid(), "BookingCanceled", now, details);
+		append(booking.getUuid(), "BookingCanceled", details);
 	}
 
-	private void append(UUID bookingUuid, String eventType, LocalDateTime now, Map<String, Object> details) {
-		var eventId = UUID.randomUUID();
+	private void append(UUID bookingUuid, String eventType, Map<String, Object> details) {
 		var payload = new LinkedHashMap<String, Object>();
-		payload.put("eventId", eventId);
-		payload.put("eventType", eventType);
 		payload.put("bookingUuid", bookingUuid);
-		payload.put("occurredAt", now.toInstant(ZoneOffset.UTC).toString());
 		payload.putAll(details);
-		jdbc.update("""
-			INSERT INTO outboxEvents
-				(eventId, aggregateType, aggregateUuid, eventType, payload, status, nextAttemptAt, createdAt)
-			VALUES (?, 'BOOKING', ?, ?, ?, 'PENDING', ?, ?)
-			""", eventId.toString(), bookingUuid.toString(), eventType, JSON.writeValueAsString(payload), now, now);
+		outbox.record("BOOKING", bookingUuid, eventType, payload);
 	}
 }

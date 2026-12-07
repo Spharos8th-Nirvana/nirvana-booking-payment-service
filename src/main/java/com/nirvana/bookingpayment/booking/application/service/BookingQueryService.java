@@ -1,6 +1,9 @@
 package com.nirvana.bookingpayment.booking.application.service;
 
+import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -12,8 +15,10 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.nirvana.bookingpayment.booking.application.port.in.BookingDetail;
 import com.nirvana.bookingpayment.booking.application.port.in.BookingResult;
 import com.nirvana.bookingpayment.booking.application.port.in.BookingSummary;
+import com.nirvana.bookingpayment.booking.application.port.in.GetBookingDetailUseCase;
 import com.nirvana.bookingpayment.booking.application.port.in.GetBookingUseCase;
 import com.nirvana.bookingpayment.booking.application.port.in.ListMyBookingsUseCase;
 import com.nirvana.bookingpayment.booking.application.port.out.LoadBookingPort;
@@ -21,21 +26,30 @@ import com.nirvana.bookingpayment.booking.application.port.out.LoadSaleReference
 import com.nirvana.bookingpayment.booking.application.port.out.LoadScheduleInventoryPort;
 import com.nirvana.bookingpayment.booking.domain.model.Booking;
 import com.nirvana.bookingpayment.booking.domain.model.BookingStatus;
+import com.nirvana.bookingpayment.booking.domain.model.RefundPolicy;
+import com.nirvana.bookingpayment.booking.domain.model.RefundRule;
 import com.nirvana.bookingpayment.booking.domain.model.ScheduleInventory;
 import com.nirvana.bookingpayment.booking.domain.model.TempleGate;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
 
 import lombok.RequiredArgsConstructor;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
 
-// 사용자 본인 예약 조회. 남의 예약은 존재 여부를 숨기려고 없는 예약과 같은 404로 답한다. (BK-09, BK-10)
+// 사용자 본인 예약 조회. 남의 예약은 존재 여부를 숨기려고 없는 예약과 같은 404로 답한다. (BK-09, BK-10, BK-11)
 @Service
 @RequiredArgsConstructor
-public class BookingQueryService implements GetBookingUseCase, ListMyBookingsUseCase {
+public class BookingQueryService implements GetBookingUseCase, ListMyBookingsUseCase, GetBookingDetailUseCase {
+
+	private static final TypeReference<List<RefundRule>> REFUND_RULES = new TypeReference<>() {
+	};
 
 	private final LoadBookingPort loadBookingPort;
 	private final LoadScheduleInventoryPort loadScheduleInventoryPort;
 	private final LoadSaleReferencePort loadSaleReferencePort;
+	private final JsonMapper jsonMapper;
+	private final Clock clock;
 
 	@Override
 	@Transactional(readOnly = true)
@@ -73,6 +87,32 @@ public class BookingQueryService implements GetBookingUseCase, ListMyBookingsUse
 		}
 		return loadScheduleInventoryPort.listByScheduleUuids(scheduleUuids).stream()
 			.collect(Collectors.toMap(ScheduleInventory::getScheduleUuid, ScheduleInventory::getStartDate));
+	}
+
+	// 사찰 서비스는 부르지 않고 예약에 저장한 규정으로 오늘 구간을 고른다. (BK-11)
+	@Override
+	@Transactional(readOnly = true)
+	public BookingDetail getBookingDetail(UUID bookingUuid, UUID userUuid) {
+		Booking booking = getOwnedBooking(bookingUuid, userUuid);
+		LocalDate startDate = findStartDate(booking.getScheduleUuid());
+		return BookingDetail.of(booking, findTempleName(booking.getTempleUuid()), startDate,
+			loadBookingPort.listParticipants(booking.getId()), loadBookingPort.listStatusHistories(booking.getId()),
+			createRefundGuide(booking, startDate));
+	}
+
+	private String findTempleName(UUID templeUuid) {
+		return loadSaleReferencePort.findTempleGate(templeUuid).map(TempleGate::getTempleName).orElse(null);
+	}
+
+	// 취소할 수 없거나 체험 날짜를 모르면 안내하지 않는다.
+	private BookingDetail.RefundGuide createRefundGuide(Booking booking, LocalDate startDate) {
+		if (!booking.isCancelable() || startDate == null) {
+			return null;
+		}
+		RefundPolicy policy = new RefundPolicy(jsonMapper.readValue(booking.getRefundPolicySnapshot(), REFUND_RULES));
+		long daysBeforeStart = RefundPolicy.calculateDaysBeforeStart(startDate, LocalDateTime.now(clock));
+		return new BookingDetail.RefundGuide(policy.rules(), daysBeforeStart,
+			policy.findRuleFor(daysBeforeStart).orElse(null));
 	}
 
 	private Booking getOwnedBooking(UUID bookingUuid, UUID userUuid) {

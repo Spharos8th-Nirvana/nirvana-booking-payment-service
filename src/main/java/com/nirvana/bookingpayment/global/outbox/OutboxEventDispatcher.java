@@ -1,0 +1,117 @@
+package com.nirvana.bookingpayment.global.outbox;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
+import org.springframework.core.NestedExceptionUtils;
+import org.springframework.data.domain.Limit;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+import lombok.extern.slf4j.Slf4j;
+
+// 보낼 시각이 된 아웃박스 이벤트를 booking-status 토픽으로 보낸다. (BK-44)
+// booking.outbox.dispatch.enabled=false면 빈을 만들지 않아 Kafka에 접속하지 않는다.
+@Slf4j
+@Component
+@ConditionalOnBooleanProperty(name = "booking.outbox.dispatch.enabled", matchIfMissing = true)
+public class OutboxEventDispatcher {
+
+	private static final String DISPATCH_DELAY = "${booking.outbox.dispatch.fixed-delay:PT5S}";
+	private static final int BATCH_SIZE = 100;
+	// 보낸 결과를 기다리는 시간. producer의 max.block.ms + delivery.timeout.ms보다 길게 둔다.
+	private static final Duration SEND_TIMEOUT = Duration.ofSeconds(10);
+
+	private final OutboxEventRepository outboxEventRepository;
+	private final KafkaTemplate<String, String> kafkaTemplate;
+	private final String bookingStatusTopic;
+	private final Clock clock;
+
+	public OutboxEventDispatcher(OutboxEventRepository outboxEventRepository,
+		KafkaTemplate<String, String> kafkaTemplate,
+		@Value("${booking.outbox.topics.booking-status:booking-status}") String bookingStatusTopic, Clock clock) {
+		this.outboxEventRepository = outboxEventRepository;
+		this.kafkaTemplate = kafkaTemplate;
+		this.bookingStatusTopic = bookingStatusTopic;
+		this.clock = clock;
+	}
+
+	// Kafka에 닿지 못하면 이벤트를 그대로 두고 다음 실행에 보낸다.
+	@Scheduled(initialDelayString = DISPATCH_DELAY, fixedDelayString = DISPATCH_DELAY)
+	public void dispatch() {
+		try {
+			for (OutboxEvent event : findDueEvents()) {
+				if (!publish(event)) {
+					return;
+				}
+			}
+		} catch (RuntimeException e) {
+			log.warn("아웃박스 발행 실패, 다음 실행에 다시 시도한다.", e);
+		}
+	}
+
+	// 다건 조회: 보낼 시각이 된 PENDING 이벤트를 오래된 것부터 한 묶음 읽는다.
+	private List<OutboxEvent> findDueEvents() {
+		return outboxEventRepository.findByStatusAndNextAttemptAtLessThanEqualOrderByIdAsc(OutboxStatus.PENDING,
+			LocalDateTime.now(clock), Limit.of(BATCH_SIZE));
+	}
+
+	// 결과를 상태로 남긴다. Kafka에 닿지 못했으면 false를 돌려 이번 실행을 멈춘다.
+	private boolean publish(OutboxEvent event) {
+		Throwable failure = send(event);
+		if (failure == null) {
+			event.markPublished(LocalDateTime.now(clock));
+			outboxEventRepository.save(event);
+			return true;
+		}
+		if (isUnreachable(failure)) {
+			log.warn("Kafka에 닿지 못해 아웃박스 발행을 멈춘다. eventId={}, cause={}", event.getEventId(), describe(failure));
+			return false;
+		}
+		event.recordFailure(describe(failure), LocalDateTime.now(clock));
+		outboxEventRepository.save(event);
+		log.warn("아웃박스 이벤트 발행 실패. eventId={}, attemptCount={}, status={}, cause={}",
+			event.getEventId(), event.getAttemptCount(), event.getStatus(), describe(failure));
+		return true;
+	}
+
+	// 성공하면 null, 실패하면 원인을 돌려준다.
+	private Throwable send(OutboxEvent event) {
+		try {
+			kafkaTemplate.send(bookingStatusTopic, event.messageKey(), event.getPayload())
+				.get(SEND_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+			return null;
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			return e;
+		} catch (ExecutionException e) {
+			return e.getCause() == null ? e : e.getCause();
+		} catch (TimeoutException | RuntimeException e) {
+			return e;
+		}
+	}
+
+	// 시간 초과(브로커에 닿지 못함)나 중단은 이벤트 탓이 아니라 시도 횟수에 넣지 않는다.
+	private static boolean isUnreachable(Throwable failure) {
+		for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+			if (cause instanceof org.apache.kafka.common.errors.TimeoutException
+				|| cause instanceof TimeoutException || cause instanceof InterruptedException) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static String describe(Throwable failure) {
+		Throwable cause = NestedExceptionUtils.getMostSpecificCause(failure);
+		return cause.getClass().getSimpleName() + ": " + cause.getMessage();
+	}
+}

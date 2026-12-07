@@ -5,9 +5,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import org.junit.jupiter.api.AfterEach;
@@ -15,6 +18,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.FilterType;
 import org.springframework.context.annotation.Import;
@@ -22,6 +27,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.nirvana.bookingpayment.booking.adapter.out.persistence.BookingJpaRepository;
 import com.nirvana.bookingpayment.booking.adapter.out.persistence.BookingMapper;
@@ -46,6 +52,7 @@ import com.nirvana.bookingpayment.booking.adapter.out.persistence.ScheduleInvent
 import com.nirvana.bookingpayment.booking.adapter.out.persistence.TempleGateJpaRepository;
 import com.nirvana.bookingpayment.booking.adapter.out.persistence.TempleGateMapper;
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingCommand;
+import com.nirvana.bookingpayment.booking.domain.model.Booking;
 import com.nirvana.bookingpayment.booking.domain.model.BookingTerms;
 import com.nirvana.bookingpayment.booking.domain.model.BookingTermsCode;
 import com.nirvana.bookingpayment.booking.domain.model.Gender;
@@ -61,13 +68,15 @@ import com.nirvana.bookingpayment.booking.application.port.in.ConfirmBookingPaym
 import com.nirvana.bookingpayment.booking.domain.model.BookingStatus;
 import com.nirvana.bookingpayment.global.config.ClockConfig;
 import com.nirvana.bookingpayment.global.config.JpaAuditingConfig;
-import com.nirvana.bookingpayment.global.event.BookingPlaced;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
+import com.nirvana.bookingpayment.global.outbox.OutboxEvent;
+import com.nirvana.bookingpayment.global.outbox.OutboxEventRecorder;
+import com.nirvana.bookingpayment.global.outbox.OutboxEventRepository;
 
 import tools.jackson.databind.json.JsonMapper;
 
-// 실제 트랜잭션 매니저와 H2로 예약 신청이 중간에 실패하면 좌석 차감과 예약 저장이 함께 롤백되는지 확인한다.
+// 실제 트랜잭션 매니저와 H2로 예약 신청이 중간에 실패하면 좌석 차감·예약·신청 이벤트가 함께 롤백되는지 확인한다. (BK-07, BK-44)
 @DataJpaTest(properties = "spring.jpa.hibernate.ddl-auto=create-drop",
 	includeFilters = @ComponentScan.Filter(
 		type = FilterType.REGEX,
@@ -78,7 +87,8 @@ import tools.jackson.databind.json.JsonMapper;
 	SaleReferencePersistenceAdapter.class,
 	ScheduleInventoryPersistenceAdapter.class, BookingMapper.class, BookingParticipantMapper.class,
 	BookingTermsAgreementMapper.class, BookingStatusHistoryMapper.class, BookingTermsMapper.class,
-	ScheduleInventoryMapper.class, TempleGateMapper.class, ProgramReferenceMapper.class, PolicyReferenceMapper.class})
+	ScheduleInventoryMapper.class, TempleGateMapper.class, ProgramReferenceMapper.class, PolicyReferenceMapper.class,
+	OutboxEventRecorder.class, BookingServiceTransactionTest.JsonConfig.class})
 class BookingServiceTransactionTest {
 
 	private static final UUID USER_UUID = UUID.randomUUID();
@@ -100,6 +110,9 @@ class BookingServiceTransactionTest {
 	private BookingPersistenceAdapter bookingPersistence;
 
 	@Autowired
+	private TransactionTemplate transactions;
+
+	@Autowired
 	private ScheduleInventoryJpaRepository inventoryRepository;
 	@Autowired
 	private TempleGateJpaRepository templeGateRepository;
@@ -117,6 +130,10 @@ class BookingServiceTransactionTest {
 	private BookingTermsAgreementJpaRepository agreementRepository;
 	@Autowired
 	private BookingStatusHistoryJpaRepository historyRepository;
+	@Autowired
+	private OutboxEventRepository outboxEventRepository;
+	@Autowired
+	private JsonMapper jsonMapper;
 
 	@Autowired
 	private ScheduleInventoryMapper inventoryMapper;
@@ -143,7 +160,7 @@ class BookingServiceTransactionTest {
 	// 테스트 트랜잭션이 없어 커밋된 행을 직접 지운다.
 	@AfterEach
 	void tearDown() {
-		jdbc.update("DELETE FROM outboxEvents");
+		outboxEventRepository.deleteAll();
 		jdbc.update("DELETE FROM processedEvents");
 		historyRepository.deleteAll();
 		agreementRepository.deleteAll();
@@ -167,7 +184,7 @@ class BookingServiceTransactionTest {
 		assertThat(reservedCount()).isZero();
 		assertThat(bookingRepository.count()).isZero();
 		assertThat(participantRepository.count()).isZero();
-		assertThat(outboxCount()).isZero();
+		assertThat(outboxEventRepository.count()).isZero();
 	}
 
 	@Test
@@ -181,23 +198,38 @@ class BookingServiceTransactionTest {
 		assertThat(participantRepository.count()).isEqualTo(1);
 		assertThat(agreementRepository.count()).isEqualTo(1);
 		assertThat(historyRepository.count()).isEqualTo(1);
-		assertThat(outboxCount()).isEqualTo(1);
-		String payload = jdbc.queryForObject("SELECT payload FROM outboxEvents", String.class);
-		var event = JsonMapper.builder().build().readValue(payload, BookingPlaced.class);
-		assertThat(event.bookingUuid()).isEqualTo(first);
-		assertThat(event.eventType()).isEqualTo(BookingPlaced.TYPE);
-		assertThat(event.userUuid()).isEqualTo(USER_UUID);
-		assertThat(event.amount()).isEqualTo(80_000);
+		assertThat(outboxEventRepository.count()).isEqualTo(1);
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
+	void 성공하면_BookingPlaced에_예약_UUID_사용자_금액_만료_시각_상품명을_담는다() {
+		Booking booking = service.createBooking(command("key-1", List.of(requiredTermsUuid)));
+
+		OutboxEvent event = outboxEventRepository.findAll().getFirst();
+		Map<String, Object> envelope = jsonMapper.readValue(event.getPayload(), Map.class);
+		assertThat(event.getAggregateType()).isEqualTo("BOOKING");
+		assertThat(event.getAggregateUuid()).isEqualTo(booking.getUuid());
+		assertThat(event.getEventType()).isEqualTo("BookingPlaced");
+		assertThat(envelope.get("eventType")).isEqualTo("BookingPlaced");
+		Map<String, Object> payload = (Map<String, Object>)envelope.get("payload");
+		assertThat(payload).containsOnlyKeys("bookingUuid", "userUuid", "amount", "expiresAt", "orderName");
+		assertThat(payload.get("bookingUuid")).isEqualTo(booking.getUuid().toString());
+		assertThat(payload.get("userUuid")).isEqualTo(USER_UUID.toString());
+		assertThat(payload.get("amount")).isEqualTo(80_000);
+		assertThat(payload.get("orderName")).isEqualTo("주말 템플스테이");
+		String expiresAt = (String)payload.get("expiresAt");
+		assertThat(expiresAt).matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z");
+		assertThat(Instant.parse(expiresAt)).isEqualTo(booking.getExpiresAt().toInstant(ZoneOffset.UTC));
 	}
 
 	@Test
 	void outbox_저장_후_실패하면_예약과_이벤트가_함께_롤백된다() {
-		doAnswer(invocation -> {
-			invocation.callRealMethod();
+		assertThatThrownBy(() -> transactions.executeWithoutResult(status -> {
+			service.createBooking(command("rollback", List.of(requiredTermsUuid)));
+			assertThat(outboxCount()).isEqualTo(1);
 			throw new IllegalStateException("rollback");
-		}).when(bookingPersistence).saveBookingPlaced(any(), any());
-
-		assertThatThrownBy(() -> service.createBooking(command("rollback", List.of(requiredTermsUuid))))
+		}))
 			.isInstanceOf(IllegalStateException.class);
 		assertThat(outboxCount()).isZero();
 		assertThat(bookingRepository.count()).isZero();
@@ -345,5 +377,14 @@ class BookingServiceTransactionTest {
 			.createdBy(UUID.randomUUID())
 			.updatedBy(UUID.randomUUID())
 			.build();
+	}
+
+	@TestConfiguration
+	static class JsonConfig {
+
+		@Bean
+		JsonMapper jsonMapper() {
+			return JsonMapper.builder().build();
+		}
 	}
 }

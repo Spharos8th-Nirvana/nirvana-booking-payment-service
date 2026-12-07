@@ -17,7 +17,6 @@ repositories {
 }
 
 dependencies {
-    implementation 'org.springframework.boot:spring-boot-starter-kafka'
     // BOM (Bill of Materials) - 의존성 버전 일괄 관리
     implementation platform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES)
     implementation platform('org.springframework.cloud:spring-cloud-dependencies:2025.1.4')
@@ -41,15 +40,21 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'   // JPA(Hibernate)로 DB 테이블과 객체 연결
     runtimeOnly 'com.mysql:mysql-connector-j'                                // MySQL 접속 드라이버 (실행할 때만 필요)
     // =========================================================================
+    // 이벤트 발행 - Kafka (아웃박스에 쌓인 예약 상태 이벤트를 booking-status 토픽으로 보낸다. BK-44)
+    implementation 'org.springframework.boot:spring-boot-starter-kafka'      // spring-kafka와 Kafka 자동 설정 (KafkaTemplate)
+    // =========================================================================
     // 반복 코드 줄이기 - Lombok
     compileOnly 'org.projectlombok:lombok'                                   // 컴파일할 때 Lombok 애너테이션 사용
     annotationProcessor 'org.projectlombok:lombok'                           // 컴파일 중 Getter, Setter, Builder 등 생성
     // =========================================================================
-    // 테스트 - JUnit, MockMvc, JPA(H2)
+    // 테스트 - JUnit, MockMvc, JPA(H2), Testcontainers(MySQL)
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'  // JUnit, AssertJ, MockMvc 등 Spring MVC 테스트 도구
     testImplementation 'org.springframework.boot:spring-boot-starter-data-jpa-test'  // @DataJpaTest로 JPA 저장·조회 테스트
     testImplementation 'org.springframework.kafka:spring-kafka-test'
     testRuntimeOnly 'com.h2database:h2'                                             // 테스트용 메모리 DB (MySQL 없이 실행)
+    testImplementation 'org.springframework.boot:spring-boot-testcontainers'        // @ServiceConnection으로 테스트 컨테이너 DB 연결
+    testImplementation 'org.testcontainers:testcontainers-mysql'                    // 동시성 테스트용 실제 MySQL 컨테이너
+    testImplementation 'org.testcontainers:testcontainers-junit-jupiter'            // Docker가 없으면 테스트 건너뛰기
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'                    // Gradle에서 JUnit 테스트 실행
 }
 

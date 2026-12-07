@@ -28,7 +28,8 @@ class BookingEventListener {
 	private final RegisterPaymentTargetUseCase targets;
 	private final HandleBookingRefundEventUseCase refunds;
 
-	@KafkaListener(topics = "booking.events", groupId = "${booking-payment.events.payment-group:payment-booking-events}")
+	@KafkaListener(topics = "${booking.outbox.topics.booking-status:booking-status}",
+		groupId = "${booking-payment.events.payment-group:payment-booking-events}")
 	public void onBookingEvent(String payload) {
 		var json = EVENT_MAPPER.readTree(payload);
 		switch (json.path("eventType").asString("")) {
@@ -41,29 +42,34 @@ class BookingEventListener {
 
 	private void registerTarget(JsonNode json) {
 		var event = EVENT_MAPPER.treeToValue(json, BookingPlaced.class);
-		targets.register(new RegisterPaymentTargetUseCase.Command(event.eventId(), event.bookingUuid(),
-			event.userUuid(), event.amount(), LocalDateTime.ofInstant(event.expiresAt(), ZoneOffset.UTC),
-			event.orderName()));
+		var payload = event.payload();
+		targets.register(new RegisterPaymentTargetUseCase.Command(event.eventId(), payload.bookingUuid(),
+			payload.userUuid(), payload.amount(), LocalDateTime.ofInstant(payload.expiresAt(), ZoneOffset.UTC),
+			payload.orderName()));
 	}
 
 	private void handleCanceled(JsonNode json) {
-		var event = EVENT_MAPPER.treeToValue(json, CanceledPayload.class);
-		refunds.handleCanceled(new HandleBookingRefundEventUseCase.Canceled(event.eventId(), event.bookingUuid(),
+		var event = EVENT_MAPPER.treeToValue(json.path("payload"), CanceledPayload.class);
+		refunds.handleCanceled(new HandleBookingRefundEventUseCase.Canceled(eventId(json), event.bookingUuid(),
 			event.cancelType(), event.paymentUuid(), event.refundAmount(), event.refundRate(), event.cancelRequestKey()));
 	}
 
 	private void handleConfirmFailed(JsonNode json) {
-		var event = EVENT_MAPPER.treeToValue(json, ConfirmFailedPayload.class);
-		refunds.handleConfirmFailed(new HandleBookingRefundEventUseCase.ConfirmFailed(event.eventId(), event.bookingUuid(),
+		var event = EVENT_MAPPER.treeToValue(json.path("payload"), ConfirmFailedPayload.class);
+		refunds.handleConfirmFailed(new HandleBookingRefundEventUseCase.ConfirmFailed(eventId(json), event.bookingUuid(),
 			event.paymentUuid(), event.reason()));
 	}
 
+	private static UUID eventId(JsonNode json) {
+		return EVENT_MAPPER.treeToValue(json.path("eventId"), UUID.class);
+	}
+
 	@JsonIgnoreProperties(ignoreUnknown = true)
-	private record CanceledPayload(UUID eventId, UUID bookingUuid, CancelType cancelType, UUID paymentUuid,
+	private record CanceledPayload(UUID bookingUuid, CancelType cancelType, UUID paymentUuid,
 		Integer refundAmount, Integer refundRate, String cancelRequestKey) {
 	}
 
 	@JsonIgnoreProperties(ignoreUnknown = true)
-	private record ConfirmFailedPayload(UUID eventId, UUID bookingUuid, UUID paymentUuid, FailureReason reason) {
+	private record ConfirmFailedPayload(UUID bookingUuid, UUID paymentUuid, FailureReason reason) {
 	}
 }

@@ -106,6 +106,35 @@ class BookingPersistenceAdapterTest {
 	}
 
 	@Test
+	void 참가자는_입력_순서대로_상태_이력은_오래된_순으로_시각과_함께_읽는다() {
+		Long bookingId = adapter.save(placeBooking("key-1")).getId();
+		Long otherBookingId = adapter.save(placeBooking("key-2")).getId();
+		adapter.saveParticipants(List.of(
+			BookingParticipant.create(bookingId, true, "홍길동", 30, Gender.MALE, null, null, null,
+				ParticipantType.ADULT, 80_000),
+			BookingParticipant.create(bookingId, false, "홍길순", 15, Gender.FEMALE, null, null, null,
+				ParticipantType.YOUTH, 50_000),
+			BookingParticipant.create(otherBookingId, true, "김철수", 40, Gender.MALE, null, null, null,
+				ParticipantType.ADULT, 80_000)));
+		adapter.saveStatusHistory(
+			BookingStatusHistory.record(bookingId, BookingStatus.PENDING_PAYMENT, UpdateByType.USER, USER_UUID, null));
+		adapter.saveStatusHistory(
+			BookingStatusHistory.record(bookingId, BookingStatus.CANCELED, UpdateByType.SYSTEM, null, "EXPIRED"));
+		entityManager.flush();
+		entityManager.clear();
+
+		assertThat(adapter.listParticipants(bookingId)).extracting(BookingParticipant::getName)
+			.containsExactly("홍길동", "홍길순");
+		assertThat(adapter.listStatusHistories(bookingId))
+			.extracting(BookingStatusHistory::getStatus, BookingStatusHistory::getChangeReason)
+			.containsExactly(
+				tuple(BookingStatus.PENDING_PAYMENT, null),
+				tuple(BookingStatus.CANCELED, "EXPIRED"));
+		assertThat(adapter.listStatusHistories(bookingId)).allSatisfy(
+			history -> assertThat(history.getCreatedAt()).isNotNull());
+	}
+
+	@Test
 	void 같은_사용자의_같은_멱등키로_두_번_저장하면_UNIQUE_위반이다() {
 		adapter.save(placeBooking("key-1"));
 

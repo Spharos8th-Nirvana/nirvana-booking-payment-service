@@ -1,6 +1,5 @@
 package com.nirvana.bookingpayment.booking.application.port.out;
 
-import java.time.LocalDateTime;
 import java.util.List;
 
 import com.nirvana.bookingpayment.booking.domain.model.Booking;
@@ -18,6 +17,4 @@ public interface SaveBookingPort {
 	void saveTermsAgreements(List<BookingTermsAgreement> agreements);
 
 	void saveStatusHistory(BookingStatusHistory history);
-
-	void saveBookingPlaced(Booking booking, LocalDateTime occurredAt);
 }
