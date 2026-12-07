@@ -56,7 +56,8 @@ class OutboxEventRecorderTest {
 
 		Map<String, Object> envelope = objectMapper.readValue(event.getPayload(), Map.class);
 		assertThat(envelope).containsOnlyKeys("eventId", "eventType", "schemaVersion", "occurredAt", "producer",
-			"payload");
+			"traceparent", "payload");
+		assertThat(envelope.get("traceparent")).isNull();
 		assertThat(envelope.get("eventId")).isEqualTo(event.getEventId().toString());
 		assertThat(envelope.get("eventType")).isEqualTo("BookingPlaced");
 		assertThat(envelope.get("schemaVersion")).isEqualTo(1);
