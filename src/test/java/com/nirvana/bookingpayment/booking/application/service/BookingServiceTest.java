@@ -203,6 +203,22 @@ class BookingServiceTest {
 	}
 
 	@Test
+	void 프로그램이_판매_중지면_SCHEDULE_NOT_BOOKABLE로_거절한다() {
+		given(loadSaleReferencePort.findProgramReference(PROGRAM_UUID))
+			.willReturn(Optional.of(program(ProgramReferenceStatus.SUSPENDED, false)));
+
+		assertRejectedBeforeReserve(ErrorCode.SCHEDULE_NOT_BOOKABLE);
+	}
+
+	@Test
+	void 프로그램이_관리자_중지면_SCHEDULE_NOT_BOOKABLE로_거절한다() {
+		given(loadSaleReferencePort.findProgramReference(PROGRAM_UUID))
+			.willReturn(Optional.of(program(ProgramReferenceStatus.ACTIVE, true)));
+
+		assertRejectedBeforeReserve(ErrorCode.SCHEDULE_NOT_BOOKABLE);
+	}
+
+	@Test
 	void 가격_사본이_없으면_SCHEDULE_NOT_BOOKABLE로_거절한다() {
 		given(loadSaleReferencePort.findProgramReference(PROGRAM_UUID)).willReturn(Optional.empty());
 
@@ -604,6 +620,10 @@ class BookingServiceTest {
 	}
 
 	private ProgramReference program() {
+		return program(ProgramReferenceStatus.ACTIVE, false);
+	}
+
+	private ProgramReference program(ProgramReferenceStatus status, boolean adminSuspended) {
 		return ProgramReference.builder()
 			.programUuid(PROGRAM_UUID)
 			.templeUuid(TEMPLE_UUID)
@@ -612,7 +632,8 @@ class BookingServiceTest {
 			.category(ProgramReferenceCategory.OVERNIGHT)
 			.adultPrice(80_000)
 			.youthPrice(50_000)
-			.status(ProgramReferenceStatus.ACTIVE)
+			.status(status)
+			.adminSuspended(adminSuspended)
 			.sourceVersion(1L)
 			.build();
 	}
