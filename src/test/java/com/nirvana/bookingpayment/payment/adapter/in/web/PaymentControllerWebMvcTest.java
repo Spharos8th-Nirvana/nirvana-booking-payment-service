@@ -25,7 +25,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
-import com.nirvana.bookingpayment.global.auth.AccountType;
+import com.nirvana.internalauth.AccountType;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
 import com.nirvana.bookingpayment.payment.application.port.in.ApproveCardPaymentUseCase;
@@ -35,6 +35,7 @@ import com.nirvana.bookingpayment.payment.application.port.in.PreparePaymentUseC
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
 
 // 결제 API의 계정 유형 제한과 요청자 전달만 확인한다. DB 연결이 필요 없다.
+@org.springframework.boot.autoconfigure.ImportAutoConfiguration(com.nirvana.internalauth.InternalAuthConfiguration.class)
 @WebMvcTest(controllers = PaymentController.class, properties = SECRET_PROPERTY)
 class PaymentControllerWebMvcTest {
 

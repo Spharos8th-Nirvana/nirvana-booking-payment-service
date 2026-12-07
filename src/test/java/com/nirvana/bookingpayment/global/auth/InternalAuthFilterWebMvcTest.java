@@ -1,5 +1,11 @@
 package com.nirvana.bookingpayment.global.auth;
 
+import com.nirvana.internalauth.AccountType;
+import com.nirvana.internalauth.CurrentAccount;
+import com.nirvana.internalauth.InternalAuthFilter;
+import com.nirvana.internalauth.LoginAccount;
+import com.nirvana.internalauth.RequireAccountType;
+
 import static com.nirvana.bookingpayment.global.auth.InternalAuthTestHeaders.SECRET;
 import static com.nirvana.bookingpayment.global.auth.InternalAuthTestHeaders.SECRET_PROPERTY;
 import static com.nirvana.bookingpayment.global.auth.InternalAuthTestHeaders.withAccount;
@@ -41,6 +47,7 @@ import com.nirvana.bookingpayment.global.response.ApiResponse;
 }, properties = SECRET_PROPERTY)
 @Import({InternalAuthFilterWebMvcTest.SampleController.class, InternalAuthFilterWebMvcTest.OperatorController.class})
 @ImportAutoConfiguration({
+	com.nirvana.internalauth.InternalAuthConfiguration.class,
 	ObservationAutoConfiguration.class,
 	MicrometerTracingAutoConfiguration.class,
 	BraveAutoConfiguration.class,
@@ -201,11 +208,13 @@ class InternalAuthFilterWebMvcTest {
 	@RestController
 	static class SampleController {
 
+		@com.nirvana.internalauth.RequireAccountType({com.nirvana.internalauth.AccountType.USER, com.nirvana.internalauth.AccountType.OPERATOR, com.nirvana.internalauth.AccountType.ADMIN})
 		@GetMapping(LOGIN_URL)
 		ApiResponse<String> login(@LoginAccount CurrentAccount account) {
 			return ApiResponse.success(account.accountId() + " " + account.accountType());
 		}
 
+		@com.nirvana.internalauth.PublicAccess
 		@GetMapping(PUBLIC_URL)
 		ApiResponse<String> open(@LoginAccount(required = false) CurrentAccount account) {
 			return ApiResponse.success(account == null ? "GUEST" : account.accountType().name());
@@ -217,6 +226,7 @@ class InternalAuthFilterWebMvcTest {
 			return ApiResponse.success("ok");
 		}
 
+		@com.nirvana.internalauth.PublicAccess
 		@GetMapping({"/actuator/test", "/v3/api-docs/test", "/swagger-ui/test"})
 		ApiResponse<String> skipped() {
 			return ApiResponse.success("ok");
