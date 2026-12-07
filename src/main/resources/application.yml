@@ -59,7 +59,7 @@ booking:
       enabled: ${OUTBOX_DISPATCH_ENABLED:true}
     topics:
       # 예약 상태 이벤트를 보내는 토픽. (K-08, D-1)
-      booking-lifecycle: ${BOOKING_STATUS_TOPIC:nirvana.booking.booking-lifecycle}
+      booking-lifecycle: ${BOOKING_LIFECYCLE_TOPIC:nirvana.booking.booking-lifecycle}
 ---
 spring:
   config:
