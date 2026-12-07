@@ -77,7 +77,7 @@ public class RedisSeatHoldAdapter implements SeatHoldPort {
 			return SeatHoldResult.SKIPPED;
 		} catch (RuntimeException exception) {
 			// 예상 밖 오류는 차감 여부를 모르니 UNCERTAIN으로 두어, 예약은 DB로 진행하고 실패하면 되돌린다.
-			log.warn("좌석 선차감 중 예상 밖 오류. scheduleUuid={}", scheduleUuid, exception);
+			pauseAfterUnexpectedError("좌석 선차감", scheduleUuid, exception);
 			return SeatHoldResult.UNCERTAIN;
 		}
 	}
@@ -95,8 +95,10 @@ public class RedisSeatHoldAdapter implements SeatHoldPort {
 			countTimeout();
 		} catch (RedisConnectionFailureException exception) {
 			pauseAfterConnectionFailure(exception);
-		} catch (RuntimeException exception) {
+		} catch (DataAccessException exception) {
 			log.warn("남은 좌석 채우기 실패. scheduleUuid={}, cause={}", scheduleUuid, exception.toString());
+		} catch (RuntimeException exception) {
+			pauseAfterUnexpectedError("남은 좌석 채우기", scheduleUuid, exception);
 		}
 	}
 
@@ -114,10 +116,12 @@ public class RedisSeatHoldAdapter implements SeatHoldPort {
 			countTimeout();
 		} catch (RedisConnectionFailureException exception) {
 			pauseAfterConnectionFailure(exception);
-		} catch (RuntimeException exception) {
+		} catch (DataAccessException exception) {
 			// 되돌리기 실패가 예약 결과나 원래 예외를 덮지 않게 삼킨다.
 			log.warn("좌석 되돌리기 실패, 키 만료 뒤 DB 값으로 다시 채운다. scheduleUuid={}, headcount={}, cause={}",
 				scheduleUuid, headcount, exception.toString());
+		} catch (RuntimeException exception) {
+			pauseAfterUnexpectedError("좌석 되돌리기", scheduleUuid, exception);
 		}
 	}
 
@@ -131,6 +135,13 @@ public class RedisSeatHoldAdapter implements SeatHoldPort {
 		pause();
 		log.warn("Redis 연결 실패, {} 동안 좌석 선차감 없이 DB 방식으로 진행한다. cause={}", pauseAfterFailure,
 			exception.toString());
+	}
+
+	// 예상 밖 오류를 스택과 함께 ERROR로 남기고, 원인을 모르니 Redis를 잠시 건너뛴다.
+	private void pauseAfterUnexpectedError(String action, UUID scheduleUuid, RuntimeException exception) {
+		pause();
+		log.error("{} 중 예상 밖 오류, {} 동안 좌석 선차감 없이 DB 방식으로 진행한다. scheduleUuid={}", action,
+			pauseAfterFailure, scheduleUuid, exception);
 	}
 
 	// 응답 시간 초과를 세고, 연속으로 정해진 횟수에 닿으면 Redis를 잠시 건너뛴다.
