@@ -27,5 +27,8 @@ public interface BookingJpaRepository extends JpaRepository<BookingJpaEntity, Lo
 	Page<BookingJpaEntity> findAllByUserUuidAndStatus(UUID userUuid, BookingStatus status, Pageable pageable);
 
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	Optional<BookingJpaEntity> findLockedByUuid(UUID uuid);
+
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	Optional<BookingJpaEntity> findLockedByUuidAndUserUuid(UUID uuid, UUID userUuid);
 }

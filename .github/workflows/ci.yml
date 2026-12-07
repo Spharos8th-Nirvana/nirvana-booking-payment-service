@@ -18,3 +18,6 @@ jobs:
           distribution: temurin
           java-version: '21'
       - run: bash ./gradlew --no-daemon bootJar
+        env:
+          NIRVANA_PACKAGES_USER: ${{ vars.NIRVANA_PACKAGES_USER }}
+          NIRVANA_PACKAGES_TOKEN: ${{ secrets.NIRVANA_PACKAGES_TOKEN }}

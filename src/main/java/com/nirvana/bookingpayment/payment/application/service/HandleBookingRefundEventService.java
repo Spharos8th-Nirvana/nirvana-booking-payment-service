@@ -1,0 +1,68 @@
+package com.nirvana.bookingpayment.payment.application.service;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.nirvana.bookingpayment.payment.application.port.in.HandleBookingRefundEventUseCase;
+import com.nirvana.bookingpayment.payment.application.port.in.RequestCardRefundUseCase;
+import com.nirvana.bookingpayment.payment.application.port.in.RequestCardRefundUseCase.Outcome;
+import com.nirvana.bookingpayment.payment.application.port.in.RequestCardRefundUseCase.Result;
+import com.nirvana.bookingpayment.payment.application.port.out.BookingRefundEventPort;
+import com.nirvana.bookingpayment.payment.application.port.out.PaymentTransactionPort;
+import com.nirvana.bookingpayment.payment.domain.enums.RefundType;
+
+import lombok.RequiredArgsConstructor;
+
+@Service
+@RequiredArgsConstructor
+class HandleBookingRefundEventService implements HandleBookingRefundEventUseCase {
+	private final BookingRefundEventPort events;
+	private final PaymentTransactionPort payments;
+	private final RequestCardRefundUseCase refunds;
+
+	@Override
+	@Transactional
+	public void handleCanceled(Canceled event) {
+		if (!events.record(event.eventId(), "BookingCanceled")) {
+			return;
+		}
+		if (event.refundAmount() < 0) {
+			throw new IllegalArgumentException("BookingCanceled refundAmount must be nonnegative");
+		}
+		if (!events.closeTarget(event.bookingUuid())) {
+			throw new IllegalStateException("Payment target missing for canceled booking " + event.bookingUuid());
+		}
+		payments.expireReadyAttempts(event.bookingUuid());
+		if (event.refundAmount() == 0) {
+			return;
+		}
+		var type = switch (event.cancelType()) {
+			case USER -> RefundType.USER_CANCEL;
+			case ADMIN -> RefundType.OPERATOR_CANCEL;
+			case EXPIRED -> RefundType.SYSTEM_CANCEL;
+		};
+		requireAccepted(refunds.requestForBooking(event.bookingUuid(), new RequestCardRefundUseCase.Command(
+			event.paymentUuid(), event.refundAmount(), type, event.cancelRequestKey(), event.refundRate())));
+	}
+
+	@Override
+	@Transactional
+	public void handleConfirmFailed(ConfirmFailed event) {
+		if (!events.record(event.eventId(), "BookingConfirmFailed")) {
+			return;
+		}
+		var result = switch (event.reason()) {
+			case DUPLICATE -> refunds.requestRemaining(event.bookingUuid(), event.paymentUuid(), RefundType.DUPLICATE,
+				"DUP:" + event.paymentUuid());
+			case NOT_PAYABLE -> refunds.requestRemaining(event.bookingUuid(), event.paymentUuid(), RefundType.SYSTEM_CANCEL,
+				"LATE:" + event.paymentUuid());
+		};
+		requireAccepted(result);
+	}
+
+	private void requireAccepted(Result result) {
+		if (result.outcome() == Outcome.REJECTED) {
+			throw new IllegalStateException("Booking event refund rejected: " + result.rejection());
+		}
+	}
+}
