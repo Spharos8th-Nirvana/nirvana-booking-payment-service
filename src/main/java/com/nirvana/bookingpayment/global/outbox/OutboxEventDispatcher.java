@@ -78,9 +78,20 @@ public class OutboxEventDispatcher {
 		}
 		event.recordFailure(describe(failure), LocalDateTime.now(clock));
 		outboxEventRepository.save(event);
-		log.warn("아웃박스 이벤트 발행 실패. eventId={}, attemptCount={}, status={}, cause={}",
-			event.getEventId(), event.getAttemptCount(), event.getStatus(), describe(failure));
+		logFailure(event);
 		return true;
+	}
+
+	// 실패를 남긴다. 더는 보내지 않는 FAILED는 사람이 확인하도록 ERROR로 남긴다. (K-11)
+	private static void logFailure(OutboxEvent event) {
+		if (event.getStatus() == OutboxStatus.FAILED) {
+			log.error("아웃박스 이벤트 발행 포기(FAILED). eventId={}, eventType={}, attemptCount={}, lastError={}",
+				event.getEventId(), event.getEventType(), event.getAttemptCount(), event.getLastError());
+			return;
+		}
+		log.warn("아웃박스 이벤트 발행 실패. eventId={}, eventType={}, attemptCount={}, nextAttemptAt={}, lastError={}",
+			event.getEventId(), event.getEventType(), event.getAttemptCount(), event.getNextAttemptAt(),
+			event.getLastError());
 	}
 
 	// 성공하면 null, 실패하면 원인을 돌려준다.

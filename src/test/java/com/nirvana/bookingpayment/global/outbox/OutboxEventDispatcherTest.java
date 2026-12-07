@@ -75,7 +75,7 @@ class OutboxEventDispatcherTest {
 
 		assertThat(failing.getStatus()).isEqualTo(OutboxStatus.PENDING);
 		assertThat(failing.getAttemptCount()).isEqualTo(1);
-		assertThat(failing.getNextAttemptAt()).isEqualTo(NOW.plusMinutes(1));
+		assertThat(failing.getNextAttemptAt()).isEqualTo(NOW.plusSeconds(2));
 		assertThat(failing.getLastError()).contains("메시지가 너무 크다");
 		assertThat(next.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
 		verify(outboxEventRepository, times(2)).save(any());
