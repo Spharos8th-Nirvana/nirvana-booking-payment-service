@@ -19,6 +19,7 @@ import lombok.RequiredArgsConstructor;
 class ConfirmBookingPaymentService implements ConfirmBookingPaymentUseCase {
 	private final BookingPaymentConfirmationPort confirmations;
 	private final SaveBookingPort bookings;
+	private final SeatHoldReleaser seatHoldReleaser;
 
 	@Override
 	@Transactional
@@ -56,6 +57,7 @@ class ConfirmBookingPaymentService implements ConfirmBookingPaymentUseCase {
 		booking.cancel();
 		saveStatus(booking, "결제 기한 만료");
 		confirmations.releaseSeats(booking.getScheduleUuid(), booking.calculateHeadcount());
+		seatHoldReleaser.releaseAfterCommit(booking.getScheduleUuid(), booking.calculateHeadcount());
 		confirmations.appendExpired(booking);
 	}
 
