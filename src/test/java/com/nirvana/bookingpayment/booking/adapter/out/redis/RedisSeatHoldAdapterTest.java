@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -22,6 +23,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.data.redis.RedisSystemException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.data.redis.core.script.RedisScript;
@@ -166,6 +168,60 @@ class RedisSeatHoldAdapterTest {
 		assertThat(adapter.tryHold(SCHEDULE_UUID, 1)).isEqualTo(SeatHoldResult.HELD);
 		adapter.tryHold(SCHEDULE_UUID, 1);
 		adapter.tryHold(SCHEDULE_UUID, 1);
+
+		assertThat(adapter.tryHold(SCHEDULE_UUID, 1)).isEqualTo(SeatHoldResult.HELD);
+	}
+
+	@Test
+	void 예상_밖_오류가_나면_쉬는_시간_동안_Redis를_부르지_않고_지나면_다시_부른다() {
+		MutableClock clock = new MutableClock(Instant.parse("2026-12-07T00:00:00Z"));
+		RedisSeatHoldAdapter adapter = new RedisSeatHoldAdapter(redisTemplate, true, TTL, PAUSE, clock);
+		given(redisTemplate.execute(any(RedisScript.class), anyList(), any()))
+			.willThrow(new IllegalStateException("unexpected"))
+			.willReturn(1L);
+
+		assertThat(adapter.tryHold(SCHEDULE_UUID, 1)).isEqualTo(SeatHoldResult.UNCERTAIN);
+		assertThat(adapter.tryHold(SCHEDULE_UUID, 1)).isEqualTo(SeatHoldResult.SKIPPED);
+		verify(redisTemplate, times(1)).execute(any(RedisScript.class), anyList(), any());
+
+		clock.advance(PAUSE);
+		assertThat(adapter.tryHold(SCHEDULE_UUID, 1)).isEqualTo(SeatHoldResult.HELD);
+	}
+
+	@Test
+	void 되돌리기에서_예상_밖_오류가_나도_잠시_Redis를_부르지_않는다() {
+		RedisSeatHoldAdapter adapter = new RedisSeatHoldAdapter(redisTemplate, true, TTL, PAUSE, CLOCK);
+		given(redisTemplate.execute(any(RedisScript.class), anyList(), any()))
+			.willThrow(new IllegalStateException("unexpected"));
+
+		adapter.release(SCHEDULE_UUID, 1);
+
+		assertThat(adapter.tryHold(SCHEDULE_UUID, 1)).isEqualTo(SeatHoldResult.SKIPPED);
+		verify(redisTemplate, times(1)).execute(any(RedisScript.class), anyList(), any());
+	}
+
+	@SuppressWarnings("unchecked")
+	@Test
+	void 남은_좌석_채우기에서_예상_밖_오류가_나도_예외_없이_잠시_Redis를_부르지_않는다() {
+		RedisSeatHoldAdapter adapter = new RedisSeatHoldAdapter(redisTemplate, true, TTL, PAUSE, CLOCK);
+		ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
+		given(redisTemplate.opsForValue()).willReturn(valueOperations);
+		given(valueOperations.setIfAbsent(KEY, "7", TTL)).willThrow(new IllegalStateException("unexpected"));
+
+		assertThatCode(() -> adapter.loadRemainingSeats(SCHEDULE_UUID, 7)).doesNotThrowAnyException();
+
+		assertThat(adapter.tryHold(SCHEDULE_UUID, 1)).isEqualTo(SeatHoldResult.SKIPPED);
+		verify(redisTemplate, never()).execute(any(RedisScript.class), anyList(), any());
+	}
+
+	@Test
+	void Redis_명령_오류는_쉬지_않고_다음_요청에서_다시_부른다() {
+		RedisSeatHoldAdapter adapter = new RedisSeatHoldAdapter(redisTemplate, true, TTL, PAUSE, CLOCK);
+		given(redisTemplate.execute(any(RedisScript.class), anyList(), any()))
+			.willThrow(new RedisSystemException("ERR", new IllegalStateException("script error")))
+			.willReturn(1L);
+
+		adapter.release(SCHEDULE_UUID, 1);
 
 		assertThat(adapter.tryHold(SCHEDULE_UUID, 1)).isEqualTo(SeatHoldResult.HELD);
 	}
