@@ -1,0 +1,47 @@
+package com.nirvana.bookingpayment.payment.adapter.out.persistence;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.UUID;
+
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.nirvana.bookingpayment.payment.adapter.out.persistence.repository.PaymentTransactionJpaRepository;
+import com.nirvana.bookingpayment.payment.adapter.out.persistence.repository.RefundDetailJpaRepository;
+import com.nirvana.bookingpayment.payment.application.port.out.CardRefundExecutionPort.Work;
+import com.nirvana.bookingpayment.payment.application.port.out.CardRefundReconciliationPort;
+import com.nirvana.bookingpayment.payment.domain.enums.PaymentMethod;
+import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
+import com.nirvana.bookingpayment.payment.domain.enums.TransactionType;
+
+import lombok.RequiredArgsConstructor;
+
+@Component
+@RequiredArgsConstructor
+class CardRefundReconciliationPersistenceAdapter implements CardRefundReconciliationPort {
+
+	private final RefundDetailJpaRepository details;
+	private final PaymentTransactionJpaRepository transactions;
+
+	@Override
+	@Transactional(readOnly = true)
+	public List<Candidate> findPending(long afterId, LocalDateTime staleBefore, int limit) {
+		return details.findReconciliationCandidates(afterId, PaymentMethod.CARD, TransactionStatus.UNKNOWN,
+			TransactionStatus.PROCESSING, staleBefore, PageRequest.of(0, limit)).stream()
+			.map(detail -> {
+				var refund = detail.getRefund().toDomain();
+				return new Candidate(detail.getId(),
+					new Work(refund.uuid(), detail.getOriginal().getPaymentKey(), refund.amount(), detail.getPgAttemptNo()));
+			})
+			.toList();
+	}
+
+	@Override
+	@Transactional
+	public void complete(UUID refundUuid, String transactionKey) {
+		transactions.completeReconciledRefund(refundUuid.toString(), TransactionType.REFUND,
+			List.of(TransactionStatus.UNKNOWN, TransactionStatus.PROCESSING), TransactionStatus.SUCCEEDED, transactionKey);
+	}
+}

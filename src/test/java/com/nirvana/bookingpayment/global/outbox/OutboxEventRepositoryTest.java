@@ -72,6 +72,29 @@ class OutboxEventRepositoryTest {
 	}
 
 	@Test
+	void 같은_예약의_앞선_PENDING이_재시도_대기_중이면_뒤_이벤트를_보내지_않는다() {
+		UUID bookingUuid = UUID.randomUUID();
+		OutboxEvent earlier = save(OutboxEvent.pending(UUID.randomUUID(), "BOOKING", bookingUuid,
+			"BookingPlaced", "{}", NOW.plusSeconds(10)));
+		OutboxEvent later = save(OutboxEvent.pending(UUID.randomUUID(), "BOOKING", bookingUuid,
+			"BookingCanceled", "{}", NOW));
+		OutboxEvent otherBooking = save(pending(NOW));
+		entityManager.clear();
+
+		assertThat(outboxEventRepository.findByStatusAndNextAttemptAtLessThanEqualOrderByIdAsc(
+			OutboxStatus.PENDING, NOW, Limit.of(100))).extracting(OutboxEvent::getId)
+			.containsExactly(otherBooking.getId());
+
+		var sent = entityManager.find(OutboxEvent.class, earlier.getId());
+		sent.markPublished(NOW.plusSeconds(10));
+		entityManager.flush();
+
+		assertThat(outboxEventRepository.findByStatusAndNextAttemptAtLessThanEqualOrderByIdAsc(
+			OutboxStatus.PENDING, NOW.plusSeconds(10), Limit.of(100))).extracting(OutboxEvent::getId)
+			.containsExactly(later.getId(), otherBooking.getId());
+	}
+
+	@Test
 	void 트랜잭션_안에서_기록하면_PENDING이_남는다() {
 		UUID bookingUuid = UUID.randomUUID();
 
