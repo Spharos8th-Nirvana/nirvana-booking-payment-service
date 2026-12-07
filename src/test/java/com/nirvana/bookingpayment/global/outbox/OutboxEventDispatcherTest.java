@@ -33,7 +33,7 @@ import org.springframework.kafka.support.SendResult;
 @ExtendWith(MockitoExtension.class)
 class OutboxEventDispatcherTest {
 
-	private static final String TOPIC = "booking-status";
+	private static final String TOPIC = "nirvana.booking.booking-lifecycle";
 	private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-12-06T12:00:00Z"), ZoneOffset.UTC);
 	private static final LocalDateTime NOW = LocalDateTime.now(CLOCK);
 

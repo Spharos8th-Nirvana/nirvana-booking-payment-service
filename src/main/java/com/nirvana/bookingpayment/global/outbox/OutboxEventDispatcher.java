@@ -18,7 +18,7 @@ import org.springframework.stereotype.Component;
 
 import lombok.extern.slf4j.Slf4j;
 
-// 보낼 시각이 된 아웃박스 이벤트를 booking-status 토픽으로 보낸다. (BK-44)
+// 보낼 시각이 된 아웃박스 이벤트를 예약 상태 토픽으로 보낸다. (BK-44)
 // booking.outbox.dispatch.enabled=false면 빈을 만들지 않아 Kafka에 접속하지 않는다.
 @Slf4j
 @Component
@@ -32,15 +32,15 @@ public class OutboxEventDispatcher {
 
 	private final OutboxEventRepository outboxEventRepository;
 	private final KafkaTemplate<String, String> kafkaTemplate;
-	private final String bookingStatusTopic;
+	private final String bookingLifecycleTopic;
 	private final Clock clock;
 
 	public OutboxEventDispatcher(OutboxEventRepository outboxEventRepository,
 		KafkaTemplate<String, String> kafkaTemplate,
-		@Value("${booking.outbox.topics.booking-status:booking-status}") String bookingStatusTopic, Clock clock) {
+		@Value("${booking.outbox.topics.booking-lifecycle:nirvana.booking.booking-lifecycle}") String bookingLifecycleTopic, Clock clock) {
 		this.outboxEventRepository = outboxEventRepository;
 		this.kafkaTemplate = kafkaTemplate;
-		this.bookingStatusTopic = bookingStatusTopic;
+		this.bookingLifecycleTopic = bookingLifecycleTopic;
 		this.clock = clock;
 	}
 
@@ -86,7 +86,7 @@ public class OutboxEventDispatcher {
 	// 성공하면 null, 실패하면 원인을 돌려준다.
 	private Throwable send(OutboxEvent event) {
 		try {
-			kafkaTemplate.send(bookingStatusTopic, event.messageKey(), event.getPayload())
+			kafkaTemplate.send(bookingLifecycleTopic, event.messageKey(), event.getPayload())
 				.get(SEND_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
 			return null;
 		} catch (InterruptedException e) {

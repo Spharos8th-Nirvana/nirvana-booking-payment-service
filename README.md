@@ -93,7 +93,7 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 | 환경변수 | 기본값 | 설명 |
 | --- | --- | --- |
 | `KAFKA_BOOTSTRAP_SERVERS` | local: `localhost:9092,localhost:9094,localhost:9096` | Kafka 브로커 주소 |
-| `BOOKING_STATUS_TOPIC` | `booking-status` | 예약 상태 이벤트 토픽. 메시지 키는 예약 UUID(`aggregateUuid`) |
+| `BOOKING_STATUS_TOPIC` | `nirvana.booking.booking-lifecycle` | 예약 상태 이벤트 토픽. 메시지 키는 예약 UUID(`aggregateUuid`) |
 | `OUTBOX_DISPATCH_ENABLED` | `true` | `false`면 발행기를 만들지 않아 Kafka에 접속하지 않습니다. 이벤트는 `PENDING`으로 쌓입니다 |
 
 ## 요청 인증
