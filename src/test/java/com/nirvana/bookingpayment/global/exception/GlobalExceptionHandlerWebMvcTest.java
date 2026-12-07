@@ -32,7 +32,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.nirvana.bookingpayment.global.auth.InternalAuthException;
+import com.nirvana.internalauth.InternalAuthException;
 import com.nirvana.bookingpayment.global.auth.InternalAuthTestHeaders;
 import com.nirvana.bookingpayment.global.response.ApiResponse;
 
@@ -47,6 +47,7 @@ import jakarta.validation.constraints.Size;
 	properties = InternalAuthTestHeaders.SECRET_PROPERTY)
 @Import(GlobalExceptionHandlerWebMvcTest.TestController.class)
 @ImportAutoConfiguration({
+	com.nirvana.internalauth.InternalAuthConfiguration.class,
 	ObservationAutoConfiguration.class,
 	MicrometerTracingAutoConfiguration.class,
 	BraveAutoConfiguration.class,
@@ -243,31 +244,37 @@ class GlobalExceptionHandlerWebMvcTest {
 	@RestController
 	static class TestController {
 
+		@com.nirvana.internalauth.PublicAccess
 		@GetMapping("/test/query")
 		ApiResponse<Integer> query(@Valid @ModelAttribute TestQuery query) {
 			return ApiResponse.success(query.count());
 		}
 
+		@com.nirvana.internalauth.PublicAccess
 		@GetMapping("/test/success")
 		ApiResponse<String> success() {
 			return ApiResponse.success("ok");
 		}
 
+		@com.nirvana.internalauth.PublicAccess
 		@PostMapping("/test/validation")
 		ApiResponse<String> validation(@Valid @RequestBody TestRequest request) {
 			return ApiResponse.success(request.title());
 		}
 
+		@com.nirvana.internalauth.PublicAccess
 		@GetMapping("/test/param")
 		ApiResponse<Integer> param(@RequestParam int count) {
 			return ApiResponse.success(count);
 		}
 
+		@com.nirvana.internalauth.PublicAccess
 		@GetMapping("/test/internal-auth")
 		ApiResponse<Void> internalAuth(@RequestParam InternalAuthException.Reason reason) {
 			throw new InternalAuthException(reason);
 		}
 
+		@com.nirvana.internalauth.PublicAccess
 		@GetMapping("/test/unexpected")
 		ApiResponse<Void> unexpected() {
 			throw new IllegalStateException(INTERNAL_DETAIL);

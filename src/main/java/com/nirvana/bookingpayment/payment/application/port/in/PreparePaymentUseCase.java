@@ -2,7 +2,7 @@ package com.nirvana.bookingpayment.payment.application.port.in;
 
 import java.util.UUID;
 
-import com.nirvana.bookingpayment.payment.domain.PaymentMethod;
+import com.nirvana.bookingpayment.payment.domain.enums.PaymentMethod;
 import com.nirvana.bookingpayment.payment.domain.PaymentTransaction;
 
 public interface PreparePaymentUseCase {
