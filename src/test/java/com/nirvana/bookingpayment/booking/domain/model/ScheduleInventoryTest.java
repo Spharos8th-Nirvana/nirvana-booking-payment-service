@@ -39,14 +39,14 @@ class ScheduleInventoryTest {
 	void 요청한_프로그램의_판매_중인_회차면_신청을_받는다() {
 		ScheduleInventory inventory = restoreInventory(true);
 
-		inventory.validateBookableFor(inventory.getProgramUuid());
+		inventory.validateBelongsTo(inventory.getProgramUuid());
 	}
 
 	@Test
 	void 다른_프로그램의_회차면_SCHEDULE_NOT_FOUND로_거절한다() {
 		ScheduleInventory inventory = restoreInventory(true);
 
-		assertThatThrownBy(() -> inventory.validateBookableFor(UUID.randomUUID()))
+		assertThatThrownBy(() -> inventory.validateBelongsTo(UUID.randomUUID()))
 			.isInstanceOf(BusinessException.class)
 			.extracting(e -> ((BusinessException)e).getErrorCode())
 			.isEqualTo(ErrorCode.SCHEDULE_NOT_FOUND);
@@ -56,7 +56,7 @@ class ScheduleInventoryTest {
 	void 판매_중지된_회차면_SCHEDULE_NOT_BOOKABLE로_거절한다() {
 		ScheduleInventory inventory = restoreInventory(false);
 
-		assertThatThrownBy(() -> inventory.validateBookableFor(inventory.getProgramUuid()))
+		assertThatThrownBy(() -> inventory.validateBelongsTo(inventory.getProgramUuid()))
 			.isInstanceOf(BusinessException.class)
 			.extracting(e -> ((BusinessException)e).getErrorCode())
 			.isEqualTo(ErrorCode.SCHEDULE_NOT_BOOKABLE);

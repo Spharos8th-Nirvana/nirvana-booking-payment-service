@@ -109,7 +109,7 @@ public class BookingService implements CreateBookingUseCase, GetBookingQuoteUseC
 	private SaleReferences loadBookableSale(UUID scheduleUuid, UUID programUuid) {
 		ScheduleInventory inventory = loadScheduleInventoryPort.findByScheduleUuid(scheduleUuid)
 			.orElseThrow(() -> new BusinessException(ErrorCode.SCHEDULE_NOT_FOUND));
-		inventory.validateBookableFor(programUuid);
+		inventory.validateBelongsTo(programUuid);
 		validateTempleBookable(inventory.getTempleUuid());
 		ProgramReference program = loadSaleReferencePort.findProgramReference(programUuid)
 			.filter(ProgramReference::isOnSale)

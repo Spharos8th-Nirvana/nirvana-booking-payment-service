@@ -65,7 +65,7 @@ public class ScheduleInventory {
 	}
 
 	// 요청한 프로그램의 회차이고 판매 중이어야 신청을 받는다. 좌석은 조건부 UPDATE가 확인한다. (BK-07)
-	public void validateBookableFor(UUID requestedProgramUuid) {
+	public void validateBelongsTo(UUID requestedProgramUuid) {
 		if (!programUuid.equals(requestedProgramUuid)) {
 			throw new BusinessException(ErrorCode.SCHEDULE_NOT_FOUND);
 		}
