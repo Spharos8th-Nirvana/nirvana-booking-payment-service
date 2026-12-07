@@ -14,10 +14,10 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.nirvana.bookingpayment.global.auth.AccountType;
-import com.nirvana.bookingpayment.global.auth.CurrentAccount;
-import com.nirvana.bookingpayment.global.auth.LoginAccount;
-import com.nirvana.bookingpayment.global.auth.RequireAccountType;
+import com.nirvana.internalauth.AccountType;
+import com.nirvana.internalauth.CurrentAccount;
+import com.nirvana.internalauth.LoginAccount;
+import com.nirvana.internalauth.RequireAccountType;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
 import com.nirvana.bookingpayment.global.response.ApiResponse;
@@ -60,6 +60,7 @@ class PaymentController {
 	}
 
 	@GetMapping("/payments/{paymentUuid}")
+	@RequireAccountType({AccountType.USER, AccountType.ADMIN})
 	ApiResponse<PaymentDetail> detail(@PathVariable UUID paymentUuid,
 		@Parameter(hidden = true) @LoginAccount CurrentAccount account) {
 		var payment = getPaymentDetail.getPayment(paymentUuid, account.accountId(),
@@ -69,6 +70,7 @@ class PaymentController {
 	}
 
 	@GetMapping("/bookings/{bookingUuid}/payments")
+	@RequireAccountType({AccountType.USER, AccountType.ADMIN})
 	ApiResponse<ListBookingPaymentsUseCase.TransactionList> list(@PathVariable UUID bookingUuid,
 		@Parameter(hidden = true) @LoginAccount CurrentAccount account, Pageable pageable) {
 		return ApiResponse.success(listBookingPayments.list(bookingUuid, account.accountId(),

@@ -26,10 +26,10 @@ import com.nirvana.bookingpayment.booking.application.port.in.GetBookingDetailUs
 import com.nirvana.bookingpayment.booking.application.port.in.GetBookingUseCase;
 import com.nirvana.bookingpayment.booking.application.port.in.ListMyBookingsUseCase;
 import com.nirvana.bookingpayment.booking.domain.model.BookingStatus;
-import com.nirvana.bookingpayment.global.auth.AccountType;
-import com.nirvana.bookingpayment.global.auth.CurrentAccount;
-import com.nirvana.bookingpayment.global.auth.LoginAccount;
-import com.nirvana.bookingpayment.global.auth.RequireAccountType;
+import com.nirvana.internalauth.AccountType;
+import com.nirvana.internalauth.CurrentAccount;
+import com.nirvana.internalauth.LoginAccount;
+import com.nirvana.internalauth.RequireAccountType;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
 import com.nirvana.bookingpayment.global.response.ApiResponse;

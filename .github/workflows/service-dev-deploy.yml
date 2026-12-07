@@ -36,9 +36,14 @@ jobs:
           }
 
       - name: Build image
+        env:
+          NIRVANA_PACKAGES_USER: ${{ vars.NIRVANA_PACKAGES_USER }}
+          NIRVANA_PACKAGES_TOKEN: ${{ secrets.NIRVANA_PACKAGES_TOKEN }}
         run: |
           $ErrorActionPreference = 'Continue'
           docker build `
+            --secret id=packages_user,env=NIRVANA_PACKAGES_USER `
+            --secret id=packages_token,env=NIRVANA_PACKAGES_TOKEN `
             --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" `
             -t "${{ env.SERVICE_NAME }}-dev:${{ github.run_number }}" .
           if ($LASTEXITCODE -ne 0) { Write-Host "build failed"; exit 1 }
