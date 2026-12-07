@@ -3,7 +3,11 @@ package com.nirvana.bookingpayment.booking.application.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -52,6 +56,7 @@ import com.nirvana.bookingpayment.booking.adapter.out.persistence.ScheduleInvent
 import com.nirvana.bookingpayment.booking.adapter.out.persistence.TempleGateJpaRepository;
 import com.nirvana.bookingpayment.booking.adapter.out.persistence.TempleGateMapper;
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingCommand;
+import com.nirvana.bookingpayment.booking.application.port.out.BookingPaymentConfirmationPort;
 import com.nirvana.bookingpayment.booking.application.port.out.SeatHoldPort;
 import com.nirvana.bookingpayment.booking.application.port.out.SeatHoldResult;
 import com.nirvana.bookingpayment.booking.domain.model.Booking;
@@ -111,6 +116,12 @@ class BookingServiceTransactionTest {
 
 	@MockitoSpyBean
 	private BookingPersistenceAdapter bookingPersistence;
+
+	@MockitoSpyBean
+	private SeatHoldPort seatHoldPort;
+
+	@MockitoSpyBean
+	private BookingPaymentConfirmationPort confirmationPort;
 
 	@Autowired
 	private TransactionTemplate transactions;
@@ -281,6 +292,30 @@ class BookingServiceTransactionTest {
 			String.class)).contains("EXPIRED", "\"refundAmount\":0");
 		assertThat(jdbc.queryForObject("SELECT payload FROM outboxEvents WHERE eventType = 'BookingConfirmFailed'",
 			String.class)).contains("NOT_PAYABLE");
+	}
+
+	@Test
+	void 기한_만료로_좌석을_반환하면_커밋_뒤_Redis에도_한_번_되돌린다() {
+		var booking = service.createBooking(command("late-redis", List.of(requiredTermsUuid)));
+		var event = new ConfirmBookingPaymentUseCase.Command(UUID.randomUUID(), booking.getUuid(),
+			UUID.randomUUID(), booking.getTotalPrice(), booking.getExpiresAt());
+
+		confirmations.confirm(event);
+		confirmations.confirm(event);
+
+		verify(seatHoldPort).release(SCHEDULE_UUID, 1);
+	}
+
+	@Test
+	void 기한_만료_처리가_롤백되면_Redis_좌석을_되돌리지_않는다() {
+		var booking = service.createBooking(command("late-rollback", List.of(requiredTermsUuid)));
+		var event = new ConfirmBookingPaymentUseCase.Command(UUID.randomUUID(), booking.getUuid(),
+			UUID.randomUUID(), booking.getTotalPrice(), booking.getExpiresAt());
+		doThrow(new IllegalStateException("rollback")).when(confirmationPort).appendExpired(any());
+
+		assertThatThrownBy(() -> confirmations.confirm(event)).isInstanceOf(IllegalStateException.class);
+		assertThat(reservedCount()).isEqualTo(1);
+		verify(seatHoldPort, never()).release(any(), anyInt());
 	}
 
 	@Test
