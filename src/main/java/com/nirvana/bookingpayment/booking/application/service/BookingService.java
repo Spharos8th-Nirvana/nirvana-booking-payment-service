@@ -74,6 +74,7 @@ public class BookingService implements CreateBookingUseCase, GetBookingQuoteUseC
 	// Redis에서 먼저 좌석을 잡고, DB에서 좌석을 쓰지 않고 끝나면(실패·기존 예약 반환) 한 번 되돌린다. (BK-07)
 	private Booking placeWithSeatHold(CreateBookingCommand command) {
 		int headcount = command.calculateHeadcount();
+		// 매진 요청을 DB 앞에서 거르려고 판매 가능 확인보다 먼저 차감한다. 잘못된 요청이 잡은 좌석은 finally에서 되돌린다.
 		SeatHoldResult hold = holdSeats(command.scheduleUuid(), headcount);
 		if (hold == SeatHoldResult.SOLD_OUT) {
 			throw new BusinessException(ErrorCode.SCHEDULE_SEATS_INSUFFICIENT);
