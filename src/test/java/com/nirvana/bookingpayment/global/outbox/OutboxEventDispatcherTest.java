@@ -14,7 +14,10 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayDeque;
 import java.util.List;
+import java.util.Optional;
+import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
@@ -28,8 +31,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
-// 발행기가 이벤트를 보내고 결과를 상태로 남기는지, 끄면 만들어지지 않는지 확인한다. Kafka·Repository는 가짜(Mock)다. (BK-44)
+// 발행기가 이벤트를 보내고 결과를 상태로 남기는지, 끄면 만들어지지 않는지 확인한다. Kafka·Repository·트랜잭션은 가짜(Mock)다. (BK-44)
 @ExtendWith(MockitoExtension.class)
 class OutboxEventDispatcherTest {
 
@@ -41,11 +46,14 @@ class OutboxEventDispatcherTest {
 	private OutboxEventRepository outboxEventRepository;
 	@Mock
 	private KafkaTemplate<String, String> kafkaTemplate;
+	@Mock
+	private PlatformTransactionManager transactionManager;
 	private OutboxEventDispatcher dispatcher;
 
 	@BeforeEach
 	void setUp() {
-		dispatcher = new OutboxEventDispatcher(outboxEventRepository, kafkaTemplate, TOPIC, CLOCK);
+		dispatcher = new OutboxEventDispatcher(outboxEventRepository, kafkaTemplate,
+			new TransactionTemplate(transactionManager), TOPIC, CLOCK);
 	}
 
 	@Test
@@ -82,6 +90,18 @@ class OutboxEventDispatcherTest {
 	}
 
 	@Test
+	void 이벤트마다_선점부터_결과_저장까지_한_트랜잭션으로_처리한다() {
+		givenDue(bookingPlaced("{\"n\":1}"), bookingPlaced("{\"n\":2}"));
+		given(kafkaTemplate.send(anyString(), anyString(), anyString())).willReturn(sent());
+
+		dispatcher.dispatch();
+
+		// 이벤트 2건 + 더 보낼 것이 없음을 확인한 1건
+		verify(transactionManager, times(3)).getTransaction(any());
+		verify(transactionManager, times(3)).commit(any());
+	}
+
+	@Test
 	void Kafka에_닿지_못하면_PENDING_그대로_두고_이번_실행을_멈춘다() {
 		OutboxEvent first = bookingPlaced("{\"n\":1}");
 		OutboxEvent rest = bookingPlaced("{\"n\":2}");
@@ -102,7 +122,8 @@ class OutboxEventDispatcherTest {
 	@Test
 	void 닿지_못해_멈춘_이벤트는_다음_실행에_다시_보낸다() {
 		OutboxEvent event = bookingPlaced("{\"n\":1}");
-		givenDue(event);
+		given(outboxEventRepository.findNextDueForUpdate(NOW))
+			.willReturn(Optional.of(event), Optional.of(event), Optional.empty());
 		given(kafkaTemplate.send(anyString(), anyString(), anyString()))
 			.willReturn(CompletableFuture.failedFuture(new TimeoutException("브로커 없음")))
 			.willReturn(sent());
@@ -116,8 +137,7 @@ class OutboxEventDispatcherTest {
 
 	@Test
 	void 이벤트를_읽지_못해도_예외를_밖으로_던지지_않는다() {
-		given(outboxEventRepository.findByStatusAndNextAttemptAtLessThanEqualOrderByIdAsc(any(), any(), any()))
-			.willThrow(new IllegalStateException("DB 연결 실패"));
+		given(outboxEventRepository.findNextDueForUpdate(any())).willThrow(new IllegalStateException("DB 연결 실패"));
 
 		dispatcher.dispatch();
 
@@ -129,6 +149,7 @@ class OutboxEventDispatcherTest {
 		ApplicationContextRunner runner = new ApplicationContextRunner()
 			.withBean(OutboxEventRepository.class, () -> mock(OutboxEventRepository.class))
 			.withBean(KafkaTemplate.class, () -> mock(KafkaTemplate.class))
+			.withBean(TransactionTemplate.class, OutboxEventDispatcherTest::transactionTemplate)
 			.withBean(Clock.class, () -> CLOCK)
 			.withUserConfiguration(OutboxEventDispatcher.class);
 
@@ -137,9 +158,15 @@ class OutboxEventDispatcherTest {
 		runner.run(context -> assertThat(context).hasSingleBean(OutboxEventDispatcher.class));
 	}
 
+	// 선점 쿼리가 주어진 이벤트를 차례로 돌려주고, 다 돌려준 뒤에는 빈 값을 돌려주게 한다.
 	private void givenDue(OutboxEvent... events) {
-		given(outboxEventRepository.findByStatusAndNextAttemptAtLessThanEqualOrderByIdAsc(eq(OutboxStatus.PENDING),
-			eq(NOW), any())).willReturn(List.of(events));
+		Queue<OutboxEvent> due = new ArrayDeque<>(List.of(events));
+		given(outboxEventRepository.findNextDueForUpdate(NOW))
+			.willAnswer(invocation -> Optional.ofNullable(due.poll()));
+	}
+
+	private static TransactionTemplate transactionTemplate() {
+		return new TransactionTemplate(mock(PlatformTransactionManager.class));
 	}
 
 	private static CompletableFuture<SendResult<String, String>> sent() {
