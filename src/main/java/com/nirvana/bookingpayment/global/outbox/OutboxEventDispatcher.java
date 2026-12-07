@@ -28,8 +28,8 @@ public class OutboxEventDispatcher {
 	private static final String TOPIC = "${booking.outbox.topics.booking-lifecycle:nirvana.booking.booking-lifecycle}";
 	// 한 번 실행에서 보내는 최대 이벤트 수. 나머지는 다음 실행에 보낸다.
 	private static final int MAX_EVENTS_PER_RUN = 100;
-	// 보낸 결과를 기다리는 시간. (K-11)
-	private static final Duration SEND_TIMEOUT = Duration.ofSeconds(6);
+	// 보낸 결과를 기다리는 시간. 프로듀서 최대 시간(max.block.ms + delivery.timeout.ms = 8초)보다 길게 둔다. (K-11)
+	private static final Duration SEND_TIMEOUT = Duration.ofSeconds(10);
 
 	private final OutboxEventRepository outboxEventRepository;
 	private final KafkaTemplate<String, String> kafkaTemplate;
