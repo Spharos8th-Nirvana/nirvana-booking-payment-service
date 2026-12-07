@@ -29,4 +29,10 @@ public interface ScheduleInventoryJpaRepository extends JpaRepository<ScheduleIn
 		+ " set s.reservedCount = s.reservedCount + :headcount, s.version = s.version + 1"
 		+ " where s.scheduleUuid = :scheduleUuid and s.reservedCount + :headcount <= s.capacity")
 	int increaseReservedCount(@Param("scheduleUuid") UUID scheduleUuid, @Param("headcount") int headcount);
+
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("update ScheduleInventoryJpaEntity s"
+		+ " set s.reservedCount = s.reservedCount - :headcount, s.version = s.version + 1"
+		+ " where s.scheduleUuid = :scheduleUuid and s.reservedCount >= :headcount")
+	int decreaseReservedCount(@Param("scheduleUuid") UUID scheduleUuid, @Param("headcount") int headcount);
 }

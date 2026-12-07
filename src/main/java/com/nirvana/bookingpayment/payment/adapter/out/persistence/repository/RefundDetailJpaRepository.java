@@ -1,0 +1,44 @@
+package com.nirvana.bookingpayment.payment.adapter.out.persistence.repository;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+
+import com.nirvana.bookingpayment.payment.adapter.out.persistence.entity.RefundDetailJpaEntity;
+import com.nirvana.bookingpayment.payment.domain.enums.PaymentMethod;
+import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
+
+import jakarta.persistence.LockModeType;
+
+public interface RefundDetailJpaRepository extends JpaRepository<RefundDetailJpaEntity, Long> {
+
+	@Lock(LockModeType.PESSIMISTIC_READ)
+	@Query("select d from RefundDetailJpaEntity d join fetch d.original join fetch d.refund where d.cancelRequestKey = :key")
+	Optional<RefundDetailJpaEntity> findForReplay(String key);
+
+	// Locking reads observe committed refunds even if the caller already established a MySQL snapshot.
+	@Lock(LockModeType.PESSIMISTIC_READ)
+	@Query("select d from RefundDetailJpaEntity d join fetch d.refund where d.original.uuid = :paymentUuid")
+	List<RefundDetailJpaEntity> findForRefundBalance(String paymentUuid);
+
+	@Query("""
+		select d from RefundDetailJpaEntity d join fetch d.original o join fetch d.refund r
+		where r.status = :status and r.method = :method and o.paymentKey is not null
+		order by d.id
+		""")
+	List<RefundDetailJpaEntity> findExecutionCandidates(TransactionStatus status, PaymentMethod method, Pageable page);
+
+	@Query("""
+		select d from RefundDetailJpaEntity d join fetch d.original o join fetch d.refund r
+		where d.id > :afterId and r.method = :method and o.paymentKey is not null
+		  and (r.status = :unknown or (r.status = :processing and r.updatedAt <= :staleBefore))
+		order by d.id
+		""")
+	List<RefundDetailJpaEntity> findReconciliationCandidates(long afterId, PaymentMethod method,
+		TransactionStatus unknown, TransactionStatus processing, LocalDateTime staleBefore, Pageable page);
+}

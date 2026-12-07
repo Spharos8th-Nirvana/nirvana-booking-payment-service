@@ -96,9 +96,19 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 | `BOOKING_STATUS_TOPIC` | `booking-status` | 예약 상태 이벤트 토픽. 메시지 키는 예약 UUID(`aggregateUuid`) |
 | `OUTBOX_DISPATCH_ENABLED` | `true` | `false`면 발행기를 만들지 않아 Kafka에 접속하지 않습니다. 이벤트는 `PENDING`으로 쌓입니다 |
 
+### 결제·환불 이벤트
+
+- 결제는 `BOOKING_STATUS_TOPIC`에서 예약 신청·취소·확정 실패를 수신합니다. 결제 성공은 `payment.events`에 발행합니다.
+- 두 스키마에 팀 DDL의 `outboxEvents`, `processedEvents`를 적용합니다. 기존 환경을 전환할 때는 예약 쓰기를 일시 중지하고
+  `db/migrations/V001__booking_payment_targets.sql`과 `db/migrations/V002__payment_approving_status.sql`을 순서대로 적용합니다.
+  마이그레이션 실행 계정에는 두 스키마의 테이블 접근 권한이 필요합니다.
+- `BOOKING_PAYMENT_EVENTS_ENABLED=false`는 결제 이벤트 발행과 예약·결제 간 이벤트 수신을 끕니다.
+  예약 outbox 발행기는 `OUTBOX_DISPATCH_ENABLED`로 제어합니다.
+- 카드 환불 실행과 재확인 작업은 `payment.refund.worker.enabled=true`로 활성화합니다.
+
 ## 요청 인증
 
-요청은 게이트웨이를 거쳐 들어옵니다. 공통 내부 인증 필터(`global/auth`, [nirvana-internal-auth-filter](https://github.com/Spharos8th-Nirvana/nirvana-internal-auth-filter))가 헤더를 확인합니다. (AUTH-36)
+요청은 게이트웨이를 거쳐 들어옵니다. 공통 내부 인증 필터 패키지가 헤더를 확인합니다. (AUTH-36)
 
 | 받은 헤더 | 결과 |
 | --- | --- |
@@ -131,3 +141,9 @@ build에 포함된 테스트 실행과 CI의 실제 검사 범위는 구분해�
 ## 개발 규칙
 
 개발과 기여 방법은 [CONTRIBUTING.md](CONTRIBUTING.md)를 참고하세요.
+
+## 공통 내부 인증 패키지
+
+Gradle과 Docker 빌드는 `com.nirvana:nirvana-internal-auth-filter:0.1.0`을 GitHub Packages에서 받습니다. Actions의 `NIRVANA_PACKAGES_USER` 변수와 `NIRVANA_PACKAGES_TOKEN` Secret을 사용합니다. 로컬 빌드에서도 같은 이름의 환경변수를 사용합니다.
+
+실행 환경에는 Gateway와 같은 32자 이상의 `INTERNAL_TOKEN_SECRET`을 설정합니다. 서비스 간 `/internal/**` 요청에는 `X-Internal-Token`을 전달합니다.

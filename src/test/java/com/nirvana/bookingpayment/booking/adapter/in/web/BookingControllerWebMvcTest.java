@@ -47,13 +47,14 @@ import com.nirvana.bookingpayment.booking.domain.model.Gender;
 import com.nirvana.bookingpayment.booking.domain.model.ParticipantType;
 import com.nirvana.bookingpayment.booking.domain.model.RefundRule;
 import com.nirvana.bookingpayment.booking.domain.model.UpdateByType;
-import com.nirvana.bookingpayment.global.auth.AccountType;
-import com.nirvana.bookingpayment.global.auth.InternalAuthFilter;
+import com.nirvana.internalauth.AccountType;
+import com.nirvana.internalauth.InternalAuthFilter;
 import com.nirvana.bookingpayment.global.config.JacksonTimeConfig;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
 
 // 예약 신청 API의 권한, 요청 검증, 응답 형식을 확인한다. DB 연결이 필요 없다.
+@org.springframework.boot.autoconfigure.ImportAutoConfiguration(com.nirvana.internalauth.InternalAuthConfiguration.class)
 @WebMvcTest(controllers = BookingController.class, properties = SECRET_PROPERTY)
 @Import(JacksonTimeConfig.class)
 class BookingControllerWebMvcTest {

@@ -1,5 +1,7 @@
 package com.nirvana.bookingpayment.booking.adapter.in.web;
 
+import com.nirvana.internalauth.PublicAccess;
+
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -17,6 +19,7 @@ import lombok.RequiredArgsConstructor;
 
 // 개인 정보를 읽거나 쓰지 않아 회차 조회(BK-01)처럼 로그인 없이 연다. 로그인은 신청(BK-07)에서 확인한다.
 @Tag(name = "예약 정보 확인", description = "신청 전 최종 금액·취소 규정 조회")
+@PublicAccess
 @RestController
 @RequestMapping("/api/v1/bookings")
 @RequiredArgsConstructor
