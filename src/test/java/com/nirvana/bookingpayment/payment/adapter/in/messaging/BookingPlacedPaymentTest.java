@@ -21,11 +21,13 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.test.context.EmbeddedKafka;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.nirvana.bookingpayment.global.auth.InternalAuthTestHeaders;
 import com.nirvana.bookingpayment.global.event.BookingPlaced;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
+import com.nirvana.bookingpayment.global.outbox.OutboxEventRecorder;
 import com.nirvana.bookingpayment.payment.application.port.in.PreparePaymentUseCase;
 import com.nirvana.bookingpayment.payment.domain.enums.PaymentMethod;
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
@@ -39,7 +41,7 @@ import tools.jackson.databind.json.JsonMapper;
 	"spring.datasource.password=",
 	"spring.jpa.hibernate.ddl-auto=create-drop"
 })
-@EmbeddedKafka(topics = "booking.events", partitions = 1)
+@EmbeddedKafka(topics = "booking-status", partitions = 1)
 @DirtiesContext
 class BookingPlacedPaymentTest {
 
@@ -51,24 +53,23 @@ class BookingPlacedPaymentTest {
 	private JdbcTemplate jdbc;
 	@Autowired
 	private Clock clock;
+	@Autowired
+	private OutboxEventRecorder outbox;
+	@Autowired
+	private TransactionTemplate transactions;
 
 	@Test
 	void 예약_outbox를_Kafka로_발행하면_결제_대상이_등록된다() {
 		var event = bookingPlaced();
-		var now = LocalDateTime.now(clock);
-		jdbc.update("""
-			INSERT INTO outboxEvents
-				(eventId, aggregateType, aggregateUuid, eventType, payload, status, nextAttemptAt, createdAt)
-			VALUES (?, 'BOOKING', ?, ?, ?, 'PENDING', ?, ?)
-			""", event.eventId().toString(), event.bookingUuid().toString(), event.eventType(),
-			JsonMapper.builder().build().writeValueAsString(event), now, now);
+		transactions.executeWithoutResult(status -> outbox.record("BOOKING", event.payload().bookingUuid(),
+			event.eventType(), event.payload()));
 
 		await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
-			assertThat(jdbc.queryForObject("SELECT status FROM outboxEvents WHERE eventId = ?", String.class,
-				event.eventId().toString())).isEqualTo("PUBLISHED");
+			assertThat(jdbc.queryForObject("SELECT status FROM outboxEvents WHERE aggregateUuid = ?", String.class,
+				event.payload().bookingUuid().toString())).isEqualTo("PUBLISHED");
 			assertThat(jdbc.queryForObject("""
 				SELECT COUNT(*) FROM nirvana_payment.paymentTargets WHERE bookingUuid = ?
-				""", Integer.class, event.bookingUuid().toString())).isEqualTo(1);
+				""", Integer.class, event.payload().bookingUuid().toString())).isEqualTo(1);
 		});
 		assertThat(prepare(event, "broker").transaction().status()).isEqualTo(TransactionStatus.READY);
 	}
@@ -88,8 +89,8 @@ class BookingPlacedPaymentTest {
 			Integer.class, event.eventId().toString())).isEqualTo(1);
 
 		var first = prepare(event, "first");
-		assertThat(first.orderName()).isEqualTo(event.orderName());
-		assertThat(first.transaction().amount()).isEqualTo(event.amount());
+		assertThat(first.orderName()).isEqualTo(event.payload().orderName());
+		assertThat(first.transaction().amount()).isEqualTo(event.payload().amount());
 		assertThat(prepare(event, "first").transaction().uuid()).isEqualTo(first.transaction().uuid());
 
 		var second = prepare(event, "second");
@@ -98,9 +99,8 @@ class BookingPlacedPaymentTest {
 		assertThat(second.transaction().status()).isEqualTo(TransactionStatus.READY);
 
 		jdbc.update("UPDATE nirvana_payment.paymentTargets SET status = 'CLOSED' WHERE bookingUuid = ?",
-			event.bookingUuid().toString());
-		var replay = new BookingPlaced(UUID.randomUUID(), event.eventType(), event.occurredAt(), event.bookingUuid(),
-			event.userUuid(), event.amount(), event.expiresAt(), event.orderName());
+			event.payload().bookingUuid().toString());
+		var replay = new BookingPlaced(UUID.randomUUID(), event.eventType(), event.payload());
 		listener.onBookingEvent(JsonMapper.builder().build().writeValueAsString(replay));
 		assertThatThrownBy(() -> prepare(event, "second"))
 			.isInstanceOfSatisfying(BusinessException.class,
@@ -110,8 +110,9 @@ class BookingPlacedPaymentTest {
 	@Test
 	void 결제_대상_저장이_실패하면_이벤트_처리_기록도_롤백된다() {
 		var event = bookingPlaced();
-		var invalidEvent = new BookingPlaced(event.eventId(), event.eventType(), event.occurredAt(),
-			event.bookingUuid(), event.userUuid(), event.amount(), event.expiresAt(), "가".repeat(151));
+		var payload = event.payload();
+		var invalidEvent = new BookingPlaced(event.eventId(), event.eventType(), new BookingPlaced.Payload(
+			payload.bookingUuid(), payload.userUuid(), payload.amount(), payload.expiresAt(), "가".repeat(151)));
 		var mapper = JsonMapper.builder().build();
 
 		assertThatThrownBy(() -> listener.onBookingEvent(mapper.writeValueAsString(invalidEvent)))
@@ -129,7 +130,7 @@ class BookingPlacedPaymentTest {
 		listener.onBookingEvent(JsonMapper.builder().build().writeValueAsString(event));
 		prepare(event, "first");
 		jdbc.update("UPDATE nirvana_payment.paymentTargets SET expiresAt = ? WHERE bookingUuid = ?",
-			LocalDateTime.now(clock).minusSeconds(1), event.bookingUuid().toString());
+			LocalDateTime.now(clock).minusSeconds(1), event.payload().bookingUuid().toString());
 
 		assertThatThrownBy(() -> prepare(event, "first"))
 			.isInstanceOfSatisfying(BusinessException.class,
@@ -166,18 +167,18 @@ class BookingPlacedPaymentTest {
 			.isNotEqualTo(prepare(event, "second").transaction().status());
 		assertThat(jdbc.queryForObject("""
 			SELECT COUNT(*) FROM nirvana_payment.paymentTransactions WHERE bookingUuid = ? AND status = 'READY'
-			""", Integer.class, event.bookingUuid().toString())).isEqualTo(1);
+			""", Integer.class, event.payload().bookingUuid().toString())).isEqualTo(1);
 	}
 
 	private BookingPlaced bookingPlaced() {
 		var now = LocalDateTime.now(clock).withNano(0);
-		return new BookingPlaced(UUID.randomUUID(), BookingPlaced.TYPE, now.toInstant(ZoneOffset.UTC),
+		return new BookingPlaced(UUID.randomUUID(), BookingPlaced.TYPE, new BookingPlaced.Payload(
 			UUID.randomUUID(), UUID.randomUUID(), 80_000, now.plusHours(3).toInstant(ZoneOffset.UTC),
-			"주말 템플스테이");
+			"주말 템플스테이"));
 	}
 
 	private PreparePaymentUseCase.PreparedPayment prepare(BookingPlaced event, String key) {
-		return payments.prepare(event.bookingUuid(), event.userUuid(), PaymentMethod.CARD, key);
+		return payments.prepare(event.payload().bookingUuid(), event.payload().userUuid(), PaymentMethod.CARD, key);
 	}
 
 	private Callable<PreparePaymentUseCase.PreparedPayment> concurrentPrepare(

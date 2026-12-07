@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.BDDMockito.willThrow;
@@ -58,6 +59,7 @@ import com.nirvana.bookingpayment.booking.domain.model.TempleGateStatus;
 import com.nirvana.bookingpayment.booking.domain.model.UpdateByType;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
+import com.nirvana.bookingpayment.global.outbox.OutboxEventRecorder;
 
 // 고정 Clock과 가짜 포트로 예약 신청 순서와 거절 조건을 확인한다. DB 없이 돈다.
 class BookingServiceTest {
@@ -80,6 +82,7 @@ class BookingServiceTest {
 	private LoadBookingPort loadBookingPort;
 	private SaveBookingPort saveBookingPort;
 	private LoadBookingTermsPort loadBookingTermsPort;
+	private OutboxEventRecorder outboxEventRecorder;
 	private BookingService service;
 
 	@BeforeEach
@@ -90,9 +93,11 @@ class BookingServiceTest {
 		loadBookingPort = mock(LoadBookingPort.class);
 		saveBookingPort = mock(SaveBookingPort.class);
 		loadBookingTermsPort = mock(LoadBookingTermsPort.class);
+		outboxEventRecorder = mock(OutboxEventRecorder.class);
 		TransactionTemplate transactionTemplate = new TransactionTemplate(mock(PlatformTransactionManager.class));
 		service = new BookingService(loadScheduleInventoryPort, loadSaleReferencePort, reserveScheduleSeatsPort,
-			loadBookingPort, saveBookingPort, loadBookingTermsPort, transactionTemplate, FIXED_CLOCK);
+			loadBookingPort, saveBookingPort, loadBookingTermsPort, outboxEventRecorder, transactionTemplate,
+			FIXED_CLOCK);
 		given(loadBookingPort.findByIdempotencyKey(USER_UUID, "key-1")).willReturn(Optional.empty());
 		given(loadBookingTermsPort.listActiveForProgram(PROGRAM_UUID))
 			.willReturn(List.of(REQUIRED_TERMS, OPTIONAL_TERMS));
@@ -127,11 +132,29 @@ class BookingServiceTest {
 	}
 
 	@Test
+	void 예약_신청은_BookingPlaced를_예약_UUID_사용자_금액_만료_시각_상품명으로_기록한다() {
+		Booking booking = service.createBooking(command(2, 1));
+
+		verify(outboxEventRecorder).record("BOOKING", booking.getUuid(), "BookingPlaced",
+			new BookingPlacedPayload(booking.getUuid(), USER_UUID, 2 * 80_000 + 50_000, "2027-01-05T04:00:00Z",
+				"주말 템플스테이"));
+	}
+
+	@Test
 	void 좌석_차감이_0줄이면_SCHEDULE_SEATS_INSUFFICIENT로_거절하고_저장하지_않는다() {
 		given(reserveScheduleSeatsPort.reserveSeats(SCHEDULE_UUID, 3)).willReturn(false);
 
 		assertErrorCode(() -> service.createBooking(command(2, 1)), ErrorCode.SCHEDULE_SEATS_INSUFFICIENT);
 		verify(saveBookingPort, never()).save(any());
+		verify(outboxEventRecorder, never()).record(any(), any(), any(), any());
+	}
+
+	@Test
+	void 예약_저장이_실패하면_BookingPlaced를_기록하지_않는다() {
+		willThrow(new IllegalStateException("DB 오류")).given(saveBookingPort).save(any());
+
+		assertThatThrownBy(() -> service.createBooking(command(2, 1))).isInstanceOf(IllegalStateException.class);
+		verify(outboxEventRecorder, never()).record(any(), any(), any(), any());
 	}
 
 	@Test
@@ -286,6 +309,7 @@ class BookingServiceTest {
 		verify(reserveScheduleSeatsPort, times(1)).reserveSeats(SCHEDULE_UUID, 3);
 		verify(saveBookingPort, times(1)).save(any());
 		verify(saveBookingPort, times(1)).saveStatusHistory(any());
+		verify(outboxEventRecorder, times(1)).record(eq("BOOKING"), eq(first.getUuid()), eq("BookingPlaced"), any());
 	}
 
 	@Test
@@ -329,6 +353,7 @@ class BookingServiceTest {
 		assertThat(service.createBooking(command(2, 1))).isSameAs(existing);
 		verifyNoInteractions(reserveScheduleSeatsPort);
 		verify(saveBookingPort, never()).save(any());
+		verifyNoInteractions(outboxEventRecorder);
 	}
 
 	@Test

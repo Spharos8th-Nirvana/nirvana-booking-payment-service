@@ -106,6 +106,18 @@ class BookingTest {
 		assertThat(booking.getStatus()).isEqualTo(status);
 	}
 
+	@ParameterizedTest
+	@EnumSource(value = BookingStatus.class, names = {"PENDING_PAYMENT", "CONFIRMED"})
+	void 결제대기나_확정이면_취소_가능한_예약이다(BookingStatus status) {
+		assertThat(restoreBooking(status).isCancelable()).isTrue();
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = BookingStatus.class, names = {"COMPLETED", "CANCELED", "NOSHOW"})
+	void 이용완료_취소_노쇼면_취소_가능한_예약이_아니다(BookingStatus status) {
+		assertThat(restoreBooking(status).isCancelable()).isFalse();
+	}
+
 	@Test
 	void 확정이면_이용완료로_바꾼다() {
 		Booking booking = restoreBooking(BookingStatus.CONFIRMED);

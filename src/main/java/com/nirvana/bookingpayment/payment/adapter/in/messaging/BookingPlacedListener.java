@@ -21,15 +21,17 @@ class BookingPlacedListener {
 	private static final JsonMapper EVENT_MAPPER = JsonMapper.builder().build();
 	private final RegisterPaymentTargetUseCase targets;
 
-	@KafkaListener(topics = "booking.events", groupId = "${booking-payment.events.payment-group:payment-booking-events}")
-	public void onBookingEvent(String payload) {
-		var json = EVENT_MAPPER.readTree(payload);
+	@KafkaListener(topics = "${booking.outbox.topics.booking-status:booking-status}",
+		groupId = "${booking-payment.events.payment-group:payment-booking-events}")
+	public void onBookingEvent(String message) {
+		var json = EVENT_MAPPER.readTree(message);
 		if (!BookingPlaced.TYPE.equals(json.path("eventType").asString())) {
 			return;
 		}
 		var event = EVENT_MAPPER.treeToValue(json, BookingPlaced.class);
-		targets.register(new RegisterPaymentTargetUseCase.Command(event.eventId(), event.bookingUuid(),
-			event.userUuid(), event.amount(), LocalDateTime.ofInstant(event.expiresAt(), ZoneOffset.UTC),
-			event.orderName()));
+		var payload = event.payload();
+		targets.register(new RegisterPaymentTargetUseCase.Command(event.eventId(), payload.bookingUuid(),
+			payload.userUuid(), payload.amount(), LocalDateTime.ofInstant(payload.expiresAt(), ZoneOffset.UTC),
+			payload.orderName()));
 	}
 }

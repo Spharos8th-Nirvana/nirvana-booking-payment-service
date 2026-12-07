@@ -86,15 +86,23 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 - `DB_HOST`, `DB_PORT`는 환경변수로 바꿀 수 있습니다(기본값 `localhost`, `13308`).
 - JPA `ddl-auto`는 `validate`입니다. 테이블은 DDL로 만들고 애플리케이션이 생성하지 않습니다.
 
-## 결제 대상 이벤트
+### Kafka (아웃박스 발행)
 
-- 예약 DB의 `outboxEvents`와 결제 DB의 `processedEvents`는 팀 DDL을 적용합니다.
-- 기존 환경을 전환할 때는 예약 쓰기를 일시 중지한 뒤 마이그레이션 SQL
-  `db/migrations/V001__booking_payment_targets.sql`을 적용하고 새 버전을 시작합니다.
-  마이그레이션은 기존 예약의 결제 대상을 채웁니다. 실행 계정에는 두 스키마의 테이블 접근 권한이 필요합니다.
-- Kafka 브로커는 `KAFKA_BOOTSTRAP_SERVERS`로 지정합니다. 기본값은 `localhost:9092`이며
-  토픽은 `booking.events`입니다. 로컬에서 Kafka 없이 예약만 확인할 때는
-  `BOOKING_PAYMENT_EVENTS_ENABLED=false`로 발행·수신을 끌 수 있습니다. 이 경우 신규 결제 준비는 이벤트 처리 전까지 409를 반환합니다.
+예약 상태 이벤트는 `outboxEvents`에 예약과 같은 트랜잭션으로 저장되고, 발행기가 5초마다 Kafka로 보냅니다. (BK-44)
+
+| 환경변수 | 기본값 | 설명 |
+| --- | --- | --- |
+| `KAFKA_BOOTSTRAP_SERVERS` | local: `localhost:9092,localhost:9094,localhost:9096` | Kafka 브로커 주소 |
+| `BOOKING_STATUS_TOPIC` | `booking-status` | 예약 상태 이벤트 토픽. 메시지 키는 예약 UUID(`aggregateUuid`) |
+| `OUTBOX_DISPATCH_ENABLED` | `true` | `false`면 발행기를 만들지 않아 Kafka에 접속하지 않습니다. 이벤트는 `PENDING`으로 쌓입니다 |
+
+### 결제 대상 이벤트
+
+- 결제는 `BOOKING_STATUS_TOPIC`에서 `BookingPlaced`를 수신해 결제 대상을 생성합니다.
+- 예약 DB의 `outboxEvents`와 결제 DB의 `processedEvents`에 팀 DDL을 적용합니다.
+- 기존 환경을 전환할 때는 예약 쓰기를 일시 중지한 뒤 `db/migrations/V001__booking_payment_targets.sql`을 적용합니다.
+  이 SQL은 기존 예약의 결제 대상을 채우며 실행 계정에는 두 스키마의 테이블 접근 권한이 필요합니다.
+- `BOOKING_PAYMENT_EVENTS_ENABLED=false`는 결제 수신을 끕니다. 신규 결제 대상이 아직 생성되지 않았다면 결제 준비 API는 409를 반환합니다.
 
 ## 요청 인증
 

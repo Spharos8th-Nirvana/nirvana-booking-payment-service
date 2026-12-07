@@ -139,10 +139,15 @@ public class Booking {
 
 	// 결제대기·확정만 취소한다. 사용자·사찰·기한 만료 취소가 같은 규칙이다. (BK-13, BK-25, BK-42)
 	public void cancel() {
-		if (status != BookingStatus.PENDING_PAYMENT && status != BookingStatus.CONFIRMED) {
+		if (!isCancelable()) {
 			throw new BusinessException(ErrorCode.BOOKING_NOT_CANCELABLE);
 		}
 		status = BookingStatus.CANCELED;
+	}
+
+	// 상세 화면의 환불 규정 안내도 취소할 수 있는 예약에만 보여 준다. (BK-11)
+	public boolean isCancelable() {
+		return status == BookingStatus.PENDING_PAYMENT || status == BookingStatus.CONFIRMED;
 	}
 
 	// 확정만 이용완료로 바꾼다. 회차 종료 여부는 서비스에서 본다. (BK-27, BK-43)
