@@ -58,6 +58,12 @@ booking:
     topics:
       # 예약 상태 이벤트를 보내는 토픽.
       booking-status: ${BOOKING_STATUS_TOPIC:booking-status}
+
+payment:
+  # 결제 준비 응답으로 내려가는 토스 결제창 성공·실패 주소. 로컬 프론트 기준이고, 서버는 aws 프로필에서 바꾼다.
+  window:
+    success-url: http://localhost:3000/payments/success
+    fail-url: http://localhost:3000/payments/fail
 ---
 spring:
   config:
@@ -120,6 +126,12 @@ eureka:
       defaultZone: ${EUREKA_URL:http://eureka:8761/eureka/}
   instance:
     prefer-ip-address: true
+
+payment:
+  # 배포 프론트의 결제 성공·실패 페이지.
+  window:
+    success-url: https://nirvana8.life/payments/success
+    fail-url: https://nirvana8.life/payments/fail
 
 springdoc:
   api-docs:
