@@ -1,11 +1,8 @@
 package com.nirvana.bookingpayment.payment.adapter.in.web;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.boot.context.properties.bind.DefaultValue;
 
+// 값은 application.yml의 프로필별 payment.window에 적는다. (공통 = 로컬, aws = 배포)
 @ConfigurationProperties("payment.window")
-record PaymentWindowProperties(
-	@DefaultValue("http://localhost:3000/payments/success") String successUrl,
-	@DefaultValue("http://localhost:3000/payments/fail") String failUrl
-) {
+record PaymentWindowProperties(String successUrl, String failUrl) {
 }
