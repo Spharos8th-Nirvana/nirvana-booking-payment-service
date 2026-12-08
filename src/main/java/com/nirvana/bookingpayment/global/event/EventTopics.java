@@ -7,6 +7,10 @@ public final class EventTopics {
 	public static final String PAYMENT_SUCCEEDED =
 		"${booking-payment.events.topics.payment-succeeded:nirvana.payment.payment-succeeded}";
 
+	// 회차 생성·정원 변경(ScheduleCreated, ScheduleCapacityChanged). Program이 발행하고 예약이 받는다. (K-08 예외 ②)
+	public static final String SCHEDULE_LIFECYCLE =
+		"${booking-payment.events.topics.schedule-lifecycle:nirvana.program.schedule-lifecycle}";
+
 	private EventTopics() {
 	}
 }
