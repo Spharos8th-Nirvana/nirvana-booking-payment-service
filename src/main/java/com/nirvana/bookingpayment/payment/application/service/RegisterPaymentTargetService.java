@@ -16,7 +16,7 @@ class RegisterPaymentTargetService implements RegisterPaymentTargetUseCase {
 	private final RegisterPaymentTargetPort targets;
 
 	@Override
-	@Transactional
+	@Transactional("paymentTransactionManager")
 	public void register(Command command) {
 		if (targets.recordBookingPlaced(command.eventId())) {
 			targets.insertOpenTarget(new PaymentTarget(command.bookingUuid(), command.userUuid(), command.amount(),

@@ -26,7 +26,7 @@ class PreparePaymentService implements PreparePaymentUseCase {
 	private final Clock clock;
 
 	@Override
-	@Transactional
+	@Transactional("paymentTransactionManager")
 	public PreparedPayment prepare(UUID bookingUuid, UUID userUuid, PaymentMethod method, String idempotencyKey) {
 		var target = targets.lockTarget(bookingUuid)
 			.orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_TARGET_NOT_READY));
