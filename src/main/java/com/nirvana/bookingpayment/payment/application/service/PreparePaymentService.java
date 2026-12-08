@@ -1,7 +1,7 @@
 package com.nirvana.bookingpayment.payment.application.service;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
-import java.time.ZoneOffset;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
@@ -12,7 +12,7 @@ import com.nirvana.bookingpayment.global.exception.ErrorCode;
 import com.nirvana.bookingpayment.payment.application.port.in.PreparePaymentUseCase;
 import com.nirvana.bookingpayment.payment.application.port.out.BookingPaymentTargetPort;
 import com.nirvana.bookingpayment.payment.application.port.out.PaymentTransactionPort;
-import com.nirvana.bookingpayment.payment.domain.PaymentMethod;
+import com.nirvana.bookingpayment.payment.domain.enums.PaymentMethod;
 import com.nirvana.bookingpayment.payment.domain.PaymentTransaction;
 
 import lombok.RequiredArgsConstructor;
@@ -21,14 +21,21 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 class PreparePaymentService implements PreparePaymentUseCase {
 
-	private final BookingPaymentTargetPort bookings;
+	private final BookingPaymentTargetPort targets;
 	private final PaymentTransactionPort payments;
+	private final Clock clock;
 
 	@Override
 	@Transactional
 	public PreparedPayment prepare(UUID bookingUuid, UUID userUuid, PaymentMethod method, String idempotencyKey) {
-		var target = bookings.lockOwnedTarget(bookingUuid, userUuid)
-			.orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_TARGET_NOT_FOUND));
+		var target = targets.lockTarget(bookingUuid)
+			.orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_TARGET_NOT_READY));
+		if (!target.userUuid().equals(userUuid)) {
+			throw new BusinessException(ErrorCode.PAYMENT_TARGET_NOT_FOUND);
+		}
+		if (!target.isPayableAt(LocalDateTime.now(clock))) {
+			throw new BusinessException(ErrorCode.BOOKING_NOT_PAYABLE);
+		}
 		var existing = payments.findAttemptByKey(bookingUuid, idempotencyKey);
 		if (existing.isPresent()) {
 			PaymentTransaction attempt = existing.get();
@@ -38,9 +45,6 @@ class PreparePaymentService implements PreparePaymentUseCase {
 			return new PreparedPayment(attempt, target.orderName());
 		}
 
-		if (!target.pendingPayment() || !LocalDateTime.now(ZoneOffset.UTC).isBefore(target.expiresAt())) {
-			throw new BusinessException(ErrorCode.BOOKING_NOT_PAYABLE);
-		}
 		if (payments.findFirstAttempt(bookingUuid).filter(attempt -> attempt.method() != method).isPresent()) {
 			throw new BusinessException(ErrorCode.PAYMENT_METHOD_MISMATCH);
 		}
@@ -51,6 +55,7 @@ class PreparePaymentService implements PreparePaymentUseCase {
 			throw new BusinessException(ErrorCode.PAYMENT_ALREADY_IN_PROGRESS);
 		}
 
+		payments.expireReadyAttempts(bookingUuid);
 		var attempt = PaymentTransaction.prepare(bookingUuid, userUuid, idempotencyKey, method, target.amount(),
 			target.expiresAt());
 		return new PreparedPayment(payments.saveAttempt(attempt), target.orderName());

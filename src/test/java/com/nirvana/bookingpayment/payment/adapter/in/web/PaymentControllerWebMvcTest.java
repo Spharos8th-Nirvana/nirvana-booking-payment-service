@@ -25,14 +25,17 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
-import com.nirvana.bookingpayment.global.auth.AccountType;
+import com.nirvana.internalauth.AccountType;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
+import com.nirvana.bookingpayment.payment.application.port.in.ApproveCardPaymentUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.GetPaymentDetailUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.ListBookingPaymentsUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.PreparePaymentUseCase;
+import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
 
 // 결제 API의 계정 유형 제한과 요청자 전달만 확인한다. DB 연결이 필요 없다.
+@org.springframework.boot.autoconfigure.ImportAutoConfiguration(com.nirvana.internalauth.InternalAuthConfiguration.class)
 @WebMvcTest(controllers = PaymentController.class, properties = SECRET_PROPERTY)
 class PaymentControllerWebMvcTest {
 
@@ -41,6 +44,9 @@ class PaymentControllerWebMvcTest {
 	private static final UUID PAYMENT_UUID = UUID.fromString("77777777-0000-0000-0000-000000000001");
 	private static final String PREPARE_BODY = """
 		{ "method": "CARD" }
+		""";
+	private static final String CONFIRM_BODY = """
+		{ "paymentKey": "test-payment-key", "orderId": "77777777-0000-0000-0000-000000000001", "amount": 12500 }
 		""";
 
 	@Autowired
@@ -55,9 +61,12 @@ class PaymentControllerWebMvcTest {
 	@MockitoBean
 	private ListBookingPaymentsUseCase listBookingPayments;
 
+	@MockitoBean
+	private ApproveCardPaymentUseCase approveCardPayment;
+
 	@Test
 	void 결제_준비는_헤더가_없으면_401_UNAUTHORIZED다() throws Exception {
-		mockMvc.perform(post("/bookings/{bookingUuid}/payments", BOOKING_UUID)
+		mockMvc.perform(post("/api/v1/bookings/{bookingUuid}/payments", BOOKING_UUID)
 				.contentType(MediaType.APPLICATION_JSON)
 				.header("Idempotency-Key", "key-1")
 				.content(PREPARE_BODY))
@@ -69,7 +78,8 @@ class PaymentControllerWebMvcTest {
 	@ParameterizedTest
 	@ValueSource(strings = {"OPERATOR", "ADMIN"})
 	void 결제_준비는_일반_회원이_아니면_403_FORBIDDEN이다(AccountType accountType) throws Exception {
-		mockMvc.perform(withAccount(post("/bookings/{bookingUuid}/payments", BOOKING_UUID), ACCOUNT_ID, accountType)
+		mockMvc.perform(withAccount(post("/api/v1/bookings/{bookingUuid}/payments", BOOKING_UUID), ACCOUNT_ID,
+				accountType)
 				.contentType(MediaType.APPLICATION_JSON)
 				.header("Idempotency-Key", "key-1")
 				.content(PREPARE_BODY))
@@ -80,7 +90,7 @@ class PaymentControllerWebMvcTest {
 
 	@Test
 	void 결제_상세는_헤더가_없으면_401_UNAUTHORIZED다() throws Exception {
-		mockMvc.perform(get("/payments/{paymentUuid}", PAYMENT_UUID))
+		mockMvc.perform(get("/api/v1/payments/{paymentUuid}", PAYMENT_UUID))
 			.andExpect(status().isUnauthorized())
 			.andExpect(jsonPath("$.error.code").value("UNAUTHORIZED"));
 		verifyNoInteractions(getPaymentDetail);
@@ -92,7 +102,7 @@ class PaymentControllerWebMvcTest {
 		given(getPaymentDetail.getPayment(PAYMENT_UUID, ACCOUNT_ID, admin))
 			.willThrow(new BusinessException(ErrorCode.PAYMENT_NOT_FOUND));
 
-		mockMvc.perform(withAccount(get("/payments/{paymentUuid}", PAYMENT_UUID), ACCOUNT_ID, accountType))
+		mockMvc.perform(withAccount(get("/api/v1/payments/{paymentUuid}", PAYMENT_UUID), ACCOUNT_ID, accountType))
 			.andExpect(status().isNotFound())
 			.andExpect(jsonPath("$.error.code").value("PAYMENT_NOT_FOUND"));
 		verify(getPaymentDetail).getPayment(PAYMENT_UUID, ACCOUNT_ID, admin);
@@ -100,10 +110,11 @@ class PaymentControllerWebMvcTest {
 
 	@Test
 	void 운영자는_결제_상세와_목록을_볼_수_없다() throws Exception {
-		mockMvc.perform(withAccount(get("/payments/{paymentUuid}", PAYMENT_UUID), ACCOUNT_ID, AccountType.OPERATOR))
+		mockMvc.perform(withAccount(get("/api/v1/payments/{paymentUuid}", PAYMENT_UUID), ACCOUNT_ID,
+				AccountType.OPERATOR))
 			.andExpect(status().isForbidden())
 			.andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
-		mockMvc.perform(withAccount(get("/bookings/{bookingUuid}/payments", BOOKING_UUID), ACCOUNT_ID,
+		mockMvc.perform(withAccount(get("/api/v1/bookings/{bookingUuid}/payments", BOOKING_UUID), ACCOUNT_ID,
 				AccountType.OPERATOR))
 			.andExpect(status().isForbidden())
 			.andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
@@ -115,9 +126,52 @@ class PaymentControllerWebMvcTest {
 		given(listBookingPayments.list(eq(BOOKING_UUID), eq(ACCOUNT_ID), eq(true), anyInt(), anyInt()))
 			.willReturn(new ListBookingPaymentsUseCase.TransactionList(List.of(), 0, 20, 0));
 
-		mockMvc.perform(withAccount(get("/bookings/{bookingUuid}/payments", BOOKING_UUID), ACCOUNT_ID,
+		mockMvc.perform(withAccount(get("/api/v1/bookings/{bookingUuid}/payments", BOOKING_UUID), ACCOUNT_ID,
 				AccountType.ADMIN))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.data.totalElements").value(0));
+	}
+
+	@Test
+	void 카드_승인은_요청자와_승인_값을_그대로_넘기고_결과_상태를_돌려준다() throws Exception {
+		var command = new ApproveCardPaymentUseCase.Command(PAYMENT_UUID, ACCOUNT_ID, "test-payment-key",
+			PAYMENT_UUID.toString(), 12500);
+		given(approveCardPayment.approve(command))
+			.willReturn(new ApproveCardPaymentUseCase.Result(PAYMENT_UUID, TransactionStatus.SUCCEEDED));
+
+		mockMvc.perform(withAccount(post("/api/v1/payments/{paymentUuid}/confirm", PAYMENT_UUID), ACCOUNT_ID,
+				AccountType.USER)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(CONFIRM_BODY))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.data.paymentUuid").value(PAYMENT_UUID.toString()))
+			.andExpect(jsonPath("$.data.status").value("SUCCEEDED"));
+		verify(approveCardPayment).approve(command);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {
+		"{ \"orderId\": \"order\", \"amount\": 12500 }",
+		"{ \"paymentKey\": \"key\", \"orderId\": \"order\", \"amount\": 0 }",
+		"{ \"paymentKey\": \"key\", \"orderId\": \" \", \"amount\": 12500 }"
+	})
+	void 카드_승인은_값이_비거나_금액이_0_이하면_400이고_승인하지_않는다(String body) throws Exception {
+		mockMvc.perform(withAccount(post("/api/v1/payments/{paymentUuid}/confirm", PAYMENT_UUID), ACCOUNT_ID,
+				AccountType.USER)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(body))
+			.andExpect(status().isBadRequest());
+		verifyNoInteractions(approveCardPayment);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"OPERATOR", "ADMIN"})
+	void 카드_승인은_일반_회원이_아니면_403_FORBIDDEN이다(AccountType accountType) throws Exception {
+		mockMvc.perform(withAccount(post("/api/v1/payments/{paymentUuid}/confirm", PAYMENT_UUID), ACCOUNT_ID,
+				accountType)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(CONFIRM_BODY))
+			.andExpect(status().isForbidden());
+		verifyNoInteractions(approveCardPayment);
 	}
 }

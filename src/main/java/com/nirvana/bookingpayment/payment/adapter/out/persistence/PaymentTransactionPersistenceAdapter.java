@@ -8,10 +8,12 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Component;
 
+import com.nirvana.bookingpayment.payment.adapter.out.persistence.entity.PaymentTransactionJpaEntity;
+import com.nirvana.bookingpayment.payment.adapter.out.persistence.repository.PaymentTransactionJpaRepository;
 import com.nirvana.bookingpayment.payment.application.port.out.PaymentTransactionPort;
+import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
+import com.nirvana.bookingpayment.payment.domain.enums.TransactionType;
 import com.nirvana.bookingpayment.payment.domain.PaymentTransaction;
-import com.nirvana.bookingpayment.payment.domain.TransactionStatus;
-import com.nirvana.bookingpayment.payment.domain.TransactionType;
 
 import lombok.RequiredArgsConstructor;
 
@@ -20,7 +22,8 @@ import lombok.RequiredArgsConstructor;
 class PaymentTransactionPersistenceAdapter implements PaymentTransactionPort {
 
 	private static final List<TransactionStatus> BLOCKING_STATUSES = List.of(
-		TransactionStatus.WAITING_DEPOSIT, TransactionStatus.UNKNOWN, TransactionStatus.SUCCEEDED);
+		TransactionStatus.APPROVING, TransactionStatus.WAITING_DEPOSIT, TransactionStatus.UNKNOWN,
+		TransactionStatus.SUCCEEDED);
 
 	private final PaymentTransactionJpaRepository repository;
 
@@ -45,6 +48,12 @@ class PaymentTransactionPersistenceAdapter implements PaymentTransactionPort {
 	@Override
 	public PaymentTransaction saveAttempt(PaymentTransaction attempt) {
 		return repository.save(new PaymentTransactionJpaEntity(attempt)).toDomain();
+	}
+
+	@Override
+	public void expireReadyAttempts(UUID bookingUuid) {
+		repository.expireReadyAttempts(bookingUuid.toString(), TransactionType.PAYMENT,
+			TransactionStatus.READY, TransactionStatus.EXPIRED);
 	}
 
 	@Override

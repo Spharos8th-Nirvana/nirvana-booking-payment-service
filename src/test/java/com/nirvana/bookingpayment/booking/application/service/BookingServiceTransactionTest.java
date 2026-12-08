@@ -2,10 +2,19 @@ package com.nirvana.bookingpayment.booking.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import org.junit.jupiter.api.AfterEach;
@@ -13,9 +22,16 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.ComponentScan;
+import org.springframework.context.annotation.FilterType;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.nirvana.bookingpayment.booking.adapter.out.persistence.BookingJpaRepository;
 import com.nirvana.bookingpayment.booking.adapter.out.persistence.BookingMapper;
@@ -40,6 +56,10 @@ import com.nirvana.bookingpayment.booking.adapter.out.persistence.ScheduleInvent
 import com.nirvana.bookingpayment.booking.adapter.out.persistence.TempleGateJpaRepository;
 import com.nirvana.bookingpayment.booking.adapter.out.persistence.TempleGateMapper;
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingCommand;
+import com.nirvana.bookingpayment.booking.application.port.out.BookingPaymentConfirmationPort;
+import com.nirvana.bookingpayment.booking.application.port.out.SeatHoldPort;
+import com.nirvana.bookingpayment.booking.application.port.out.SeatHoldResult;
+import com.nirvana.bookingpayment.booking.domain.model.Booking;
 import com.nirvana.bookingpayment.booking.domain.model.BookingTerms;
 import com.nirvana.bookingpayment.booking.domain.model.BookingTermsCode;
 import com.nirvana.bookingpayment.booking.domain.model.Gender;
@@ -51,19 +71,32 @@ import com.nirvana.bookingpayment.booking.domain.model.ProgramReferenceStatus;
 import com.nirvana.bookingpayment.booking.domain.model.ScheduleInventory;
 import com.nirvana.bookingpayment.booking.domain.model.TempleGate;
 import com.nirvana.bookingpayment.booking.domain.model.TempleGateStatus;
+import com.nirvana.bookingpayment.booking.application.port.in.ConfirmBookingPaymentUseCase;
+import com.nirvana.bookingpayment.booking.domain.model.BookingStatus;
 import com.nirvana.bookingpayment.global.config.ClockConfig;
 import com.nirvana.bookingpayment.global.config.JpaAuditingConfig;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
+import com.nirvana.bookingpayment.global.outbox.OutboxEvent;
+import com.nirvana.bookingpayment.global.outbox.OutboxEventRecorder;
+import com.nirvana.bookingpayment.global.outbox.OutboxEventRepository;
 
-// 실제 트랜잭션 매니저와 H2로 예약 신청이 중간에 실패하면 좌석 차감과 예약 저장이 함께 롤백되는지 확인한다.
-@DataJpaTest(properties = "spring.jpa.hibernate.ddl-auto=create-drop")
+import tools.jackson.databind.json.JsonMapper;
+
+// 실제 트랜잭션 매니저와 H2로 예약 신청이 중간에 실패하면 좌석 차감·예약·신청 이벤트가 함께 롤백되는지 확인한다. (BK-07, BK-44)
+@DataJpaTest(properties = "spring.jpa.hibernate.ddl-auto=create-drop",
+	includeFilters = @ComponentScan.Filter(
+		type = FilterType.REGEX,
+		pattern = ".*BookingPaymentConfirmationPersistenceAdapter"))
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @Import({JpaAuditingConfig.class, ClockConfig.class, BookingService.class, BookingTermsService.class,
-	BookingPersistenceAdapter.class, BookingTermsPersistenceAdapter.class, SaleReferencePersistenceAdapter.class,
+	ConfirmBookingPaymentService.class, SeatHoldReleaser.class, BookingPersistenceAdapter.class, BookingTermsPersistenceAdapter.class,
+	SaleReferencePersistenceAdapter.class,
 	ScheduleInventoryPersistenceAdapter.class, BookingMapper.class, BookingParticipantMapper.class,
 	BookingTermsAgreementMapper.class, BookingStatusHistoryMapper.class, BookingTermsMapper.class,
-	ScheduleInventoryMapper.class, TempleGateMapper.class, ProgramReferenceMapper.class, PolicyReferenceMapper.class})
+	ScheduleInventoryMapper.class, TempleGateMapper.class, ProgramReferenceMapper.class, PolicyReferenceMapper.class,
+	OutboxEventRecorder.class, BookingServiceTransactionTest.JsonConfig.class,
+	BookingServiceTransactionTest.SeatHoldConfig.class})
 class BookingServiceTransactionTest {
 
 	private static final UUID USER_UUID = UUID.randomUUID();
@@ -74,6 +107,24 @@ class BookingServiceTransactionTest {
 
 	@Autowired
 	private BookingService service;
+
+	@Autowired
+	private ConfirmBookingPaymentUseCase confirmations;
+
+	@Autowired
+	private JdbcTemplate jdbc;
+
+	@MockitoSpyBean
+	private BookingPersistenceAdapter bookingPersistence;
+
+	@MockitoSpyBean
+	private SeatHoldPort seatHoldPort;
+
+	@MockitoSpyBean
+	private BookingPaymentConfirmationPort confirmationPort;
+
+	@Autowired
+	private TransactionTemplate transactions;
 
 	@Autowired
 	private ScheduleInventoryJpaRepository inventoryRepository;
@@ -93,6 +144,10 @@ class BookingServiceTransactionTest {
 	private BookingTermsAgreementJpaRepository agreementRepository;
 	@Autowired
 	private BookingStatusHistoryJpaRepository historyRepository;
+	@Autowired
+	private OutboxEventRepository outboxEventRepository;
+	@Autowired
+	private JsonMapper jsonMapper;
 
 	@Autowired
 	private ScheduleInventoryMapper inventoryMapper;
@@ -119,6 +174,8 @@ class BookingServiceTransactionTest {
 	// 테스트 트랜잭션이 없어 커밋된 행을 직접 지운다.
 	@AfterEach
 	void tearDown() {
+		outboxEventRepository.deleteAll();
+		jdbc.update("DELETE FROM processedEvents");
 		historyRepository.deleteAll();
 		agreementRepository.deleteAll();
 		participantRepository.deleteAll();
@@ -141,6 +198,7 @@ class BookingServiceTransactionTest {
 		assertThat(reservedCount()).isZero();
 		assertThat(bookingRepository.count()).isZero();
 		assertThat(participantRepository.count()).isZero();
+		assertThat(outboxEventRepository.count()).isZero();
 	}
 
 	@Test
@@ -154,6 +212,132 @@ class BookingServiceTransactionTest {
 		assertThat(participantRepository.count()).isEqualTo(1);
 		assertThat(agreementRepository.count()).isEqualTo(1);
 		assertThat(historyRepository.count()).isEqualTo(1);
+		assertThat(outboxEventRepository.count()).isEqualTo(1);
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
+	void 성공하면_BookingPlaced에_예약_UUID_사용자_금액_만료_시각_상품명을_담는다() {
+		Booking booking = service.createBooking(command("key-1", List.of(requiredTermsUuid)));
+
+		OutboxEvent event = outboxEventRepository.findAll().getFirst();
+		Map<String, Object> envelope = jsonMapper.readValue(event.getPayload(), Map.class);
+		assertThat(event.getAggregateType()).isEqualTo("BOOKING");
+		assertThat(event.getAggregateUuid()).isEqualTo(booking.getUuid());
+		assertThat(event.getEventType()).isEqualTo("BookingPlaced");
+		assertThat(envelope.get("eventType")).isEqualTo("BookingPlaced");
+		Map<String, Object> payload = (Map<String, Object>)envelope.get("payload");
+		assertThat(payload).containsOnlyKeys("bookingUuid", "userUuid", "amount", "expiresAt", "orderName");
+		assertThat(payload.get("bookingUuid")).isEqualTo(booking.getUuid().toString());
+		assertThat(payload.get("userUuid")).isEqualTo(USER_UUID.toString());
+		assertThat(payload.get("amount")).isEqualTo(80_000);
+		assertThat(payload.get("orderName")).isEqualTo("주말 템플스테이");
+		String expiresAt = (String)payload.get("expiresAt");
+		assertThat(expiresAt).matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z");
+		assertThat(Instant.parse(expiresAt)).isEqualTo(booking.getExpiresAt().toInstant(ZoneOffset.UTC));
+	}
+
+	@Test
+	void outbox_저장_후_실패하면_예약과_이벤트가_함께_롤백된다() {
+		assertThatThrownBy(() -> transactions.executeWithoutResult(status -> {
+			service.createBooking(command("rollback", List.of(requiredTermsUuid)));
+			assertThat(outboxCount()).isEqualTo(1);
+			throw new IllegalStateException("rollback");
+		}))
+			.isInstanceOf(IllegalStateException.class);
+		assertThat(outboxCount()).isZero();
+		assertThat(bookingRepository.count()).isZero();
+		assertThat(reservedCount()).isZero();
+	}
+
+	@Test
+	void 정상_승인을_재수신해도_한_번만_확정하고_다른_결제는_중복으로_기록한다() {
+		var booking = service.createBooking(command("confirm", List.of(requiredTermsUuid)));
+		var paymentUuid = UUID.randomUUID();
+		var approvedAt = booking.getExpiresAt().minusSeconds(1);
+		var event = new ConfirmBookingPaymentUseCase.Command(UUID.randomUUID(), booking.getUuid(), paymentUuid,
+			booking.getTotalPrice(), approvedAt);
+
+		confirmations.confirm(event);
+		confirmations.confirm(event);
+		confirmations.confirm(new ConfirmBookingPaymentUseCase.Command(UUID.randomUUID(), booking.getUuid(),
+			paymentUuid, booking.getTotalPrice(), approvedAt));
+		confirmations.confirm(new ConfirmBookingPaymentUseCase.Command(UUID.randomUUID(), booking.getUuid(),
+			UUID.randomUUID(), booking.getTotalPrice(), approvedAt));
+
+		var stored = bookingRepository.findByUuidAndUserUuid(booking.getUuid(), USER_UUID).orElseThrow();
+		assertThat(stored.getStatus()).isEqualTo(BookingStatus.CONFIRMED);
+		assertThat(stored.getConfirmedPaymentUuid()).isEqualTo(paymentUuid);
+		assertThat(historyRepository.count()).isEqualTo(2);
+		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM outboxEvents WHERE eventType = 'BookingConfirmed'",
+			Integer.class)).isEqualTo(1);
+		assertThat(jdbc.queryForObject("SELECT payload FROM outboxEvents WHERE eventType = 'BookingConfirmFailed'",
+			String.class)).contains("DUPLICATE");
+	}
+
+	@Test
+	void 기한에_도달한_승인은_예약을_만료하고_좌석을_한_번만_반환한다() {
+		var booking = service.createBooking(command("late", List.of(requiredTermsUuid)));
+		var event = new ConfirmBookingPaymentUseCase.Command(UUID.randomUUID(), booking.getUuid(),
+			UUID.randomUUID(), booking.getTotalPrice(), booking.getExpiresAt());
+
+		confirmations.confirm(event);
+		confirmations.confirm(event);
+
+		var stored = bookingRepository.findByUuidAndUserUuid(booking.getUuid(), USER_UUID).orElseThrow();
+		assertThat(stored.getStatus()).isEqualTo(BookingStatus.CANCELED);
+		assertThat(reservedCount()).isZero();
+		assertThat(historyRepository.count()).isEqualTo(2);
+		assertThat(jdbc.queryForObject("SELECT payload FROM outboxEvents WHERE eventType = 'BookingCanceled'",
+			String.class)).contains("EXPIRED", "\"refundAmount\":0");
+		assertThat(jdbc.queryForObject("SELECT payload FROM outboxEvents WHERE eventType = 'BookingConfirmFailed'",
+			String.class)).contains("NOT_PAYABLE");
+	}
+
+	@Test
+	void 기한_만료로_좌석을_반환하면_커밋_뒤_Redis에도_한_번_되돌린다() {
+		var booking = service.createBooking(command("late-redis", List.of(requiredTermsUuid)));
+		var event = new ConfirmBookingPaymentUseCase.Command(UUID.randomUUID(), booking.getUuid(),
+			UUID.randomUUID(), booking.getTotalPrice(), booking.getExpiresAt());
+
+		confirmations.confirm(event);
+		confirmations.confirm(event);
+
+		verify(seatHoldPort).release(SCHEDULE_UUID, 1);
+	}
+
+	@Test
+	void 기한_만료_처리가_롤백되면_Redis_좌석을_되돌리지_않는다() {
+		var booking = service.createBooking(command("late-rollback", List.of(requiredTermsUuid)));
+		var event = new ConfirmBookingPaymentUseCase.Command(UUID.randomUUID(), booking.getUuid(),
+			UUID.randomUUID(), booking.getTotalPrice(), booking.getExpiresAt());
+		doThrow(new IllegalStateException("rollback")).when(confirmationPort).appendExpired(any());
+
+		assertThatThrownBy(() -> confirmations.confirm(event)).isInstanceOf(IllegalStateException.class);
+		assertThat(reservedCount()).isEqualTo(1);
+		verify(seatHoldPort, never()).release(any(), anyInt());
+	}
+
+	@Test
+	void 이력_저장_실패는_예약_확정과_중복_처리_기록을_롤백한다() {
+		var booking = service.createBooking(command("confirm-rollback", List.of(requiredTermsUuid)));
+		var event = new ConfirmBookingPaymentUseCase.Command(UUID.randomUUID(), booking.getUuid(),
+			UUID.randomUUID(), booking.getTotalPrice(), booking.getExpiresAt().minusSeconds(1));
+		doAnswer(invocation -> {
+			invocation.callRealMethod();
+			throw new IllegalStateException("rollback");
+		}).when(bookingPersistence).saveStatusHistory(any());
+
+		assertThatThrownBy(() -> confirmations.confirm(event)).isInstanceOf(IllegalStateException.class);
+		var stored = bookingRepository.findByUuidAndUserUuid(booking.getUuid(), USER_UUID).orElseThrow();
+		assertThat(stored.getStatus()).isEqualTo(BookingStatus.PENDING_PAYMENT);
+		assertThat(historyRepository.count()).isEqualTo(1);
+		assertThat(outboxCount()).isEqualTo(1);
+		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM processedEvents", Integer.class)).isZero();
+	}
+
+	private int outboxCount() {
+		return jdbc.queryForObject("SELECT COUNT(*) FROM outboxEvents", Integer.class);
 	}
 
 	private int reservedCount() {
@@ -231,5 +415,37 @@ class BookingServiceTransactionTest {
 			.createdBy(UUID.randomUUID())
 			.updatedBy(UUID.randomUUID())
 			.build();
+	}
+
+	@TestConfiguration
+	static class JsonConfig {
+
+		@Bean
+		JsonMapper jsonMapper() {
+			return JsonMapper.builder().build();
+		}
+	}
+
+	// 좌석 선차감은 꺼진 것처럼 두고 DB 트랜잭션만 본다.
+	@TestConfiguration
+	static class SeatHoldConfig {
+
+		@Bean
+		SeatHoldPort seatHoldPort() {
+			return new SeatHoldPort() {
+				@Override
+				public SeatHoldResult tryHold(UUID scheduleUuid, int headcount) {
+					return SeatHoldResult.SKIPPED;
+				}
+
+				@Override
+				public void loadRemainingSeats(UUID scheduleUuid, int remainingSeats) {
+				}
+
+				@Override
+				public void release(UUID scheduleUuid, int headcount) {
+				}
+			};
+		}
 	}
 }

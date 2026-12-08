@@ -86,9 +86,49 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 - `DB_HOST`, `DB_PORT`는 환경변수로 바꿀 수 있습니다(기본값 `localhost`, `13308`).
 - JPA `ddl-auto`는 `validate`입니다. 테이블은 DDL로 만들고 애플리케이션이 생성하지 않습니다.
 
+### Kafka (아웃박스 발행)
+
+예약 상태 이벤트는 `outboxEvents`에 예약과 같은 트랜잭션으로 저장되고, 발행기가 1초마다 Kafka로 보냅니다. 발행기는 행을 `FOR UPDATE SKIP LOCKED`로 선점하므로 서버가 여러 대여도 한 이벤트는 한 곳에서만 보냅니다. 실패하면 2^n초(최대 300초) 뒤 다시 보내고, 10번째 실패에 `FAILED`로 둡니다. Kafka에 닿지 못한 실패는 횟수에 넣지 않습니다. (BK-44, 팀 Kafka 규칙 K-11)
+
+| 환경변수 | 기본값 | 설명 |
+| --- | --- | --- |
+| `KAFKA_BOOTSTRAP_SERVERS` | local: `localhost:9092,localhost:9094,localhost:9096` | Kafka 브로커 주소 |
+| `BOOKING_LIFECYCLE_TOPIC` | `nirvana.booking.booking-lifecycle` | 예약 상태 이벤트 토픽. 메시지 키는 예약 UUID(`aggregateUuid`) |
+| `OUTBOX_DISPATCH_ENABLED` | `true` | `false`면 발행기를 만들지 않아 Kafka에 접속하지 않습니다. 이벤트는 `PENDING`으로 쌓입니다 |
+
+### 결제·환불 이벤트
+
+- 결제는 `BOOKING_LIFECYCLE_TOPIC`에서 예약 신청·취소·확정 실패를 수신합니다. 결제 성공은 `payment.events`에 발행합니다.
+- 두 스키마에 팀 DDL의 `outboxEvents`, `processedEvents`를 적용합니다. 기존 환경을 전환할 때는 예약 쓰기를 일시 중지하고
+  `db/migrations/V001__booking_payment_targets.sql`과 `db/migrations/V002__payment_approving_status.sql`을 순서대로 적용합니다.
+  마이그레이션 실행 계정에는 두 스키마의 테이블 접근 권한이 필요합니다.
+- `BOOKING_PAYMENT_EVENTS_ENABLED=false`는 결제 이벤트 발행과 예약·결제 간 이벤트 수신을 끕니다.
+  예약 outbox 발행기는 `OUTBOX_DISPATCH_ENABLED`로 제어합니다.
+- 카드 환불 실행과 재확인 작업은 `payment.refund.worker.enabled=true`로 활성화합니다.
+
+### Redis 좌석 선차감 (선택)
+
+예약 신청 때 Redis에서 회차 남은 좌석을 먼저 확인·차감해, 매진 요청은 DB 잠금 없이 바로 409 `SCHEDULE_SEATS_INSUFFICIENT`로 거절합니다. 최종 기준은 DB 조건부 UPDATE입니다. (BK-07)
+
+| 환경변수 | 기본값 | 설명 |
+| --- | --- | --- |
+| `SEAT_HOLD_REDIS_ENABLED` | `false` | `true`면 좌석 선차감을 켭니다. `false`면 Redis에 접속하지 않고 DB 방식으로만 예약합니다 |
+| `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` | `localhost` / `6379` / 없음 | Redis 접속 정보 |
+| `SEAT_HOLD_REDIS_TTL` | `PT10M` | 남은 좌석 키(`booking:seats:<scheduleUuid>`) 유지 시간. 지나면 DB 값(`capacity - reservedCount`)으로 다시 채웁니다 |
+| `SEAT_HOLD_REDIS_PAUSE_AFTER_FAILURE` | `PT30S` | Redis 연결에 실패하면 이 시간 동안 Redis를 부르지 않고 DB 방식으로만 예약합니다 |
+
+- Redis가 없거나 응답이 늦으면(200ms) 경고 로그를 남기고 DB 방식으로 예약합니다. Redis 상태는 헬스 체크에 넣지 않습니다.
+- 로컬에서 켤 때는 Redis 컨테이너를 띄우고 `.env`에 `SEAT_HOLD_REDIS_ENABLED=true`, `REDIS_PORT=16380`을 넣습니다.
+
+   ```bash
+   docker run -d --name booking-redis -p 127.0.0.1:16380:6379 redis:7-alpine
+   ```
+
+- DB의 `reservedCount`를 직접 고쳤다면 Redis 키도 지웁니다: `docker exec booking-redis redis-cli del booking:seats:<scheduleUuid>`
+
 ## 요청 인증
 
-요청은 게이트웨이를 거쳐 들어옵니다. 공통 내부 인증 필터(`global/auth`, [nirvana-internal-auth-filter](https://github.com/Spharos8th-Nirvana/nirvana-internal-auth-filter))가 헤더를 확인합니다. (AUTH-36)
+요청은 게이트웨이를 거쳐 들어옵니다. 공통 내부 인증 필터 패키지가 헤더를 확인합니다. (AUTH-36)
 
 | 받은 헤더 | 결과 |
 | --- | --- |
@@ -121,3 +161,9 @@ build에 포함된 테스트 실행과 CI의 실제 검사 범위는 구분해�
 ## 개발 규칙
 
 개발과 기여 방법은 [CONTRIBUTING.md](CONTRIBUTING.md)를 참고하세요.
+
+## 공통 내부 인증 패키지
+
+Gradle과 Docker 빌드는 `com.nirvana:nirvana-internal-auth-filter:0.1.0`을 GitHub Packages에서 받습니다. Actions의 `NIRVANA_PACKAGES_USER` 변수와 `NIRVANA_PACKAGES_TOKEN` Secret을 사용합니다. 로컬 빌드에서도 같은 이름의 환경변수를 사용합니다.
+
+실행 환경에는 Gateway와 같은 32자 이상의 `INTERNAL_TOKEN_SECRET`을 설정합니다. 서비스 간 `/internal/**` 요청에는 `X-Internal-Token`을 전달합니다.

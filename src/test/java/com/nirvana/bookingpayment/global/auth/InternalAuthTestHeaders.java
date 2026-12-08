@@ -1,5 +1,8 @@
 package com.nirvana.bookingpayment.global.auth;
 
+import com.nirvana.internalauth.AccountType;
+import com.nirvana.internalauth.InternalAuthFilter;
+
 import java.util.UUID;
 
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;

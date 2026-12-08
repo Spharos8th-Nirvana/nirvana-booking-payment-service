@@ -1,6 +1,7 @@
 package com.nirvana.bookingpayment.booking.adapter.out.persistence;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -33,6 +34,13 @@ public class ScheduleInventoryPersistenceAdapter implements LoadScheduleInventor
 	@Override
 	public Optional<ScheduleInventory> findByScheduleUuid(UUID scheduleUuid) {
 		return scheduleInventoryJpaRepository.findByScheduleUuid(scheduleUuid).map(scheduleInventoryMapper::toDomain);
+	}
+
+	@Override
+	public List<ScheduleInventory> listByScheduleUuids(Collection<UUID> scheduleUuids) {
+		return scheduleInventoryJpaRepository.findAllByScheduleUuidIn(scheduleUuids).stream()
+			.map(scheduleInventoryMapper::toDomain)
+			.toList();
 	}
 
 	@Override

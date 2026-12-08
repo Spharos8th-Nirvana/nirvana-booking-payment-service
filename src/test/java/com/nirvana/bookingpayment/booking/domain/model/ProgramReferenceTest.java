@@ -10,11 +10,26 @@ import org.junit.jupiter.api.Test;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
 
-// 예약 금액·참가자 단가·숙박형 성별 규칙을 Spring·DB 없이 확인한다.
+// 판매 여부·예약 금액·참가자 단가·숙박형 성별 규칙을 Spring·DB 없이 확인한다.
 class ProgramReferenceTest {
 
 	private static final int ADULT_PRICE = 80_000;
 	private static final int YOUTH_PRICE = 50_000;
+
+	@Test
+	void 판매_중이고_관리자_중지가_아니면_판매_가능이다() {
+		assertThat(programReference(ProgramReferenceStatus.ACTIVE, false).isOnSale()).isTrue();
+	}
+
+	@Test
+	void 운영자가_판매를_멈추면_판매_불가다() {
+		assertThat(programReference(ProgramReferenceStatus.SUSPENDED, false).isOnSale()).isFalse();
+	}
+
+	@Test
+	void 관리자가_중지하면_판매_중이어도_판매_불가다() {
+		assertThat(programReference(ProgramReferenceStatus.ACTIVE, true).isOnSale()).isFalse();
+	}
 
 	@Test
 	void 예약_금액은_성인_수_곱하기_성인가와_청소년_수_곱하기_청소년가의_합이다() {
@@ -58,6 +73,21 @@ class ProgramReferenceTest {
 	@Test
 	void 당일형은_참가자_성별이_없어도_된다() {
 		programReference(ProgramReferenceCategory.DAY).validateParticipantGender(null);
+	}
+
+	private ProgramReference programReference(ProgramReferenceStatus status, boolean adminSuspended) {
+		return ProgramReference.builder()
+			.programUuid(UUID.randomUUID())
+			.templeUuid(UUID.randomUUID())
+			.templeName("봉은사")
+			.name("템플스테이")
+			.category(ProgramReferenceCategory.DAY)
+			.adultPrice(ADULT_PRICE)
+			.youthPrice(YOUTH_PRICE)
+			.status(status)
+			.adminSuspended(adminSuspended)
+			.sourceVersion(1L)
+			.build();
 	}
 
 	private ProgramReference programReference(ProgramReferenceCategory category) {
