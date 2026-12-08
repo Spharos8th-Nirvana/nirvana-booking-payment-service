@@ -3,6 +3,7 @@ package com.nirvana.bookingpayment.payment.application.service;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.nirvana.bookingpayment.global.kafka.InvalidEventException;
 import com.nirvana.bookingpayment.global.kafka.UnprocessableEventException;
 import com.nirvana.bookingpayment.payment.application.port.in.HandleBookingRefundEventUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.RequestCardRefundUseCase;
@@ -28,7 +29,7 @@ class HandleBookingRefundEventService implements HandleBookingRefundEventUseCase
 			return;
 		}
 		if (event.refundAmount() < 0) {
-			throw new IllegalArgumentException("BookingCanceled refundAmount must be nonnegative");
+			throw new InvalidEventException("BookingCanceled refundAmount must be nonnegative");
 		}
 		if (!events.closeTarget(event.bookingUuid())) {
 			throw new IllegalStateException("Payment target missing for canceled booking " + event.bookingUuid());
