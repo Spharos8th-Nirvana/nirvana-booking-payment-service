@@ -65,6 +65,7 @@ import com.nirvana.bookingpayment.support.RedisContainerConfig;
 @SpringBootTest(properties = {
 	"spring.jpa.hibernate.ddl-auto=none",
 	"booking.outbox.dispatch.enabled=false",
+	"booking-payment.events.enabled=false",
 	"booking.seat-hold.redis.enabled=true",
 	"spring.data.redis.timeout=2s",
 	"spring.data.redis.connect-timeout=2s",

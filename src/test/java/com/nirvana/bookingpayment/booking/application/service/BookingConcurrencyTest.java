@@ -61,6 +61,7 @@ import com.nirvana.bookingpayment.support.MySqlContainerConfig;
 @SpringBootTest(properties = {
 	"spring.jpa.hibernate.ddl-auto=none",
 	"booking.outbox.dispatch.enabled=false",
+	"booking-payment.events.enabled=false",
 	"INTERNAL_TOKEN_SECRET=concurrency-test-internal-token-secret"})
 @ActiveProfiles("test")
 @Import(MySqlContainerConfig.class)
