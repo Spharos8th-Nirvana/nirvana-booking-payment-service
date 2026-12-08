@@ -19,6 +19,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -171,6 +172,45 @@ class BookingPlacedPaymentTest {
 		assertThat(prepare(event, "first").transaction().status()).isEqualTo(TransactionStatus.APPROVING);
 	}
 
+	@ParameterizedTest
+	@EnumSource(value = TransactionStatus.class, names = {"READY", "FAILED", "EXPIRED", "CANCELED"})
+	void 진행_중이거나_성공한_결제가_없으면_이전_거래와_다른_수단으로_준비할_수_있다(TransactionStatus status) {
+		var event = bookingPlaced();
+		listener.onBookingEvent(JsonMapper.builder().build().writeValueAsString(event));
+		var previous = prepare(event, "first").transaction();
+		changeAttempt(previous, PaymentMethod.VIRTUAL_ACCOUNT, status);
+
+		var next = prepare(event, "second").transaction();
+
+		assertThat(next.method()).isEqualTo(PaymentMethod.CARD);
+		assertThat(next.status()).isEqualTo(TransactionStatus.READY);
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = TransactionStatus.class, names = {"APPROVING", "UNKNOWN", "WAITING_DEPOSIT", "SUCCEEDED"})
+	void 진행_중이거나_성공한_결제와_수단이_다르면_거절한다(TransactionStatus status) {
+		var event = bookingPlaced();
+		listener.onBookingEvent(JsonMapper.builder().build().writeValueAsString(event));
+		var previous = prepare(event, "first").transaction();
+		changeAttempt(previous, PaymentMethod.VIRTUAL_ACCOUNT, status);
+
+		assertThatThrownBy(() -> prepare(event, "second"))
+			.isInstanceOfSatisfying(BusinessException.class,
+				error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.PAYMENT_METHOD_MISMATCH));
+	}
+
+	@Test
+	void READY_카드_거래만_있으면_다른_수단_요청은_수단_불일치로_막지_않는다() {
+		var event = bookingPlaced();
+		listener.onBookingEvent(JsonMapper.builder().build().writeValueAsString(event));
+		prepare(event, "first");
+
+		assertThatThrownBy(() -> payments.prepare(event.payload().bookingUuid(), event.payload().userUuid(),
+			PaymentMethod.VIRTUAL_ACCOUNT, "second"))
+			.isInstanceOfSatisfying(BusinessException.class,
+				error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.PAYMENT_METHOD_UNAVAILABLE));
+	}
+
 	@Test
 	void 다른_키의_동시_준비는_최종적으로_READY_한_건만_남긴다() throws Exception {
 		var event = bookingPlaced();
@@ -292,6 +332,11 @@ class BookingPlacedPaymentTest {
 		var event = bookingPlaced();
 		listener.onBookingEvent(JsonMapper.builder().build().writeValueAsString(event));
 		return prepare(event, "refund-test").transaction();
+	}
+
+	private void changeAttempt(PaymentTransaction attempt, PaymentMethod method, TransactionStatus status) {
+		jdbc.update("UPDATE nirvana_payment.paymentTransactions SET method = ?, status = ? WHERE uuid = ?",
+			method.name(), status.name(), attempt.uuid().toString());
 	}
 
 	private void markSucceeded(PaymentTransaction attempt) {
