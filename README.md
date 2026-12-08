@@ -114,21 +114,63 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 | --- | --- | --- |
 | `nirvana.booking.booking-lifecycle` | 예약 | 결제 (`payment-booking-lifecycle`) |
 | `nirvana.payment.payment-succeeded` | 결제 | 예약 (`booking-payment-confirmation`) |
+| `nirvana.program.schedule-lifecycle` | Program | 예약 (`booking-schedule-inventory`) |
+| `nirvana.program.program-upserted` | Program | 예약 (`booking-program-reference`) |
+| `nirvana.temple.temple-upserted` | Temple | 예약 (`booking-temple-gate`) |
 | `nirvana.dlt.payment-booking-lifecycle` | 결제 수신 실패 | 담당자 확인 |
 | `nirvana.dlt.booking-payment-confirmation` | 예약 수신 실패 | 담당자 확인 |
+| `nirvana.dlt.booking-schedule-inventory` | 회차 이벤트 수신 실패 | 담당자 확인 |
+| `nirvana.dlt.booking-program-reference` | 프로그램 사본 수신 실패 | 담당자 확인 |
+| `nirvana.dlt.booking-temple-gate` | 사찰 사본 수신 실패 | 담당자 확인 |
 
 - 소비 실패(K-15·16): 형식 오류(JSON 아님, 필수 필드 누락, 키와 payload 불일치, 모르는 schemaVersion)와 환불 접수 거절은 재시도 없이 DLT로 보냅니다. 그 밖의 오류는 1초부터 2배씩, 최대 60초 간격으로 누적 10분 재시도한 뒤 DLT로 보냅니다. DLT 이름은 `nirvana.dlt.{컨슈머 그룹}`, 파티션은 원본과 같습니다.
 - 원인을 해결한 뒤 DLT 메시지를 원본 토픽에 다시 보내면 됩니다. eventId가 같으므로 중복 처리에 안전합니다.
 - 그룹 이름은 `booking-payment.events.booking-group`, `booking-payment.events.payment-group`(환경변수 `BOOKING_PAYMENT_EVENTS_BOOKING_GROUP`, `BOOKING_PAYMENT_EVENTS_PAYMENT_GROUP`)로 바꿀 수 있습니다.
+  회차·프로그램·사찰 그룹은 `booking-payment.events.schedule-inventory-group`, `program-reference-group`, `temple-gate-group`으로, 토픽은 `booking-payment.events.topics.schedule-lifecycle`, `program-upserted`, `temple-upserted`로 바꿀 수 있습니다.
 
 로컬 토픽 생성 예시(`apache/kafka` 이미지, 복제 수는 브로커 수에 맞춥니다):
 
 ```bash
 for topic in nirvana.booking.booking-lifecycle nirvana.payment.payment-succeeded \
-  nirvana.dlt.payment-booking-lifecycle nirvana.dlt.booking-payment-confirmation; do
+  nirvana.program.schedule-lifecycle nirvana.program.program-upserted nirvana.temple.temple-upserted \
+  nirvana.dlt.payment-booking-lifecycle nirvana.dlt.booking-payment-confirmation \
+  nirvana.dlt.booking-schedule-inventory nirvana.dlt.booking-program-reference nirvana.dlt.booking-temple-gate; do
   docker exec msa-kafka-1 /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 \
     --create --if-not-exists --topic "$topic" --partitions 3 --replication-factor 1
 done
+```
+
+### 회차·프로그램·사찰 이벤트 수신 (BK-48)
+
+모두 봉투 형식(K-01)이고 레코드 키는 대상 UUID입니다. 키와 payload의 UUID가 다르거나 필수 필드가 없으면 형식 오류로 바로 DLT에 갑니다. 처리한 eventId는 업무 변경과 같은 트랜잭션에서 `processedEvents`에 기록해 한 번만 반영합니다(K-14).
+
+| eventType | 반영 |
+| --- | --- |
+| `ScheduleCreated` | `scheduleInventory` 행이 없을 때만 만듭니다(예약 좌석 0). 이미 있으면 그대로 둡니다. `endsAt`(UTC, 선택)은 회차 종료 시각으로 저장합니다 |
+| `ScheduleCapacityChanged` | 정원 = max(저장값, 받은 값). 늘었으면 커밋 뒤 Redis 남은 좌석 키를 지웁니다. 재고 행이 아직 없으면 일시 오류로 재시도하고, 10분 뒤 DLT로 갑니다(생성 뒤 DLT에서 다시 보냅니다) |
+| `ScheduleSaleStatusChanged`, 그 밖 | 무시합니다(`bookable`·`saleVersion` 미사용, D-16) |
+| `ProgramUpserted` | `programReferences`를 없으면 만들고, 받은 `sourceVersion`이 저장값보다 클 때만 덮어씁니다(K-17). `updatedAt`은 봉투 `occurredAt` |
+| `TempleUpserted` | `templeGates`를 같은 규칙으로 갱신합니다. `TempleStatusChanged`는 구독하지 않습니다(D-15) |
+
+payload 예시(봉투의 `payload` 칸):
+
+```json
+{"scheduleUuid": "44444444-0000-0000-0000-000000000001", "programUuid": "22222222-0000-0000-0000-000000000001",
+ "templeUuid": "11111111-0000-0000-0000-000000000001", "startDate": "2027-01-05", "capacity": 20,
+ "bookable": true, "saleVersion": 1, "endsAt": "2027-01-06T03:00:00Z"}
+{"scheduleUuid": "44444444-0000-0000-0000-000000000001", "capacity": 30}
+{"programUuid": "22222222-0000-0000-0000-000000000001", "templeUuid": "11111111-0000-0000-0000-000000000001",
+ "templeName": "봉은사", "name": "산사의 하루", "category": "DAY", "adultPrice": 30000, "youthPrice": 20000,
+ "status": "ACTIVE", "adminSuspended": false, "sourceVersion": 3}
+{"templeUuid": "11111111-0000-0000-0000-000000000001", "ownerOperatorUuid": "33333333-0000-0000-0000-000000000001", "name": "봉은사",
+ "status": "ACTIVE", "statusChanging": false, "maxConcurrentCapacity": 40, "sourceVersion": 5}
+```
+
+`scheduleInventory.endsAt` 컬럼이 없는 기존 DB에는 배포 전에 `db/migrations/V003__schedule_inventory_ends_at.sql`을 적용합니다. local 프로필은 `ddl-auto: validate`라 컬럼이 없으면 앱이 뜨지 않습니다.
+
+```sql
+ALTER TABLE nirvana_booking.scheduleInventory
+    ADD COLUMN endsAt DATETIME NULL COMMENT '회차 종료 시각(UTC). NULL이면 시작일 기준으로 이용완료를 판단' AFTER startDate;
 ```
 
 ### Redis 좌석 선차감 (선택)
