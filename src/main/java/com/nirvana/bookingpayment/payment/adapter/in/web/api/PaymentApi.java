@@ -39,7 +39,7 @@ public interface PaymentApi {
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
 			description = "PAYMENT_TARGET_NOT_READY(결제 대상이 아직 없음, 잠시 후 재시도), "
 				+ "BOOKING_NOT_PAYABLE(결제 기한 지남·결제대기 아님), IDEMPOTENCY_KEY_REUSED(같은 키에 다른 결제 수단), "
-				+ "PAYMENT_METHOD_MISMATCH(처음 고른 수단과 다름), PAYMENT_METHOD_UNAVAILABLE(카드 외 수단), "
+				+ "PAYMENT_METHOD_MISMATCH(진행 중이거나 성공한 결제와 수단이 다름), PAYMENT_METHOD_UNAVAILABLE(카드 외 수단), "
 				+ "PAYMENT_ALREADY_IN_PROGRESS(진행 중·완료된 결제 있음)")
 	})
 	ApiResponse<PreparedResponse> prepare(

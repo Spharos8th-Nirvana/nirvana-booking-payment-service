@@ -45,13 +45,14 @@ class PreparePaymentService implements PreparePaymentUseCase {
 			return new PreparedPayment(attempt, target.orderName());
 		}
 
-		if (payments.findFirstAttempt(bookingUuid).filter(attempt -> attempt.method() != method).isPresent()) {
+		var blocking = payments.findBlockingAttempt(bookingUuid);
+		if (blocking.filter(attempt -> attempt.method() != method).isPresent()) {
 			throw new BusinessException(ErrorCode.PAYMENT_METHOD_MISMATCH);
 		}
 		if (method != PaymentMethod.CARD) {
 			throw new BusinessException(ErrorCode.PAYMENT_METHOD_UNAVAILABLE);
 		}
-		if (payments.hasBlockingAttempt(bookingUuid)) {
+		if (blocking.isPresent()) {
 			throw new BusinessException(ErrorCode.PAYMENT_ALREADY_IN_PROGRESS);
 		}
 

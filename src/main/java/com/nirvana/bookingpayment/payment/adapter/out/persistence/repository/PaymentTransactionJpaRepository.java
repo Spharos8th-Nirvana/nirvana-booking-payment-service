@@ -23,10 +23,7 @@ public interface PaymentTransactionJpaRepository extends JpaRepository<PaymentTr
 	Optional<PaymentTransactionJpaEntity> findByBookingUuidAndIdempotencyKeyAndTransactionType(
 		String bookingUuid, String idempotencyKey, TransactionType type);
 
-	Optional<PaymentTransactionJpaEntity> findFirstByBookingUuidAndTransactionTypeOrderByIdAsc(
-		String bookingUuid, TransactionType type);
-
-	boolean existsByBookingUuidAndTransactionTypeAndStatusIn(
+	Optional<PaymentTransactionJpaEntity> findFirstByBookingUuidAndTransactionTypeAndStatusInOrderByIdAsc(
 		String bookingUuid, TransactionType type, Collection<TransactionStatus> statuses);
 
 	@Modifying
