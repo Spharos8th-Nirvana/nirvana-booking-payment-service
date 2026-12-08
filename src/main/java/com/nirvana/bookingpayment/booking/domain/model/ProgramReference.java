@@ -43,6 +43,11 @@ public class ProgramReference {
 		this.updatedAt = updatedAt;
 	}
 
+	// 운영자 판매 중이고 관리자 중지가 아닐 때만 새 예약을 받는다. (BK-07, PRG-ST-004)
+	public boolean isOnSale() {
+		return status == ProgramReferenceStatus.ACTIVE && !adminSuspended;
+	}
+
 	// 예약 금액 = 성인 수 × 성인가 + 청소년 수 × 청소년가. 클라이언트 금액은 쓰지 않는다. (BK-04, BK-07)
 	public int calculateTotalPrice(int adultCount, int youthCount) {
 		return Math.addExact(Math.multiplyExact(adultCount, adultPrice), Math.multiplyExact(youthCount, youthPrice));
