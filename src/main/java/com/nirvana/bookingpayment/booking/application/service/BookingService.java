@@ -21,6 +21,8 @@ import com.nirvana.bookingpayment.booking.application.port.out.LoadSaleReference
 import com.nirvana.bookingpayment.booking.application.port.out.LoadScheduleInventoryPort;
 import com.nirvana.bookingpayment.booking.application.port.out.ReserveScheduleSeatsPort;
 import com.nirvana.bookingpayment.booking.application.port.out.SaveBookingPort;
+import com.nirvana.bookingpayment.booking.application.port.out.SeatHoldPort;
+import com.nirvana.bookingpayment.booking.application.port.out.SeatHoldResult;
 import com.nirvana.bookingpayment.booking.domain.model.Booking;
 import com.nirvana.bookingpayment.booking.domain.model.BookingNumber;
 import com.nirvana.bookingpayment.booking.domain.model.BookingParticipant;
@@ -46,6 +48,7 @@ public class BookingService implements CreateBookingUseCase, GetBookingQuoteUseC
 	private final LoadScheduleInventoryPort loadScheduleInventoryPort;
 	private final LoadSaleReferencePort loadSaleReferencePort;
 	private final ReserveScheduleSeatsPort reserveScheduleSeatsPort;
+	private final SeatHoldPort seatHoldPort;
 	private final LoadBookingPort loadBookingPort;
 	private final SaveBookingPort saveBookingPort;
 	private final LoadBookingTermsPort loadBookingTermsPort;
@@ -57,7 +60,7 @@ public class BookingService implements CreateBookingUseCase, GetBookingQuoteUseC
 	@Override
 	public Booking createBooking(CreateBookingCommand command) {
 		try {
-			return transactionTemplate.execute(status -> findOrPlaceBooking(command));
+			return placeWithSeatHold(command);
 		} catch (DataIntegrityViolationException exception) {
 			return findByIdempotencyKey(command).orElseThrow(() -> exception);
 		} catch (BusinessException exception) {
@@ -68,9 +71,46 @@ public class BookingService implements CreateBookingUseCase, GetBookingQuoteUseC
 		}
 	}
 
+	// Redis에서 먼저 좌석을 잡고, DB에서 좌석을 쓰지 않고 끝나면(실패·기존 예약 반환) 한 번 되돌린다. (BK-07)
+	private Booking placeWithSeatHold(CreateBookingCommand command) {
+		int headcount = command.calculateHeadcount();
+		// 매진 요청을 DB 앞에서 거르려고 판매 가능 확인보다 먼저 차감한다. 잘못된 요청이 잡은 좌석은 finally에서 되돌린다.
+		SeatHoldResult hold = holdSeats(command.scheduleUuid(), headcount);
+		if (hold == SeatHoldResult.SOLD_OUT) {
+			throw new BusinessException(ErrorCode.SCHEDULE_SEATS_INSUFFICIENT);
+		}
+		boolean seatsReserved = false;
+		try {
+			Placement placement = transactionTemplate.execute(status -> findOrPlaceBooking(command));
+			seatsReserved = placement.seatsReserved();
+			return placement.booking();
+		} finally {
+			if (hold.mayHaveHeld() && !seatsReserved) {
+				seatHoldPort.release(command.scheduleUuid(), headcount);
+			}
+		}
+	}
+
+	// 남은 좌석 값이 없으면 DB 값(정원 - 예약 좌석)으로 채운 뒤 한 번 더 잡는다. 회차가 없으면 DB 확인에 맡긴다. (BK-07)
+	private SeatHoldResult holdSeats(UUID scheduleUuid, int headcount) {
+		SeatHoldResult result = seatHoldPort.tryHold(scheduleUuid, headcount);
+		if (result != SeatHoldResult.NOT_LOADED) {
+			return result;
+		}
+		Optional<ScheduleInventory> inventory = loadScheduleInventoryPort.findByScheduleUuid(scheduleUuid);
+		if (inventory.isEmpty()) {
+			return SeatHoldResult.SKIPPED;
+		}
+		seatHoldPort.loadRemainingSeats(scheduleUuid, inventory.get().calculateRemainingSeats());
+		SeatHoldResult retried = seatHoldPort.tryHold(scheduleUuid, headcount);
+		return retried == SeatHoldResult.NOT_LOADED ? SeatHoldResult.SKIPPED : retried;
+	}
+
 	// 멱등키로 만든 예약이 있으면 좌석을 다시 차감하지 않고 그 예약을 돌려준다. (BK-07)
-	private Booking findOrPlaceBooking(CreateBookingCommand command) {
-		return findByIdempotencyKey(command).orElseGet(() -> placeBooking(command));
+	private Placement findOrPlaceBooking(CreateBookingCommand command) {
+		return findByIdempotencyKey(command)
+			.map(existing -> new Placement(existing, false))
+			.orElseGet(() -> new Placement(placeBooking(command), true));
 	}
 
 	// 같은 키로 만든 예약이 있으면 내용이 같은지 확인한 뒤 돌려준다. 다르면 409다. (BK-07)
@@ -191,6 +231,9 @@ public class BookingService implements CreateBookingUseCase, GetBookingQuoteUseC
 			.refundPolicySnapshot(policy.getRules())
 			.placedAt(placedAt)
 			.build();
+	}
+
+	private record Placement(Booking booking, boolean seatsReserved) {
 	}
 
 	private record SaleReferences(ScheduleInventory inventory, ProgramReference program, PolicyReference policy) {
