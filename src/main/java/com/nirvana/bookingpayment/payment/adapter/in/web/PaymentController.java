@@ -1,6 +1,5 @@
 package com.nirvana.bookingpayment.payment.adapter.in.web;
 
-import java.time.LocalDateTime;
 import java.util.UUID;
 
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -22,26 +21,26 @@ import com.nirvana.internalauth.RequireAccountType;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
 import com.nirvana.bookingpayment.global.response.ApiResponse;
+import com.nirvana.bookingpayment.payment.adapter.in.web.api.PaymentApi;
+import com.nirvana.bookingpayment.payment.adapter.in.web.dto.ConfirmRequest;
+import com.nirvana.bookingpayment.payment.adapter.in.web.dto.ConfirmResponse;
+import com.nirvana.bookingpayment.payment.adapter.in.web.dto.PaymentDetail;
+import com.nirvana.bookingpayment.payment.adapter.in.web.dto.PrepareRequest;
+import com.nirvana.bookingpayment.payment.adapter.in.web.dto.PreparedResponse;
 import com.nirvana.bookingpayment.payment.application.port.in.ApproveCardPaymentUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.GetPaymentDetailUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.ListBookingPaymentsUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.PreparePaymentUseCase;
-import com.nirvana.bookingpayment.payment.domain.enums.PaymentMethod;
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
 
-import io.swagger.v3.oas.annotations.Parameter;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Positive;
-import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 
 @RestController
 @RequestMapping("/api/v1")
 @RequiredArgsConstructor
 @EnableConfigurationProperties(PaymentWindowProperties.class)
-class PaymentController {
+class PaymentController implements PaymentApi {
 
 	private final PreparePaymentUseCase preparePayment;
 	private final GetPaymentDetailUseCase getPaymentDetail;
@@ -49,11 +48,12 @@ class PaymentController {
 	private final ApproveCardPaymentUseCase approveCardPayment;
 	private final PaymentWindowProperties window;
 
+	@Override
 	@PostMapping("/bookings/{bookingUuid}/payments")
 	@RequireAccountType(AccountType.USER)
 	@ResponseStatus(HttpStatus.CREATED)
-	ApiResponse<PreparedResponse> prepare(@PathVariable UUID bookingUuid,
-		@Parameter(hidden = true) @LoginAccount CurrentAccount account,
+	public ApiResponse<PreparedResponse> prepare(@PathVariable UUID bookingUuid,
+		@LoginAccount CurrentAccount account,
 		@RequestHeader("Idempotency-Key") String key, @Valid @RequestBody PrepareRequest request) {
 		if (key.isBlank() || key.length() > 100) {
 			throw new BusinessException(ErrorCode.VALIDATION_FAILED);
@@ -67,29 +67,32 @@ class PaymentController {
 	}
 
 	// 토스 결제창 성공 URL로 받은 값으로 승인한다. 값은 서버 저장값과 대조한 뒤에만 토스로 보낸다.
+	@Override
 	@PostMapping("/payments/{paymentUuid}/confirm")
 	@RequireAccountType(AccountType.USER)
-	ApiResponse<ConfirmResponse> confirm(@PathVariable UUID paymentUuid,
-		@Parameter(hidden = true) @LoginAccount CurrentAccount account, @Valid @RequestBody ConfirmRequest request) {
+	public ApiResponse<ConfirmResponse> confirm(@PathVariable UUID paymentUuid,
+		@LoginAccount CurrentAccount account, @Valid @RequestBody ConfirmRequest request) {
 		var result = approveCardPayment.approve(new ApproveCardPaymentUseCase.Command(paymentUuid,
 			account.accountId(), request.paymentKey(), request.orderId(), request.amount()));
 		return ApiResponse.success(new ConfirmResponse(result.paymentUuid(), result.status()));
 	}
 
+	@Override
 	@GetMapping("/payments/{paymentUuid}")
 	@RequireAccountType({AccountType.USER, AccountType.ADMIN})
-	ApiResponse<PaymentDetail> detail(@PathVariable UUID paymentUuid,
-		@Parameter(hidden = true) @LoginAccount CurrentAccount account) {
+	public ApiResponse<PaymentDetail> detail(@PathVariable UUID paymentUuid,
+		@LoginAccount CurrentAccount account) {
 		var payment = getPaymentDetail.getPayment(paymentUuid, account.accountId(),
 			canReadAsAdmin(account));
 		return ApiResponse.success(new PaymentDetail(payment.uuid(), payment.bookingUuid(), payment.method(),
 			payment.amount(), payment.status(), payment.approvedAt()));
 	}
 
+	@Override
 	@GetMapping("/bookings/{bookingUuid}/payments")
 	@RequireAccountType({AccountType.USER, AccountType.ADMIN})
-	ApiResponse<ListBookingPaymentsUseCase.TransactionList> list(@PathVariable UUID bookingUuid,
-		@Parameter(hidden = true) @LoginAccount CurrentAccount account, Pageable pageable) {
+	public ApiResponse<ListBookingPaymentsUseCase.TransactionList> list(@PathVariable UUID bookingUuid,
+		@LoginAccount CurrentAccount account, Pageable pageable) {
 		return ApiResponse.success(listBookingPayments.list(bookingUuid, account.accountId(),
 			canReadAsAdmin(account), pageable.getPageNumber(), pageable.getPageSize()));
 	}
@@ -99,24 +102,5 @@ class PaymentController {
 			throw new BusinessException(ErrorCode.FORBIDDEN);
 		}
 		return account.accountType() == AccountType.ADMIN;
-	}
-
-	record PrepareRequest(@NotNull PaymentMethod method) {
-	}
-
-	record ConfirmRequest(@NotBlank @Size(max = 200) String paymentKey, @NotBlank @Size(max = 64) String orderId,
-		@NotNull @Positive Integer amount) {
-	}
-
-	record ConfirmResponse(UUID paymentUuid, TransactionStatus status) {
-	}
-
-	record PreparedResponse(UUID paymentUuid, UUID bookingUuid, String orderId, int amount, PaymentMethod method,
-		TransactionStatus status, LocalDateTime paymentExpiresAt, String orderName, UUID customerKey,
-		String successUrl, String failUrl) {
-	}
-
-	record PaymentDetail(UUID paymentUuid, UUID bookingUuid, PaymentMethod method, int amount,
-		TransactionStatus status, LocalDateTime approvedAt) {
 	}
 }
