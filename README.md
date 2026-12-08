@@ -98,13 +98,38 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 
 ### 결제·환불 이벤트
 
-- 결제는 `BOOKING_LIFECYCLE_TOPIC`에서 예약 신청·취소·확정 실패를 수신합니다. 결제 성공은 `payment.events`에 발행합니다.
+- 결제는 `BOOKING_LIFECYCLE_TOPIC`에서 예약 신청·취소·확정 실패를 수신합니다. 결제 성공은 `nirvana.payment.payment-succeeded`에 봉투 형식(K-01)으로 발행하고, 예약이 받아 확정합니다.
 - 두 스키마에 팀 DDL의 `outboxEvents`, `processedEvents`를 적용합니다. 기존 환경을 전환할 때는 예약 쓰기를 일시 중지하고
   `db/migrations/V001__booking_payment_targets.sql`과 `db/migrations/V002__payment_approving_status.sql`을 순서대로 적용합니다.
   마이그레이션 실행 계정에는 두 스키마의 테이블 접근 권한이 필요합니다.
 - `BOOKING_PAYMENT_EVENTS_ENABLED=false`는 결제 이벤트 발행과 예약·결제 간 이벤트 수신을 끕니다.
   예약 outbox 발행기는 `OUTBOX_DISPATCH_ENABLED`로 제어합니다.
 - 카드 환불 실행과 재확인 작업은 `payment.refund.worker.enabled=true`로 활성화합니다.
+
+### Kafka 토픽·컨슈머 그룹·DLT
+
+팀 규칙상 브로커의 토픽 자동 생성은 끄므로(K-10) 아래 토픽을 미리 만들어 둡니다. 파티션 3개, 복제 수는 로컬 1·공용 서버 3, 보존 7일(DLT 14일). 생성 주체(인프라 스크립트 또는 서비스)는 팀에서 정하는 중입니다.
+
+| 토픽 | 발행 | 수신 (컨슈머 그룹) |
+| --- | --- | --- |
+| `nirvana.booking.booking-lifecycle` | 예약 | 결제 (`payment-booking-lifecycle`) |
+| `nirvana.payment.payment-succeeded` | 결제 | 예약 (`booking-payment-confirmation`) |
+| `nirvana.dlt.payment-booking-lifecycle` | 결제 수신 실패 | 담당자 확인 |
+| `nirvana.dlt.booking-payment-confirmation` | 예약 수신 실패 | 담당자 확인 |
+
+- 소비 실패(K-15·16): 형식 오류(JSON 아님, 필수 필드 누락, 키와 payload 불일치, 모르는 schemaVersion)와 환불 접수 거절은 재시도 없이 DLT로 보냅니다. 그 밖의 오류는 1초부터 2배씩, 최대 60초 간격으로 누적 10분 재시도한 뒤 DLT로 보냅니다. DLT 이름은 `nirvana.dlt.{컨슈머 그룹}`, 파티션은 원본과 같습니다.
+- 원인을 해결한 뒤 DLT 메시지를 원본 토픽에 다시 보내면 됩니다. eventId가 같으므로 중복 처리에 안전합니다.
+- 그룹 이름은 `booking-payment.events.booking-group`, `booking-payment.events.payment-group`(환경변수 `BOOKING_PAYMENT_EVENTS_BOOKING_GROUP`, `BOOKING_PAYMENT_EVENTS_PAYMENT_GROUP`)로 바꿀 수 있습니다.
+
+로컬 토픽 생성 예시(`apache/kafka` 이미지, 복제 수는 브로커 수에 맞춥니다):
+
+```bash
+for topic in nirvana.booking.booking-lifecycle nirvana.payment.payment-succeeded \
+  nirvana.dlt.payment-booking-lifecycle nirvana.dlt.booking-payment-confirmation; do
+  docker exec msa-kafka-1 /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 \
+    --create --if-not-exists --topic "$topic" --partitions 3 --replication-factor 1
+done
+```
 
 ### Redis 좌석 선차감 (선택)
 
