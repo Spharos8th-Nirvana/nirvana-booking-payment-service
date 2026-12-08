@@ -11,6 +11,10 @@ public final class EventTopics {
 	public static final String SCHEDULE_LIFECYCLE =
 		"${booking-payment.events.topics.schedule-lifecycle:nirvana.program.schedule-lifecycle}";
 
+	// 프로그램 사본(ProgramUpserted). Program이 발행하고 예약이 받는다.
+	public static final String PROGRAM_UPSERTED =
+		"${booking-payment.events.topics.program-upserted:nirvana.program.program-upserted}";
+
 	private EventTopics() {
 	}
 }

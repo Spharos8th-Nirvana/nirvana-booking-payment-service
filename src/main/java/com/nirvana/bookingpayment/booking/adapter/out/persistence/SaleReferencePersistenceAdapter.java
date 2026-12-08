@@ -8,16 +8,17 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 import com.nirvana.bookingpayment.booking.application.port.out.LoadSaleReferencePort;
+import com.nirvana.bookingpayment.booking.application.port.out.SaveSaleReferencePort;
 import com.nirvana.bookingpayment.booking.domain.model.PolicyReference;
 import com.nirvana.bookingpayment.booking.domain.model.ProgramReference;
 import com.nirvana.bookingpayment.booking.domain.model.TempleGate;
 
 import lombok.RequiredArgsConstructor;
 
-// 사찰·가격·환불 규정 사본 조회 포트를 JPA로 구현한다.
+// 사찰·가격·환불 규정 사본 조회와 이벤트 사본 저장 포트를 JPA로 구현한다.
 @Component
 @RequiredArgsConstructor
-public class SaleReferencePersistenceAdapter implements LoadSaleReferencePort {
+public class SaleReferencePersistenceAdapter implements LoadSaleReferencePort, SaveSaleReferencePort {
 
 	private final TempleGateJpaRepository templeGateJpaRepository;
 	private final ProgramReferenceJpaRepository programReferenceJpaRepository;
@@ -46,5 +47,10 @@ public class SaleReferencePersistenceAdapter implements LoadSaleReferencePort {
 		return templeGateJpaRepository.findAllById(templeUuids).stream()
 			.map(templeGateMapper::toDomain)
 			.toList();
+	}
+
+	@Override
+	public void saveProgramReference(ProgramReference reference) {
+		programReferenceJpaRepository.save(programReferenceMapper.toJpaEntity(reference));
 	}
 }
