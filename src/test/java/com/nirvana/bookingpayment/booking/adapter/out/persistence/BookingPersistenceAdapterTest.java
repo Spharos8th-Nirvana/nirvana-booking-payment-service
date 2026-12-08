@@ -14,9 +14,6 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 
 import com.nirvana.bookingpayment.booking.domain.model.Booking;
 import com.nirvana.bookingpayment.booking.domain.model.BookingParticipant;
@@ -60,78 +57,6 @@ class BookingPersistenceAdapterTest {
 			.get().extracting(Booking::getUuid).isEqualTo(saved.getUuid());
 		assertThat(adapter.findByIdempotencyKey(USER_UUID, "key-2")).isEmpty();
 		assertThat(adapter.findByIdempotencyKey(UUID.randomUUID(), "key-1")).isEmpty();
-	}
-
-	@Test
-	void 본인_예약만_UUID로_찾는다() {
-		Booking saved = adapter.save(placeBooking("key-1"));
-		entityManager.clear();
-
-		assertThat(adapter.findOwnedBooking(saved.getUuid(), USER_UUID))
-			.get().extracting(Booking::getId).isEqualTo(saved.getId());
-		assertThat(adapter.findOwnedBooking(saved.getUuid(), UUID.randomUUID())).isEmpty();
-		assertThat(adapter.findOwnedBooking(UUID.randomUUID(), USER_UUID)).isEmpty();
-	}
-
-	@Test
-	void 본인_예약만_최신_신청순으로_페이지_조회하고_클라이언트_정렬은_무시한다() {
-		Booking first = adapter.save(placeBooking("key-1"));
-		Booking second = adapter.save(placeBooking("key-2"));
-		Booking third = adapter.save(placeBooking("key-3"));
-		adapter.save(placeBooking(UUID.randomUUID(), "key-1"));
-		entityManager.flush();
-		entityManager.clear();
-
-		Page<Booking> page = adapter.listOwnedBookings(USER_UUID, null,
-			PageRequest.of(0, 2, Sort.by(Sort.Direction.ASC, "id")));
-
-		assertThat(page.getContent()).extracting(Booking::getUuid)
-			.containsExactly(third.getUuid(), second.getUuid());
-		assertThat(page.getTotalElements()).isEqualTo(3);
-		assertThat(page.getTotalPages()).isEqualTo(2);
-		assertThat(adapter.listOwnedBookings(USER_UUID, null, PageRequest.of(1, 2)).getContent())
-			.extracting(Booking::getUuid).containsExactly(first.getUuid());
-	}
-
-	@Test
-	void 상태를_주면_그_상태의_본인_예약만_조회한다() {
-		adapter.save(placeBooking("key-1"));
-		entityManager.flush();
-		entityManager.clear();
-
-		assertThat(adapter.listOwnedBookings(USER_UUID, BookingStatus.PENDING_PAYMENT, PageRequest.of(0, 20)))
-			.hasSize(1);
-		assertThat(adapter.listOwnedBookings(USER_UUID, BookingStatus.CONFIRMED, PageRequest.of(0, 20)))
-			.isEmpty();
-	}
-
-	@Test
-	void 참가자는_입력_순서대로_상태_이력은_오래된_순으로_시각과_함께_읽는다() {
-		Long bookingId = adapter.save(placeBooking("key-1")).getId();
-		Long otherBookingId = adapter.save(placeBooking("key-2")).getId();
-		adapter.saveParticipants(List.of(
-			BookingParticipant.create(bookingId, true, "홍길동", 30, Gender.MALE, null, null, null,
-				ParticipantType.ADULT, 80_000),
-			BookingParticipant.create(bookingId, false, "홍길순", 15, Gender.FEMALE, null, null, null,
-				ParticipantType.YOUTH, 50_000),
-			BookingParticipant.create(otherBookingId, true, "김철수", 40, Gender.MALE, null, null, null,
-				ParticipantType.ADULT, 80_000)));
-		adapter.saveStatusHistory(
-			BookingStatusHistory.record(bookingId, BookingStatus.PENDING_PAYMENT, UpdateByType.USER, USER_UUID, null));
-		adapter.saveStatusHistory(
-			BookingStatusHistory.record(bookingId, BookingStatus.CANCELED, UpdateByType.SYSTEM, null, "EXPIRED"));
-		entityManager.flush();
-		entityManager.clear();
-
-		assertThat(adapter.listParticipants(bookingId)).extracting(BookingParticipant::getName)
-			.containsExactly("홍길동", "홍길순");
-		assertThat(adapter.listStatusHistories(bookingId))
-			.extracting(BookingStatusHistory::getStatus, BookingStatusHistory::getChangeReason)
-			.containsExactly(
-				tuple(BookingStatus.PENDING_PAYMENT, null),
-				tuple(BookingStatus.CANCELED, "EXPIRED"));
-		assertThat(adapter.listStatusHistories(bookingId)).allSatisfy(
-			history -> assertThat(history.getCreatedAt()).isNotNull());
 	}
 
 	@Test
@@ -182,14 +107,10 @@ class BookingPersistenceAdapterTest {
 	}
 
 	private Booking placeBooking(String idempotencyKey) {
-		return placeBooking(USER_UUID, idempotencyKey);
-	}
-
-	private Booking placeBooking(UUID userUuid, String idempotencyKey) {
 		return Booking.placeBuilder()
 			.bookingNumber("BK20270105ABCD2345")
 			.scheduleUuid(UUID.randomUUID())
-			.userUuid(userUuid)
+			.userUuid(USER_UUID)
 			.programUuid(UUID.randomUUID())
 			.templeUuid(UUID.randomUUID())
 			.programTitle("템플스테이")

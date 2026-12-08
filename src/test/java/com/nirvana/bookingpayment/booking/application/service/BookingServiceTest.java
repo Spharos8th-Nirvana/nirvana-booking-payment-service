@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.BDDMockito.willThrow;
@@ -40,8 +39,6 @@ import com.nirvana.bookingpayment.booking.application.port.out.LoadSaleReference
 import com.nirvana.bookingpayment.booking.application.port.out.LoadScheduleInventoryPort;
 import com.nirvana.bookingpayment.booking.application.port.out.ReserveScheduleSeatsPort;
 import com.nirvana.bookingpayment.booking.application.port.out.SaveBookingPort;
-import com.nirvana.bookingpayment.booking.application.port.out.SeatHoldPort;
-import com.nirvana.bookingpayment.booking.application.port.out.SeatHoldResult;
 import com.nirvana.bookingpayment.booking.domain.model.Booking;
 import com.nirvana.bookingpayment.booking.domain.model.BookingParticipant;
 import com.nirvana.bookingpayment.booking.domain.model.BookingStatus;
@@ -61,7 +58,6 @@ import com.nirvana.bookingpayment.booking.domain.model.TempleGateStatus;
 import com.nirvana.bookingpayment.booking.domain.model.UpdateByType;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
-import com.nirvana.bookingpayment.global.outbox.OutboxEventRecorder;
 
 // 고정 Clock과 가짜 포트로 예약 신청 순서와 거절 조건을 확인한다. DB 없이 돈다.
 class BookingServiceTest {
@@ -81,11 +77,9 @@ class BookingServiceTest {
 	private LoadScheduleInventoryPort loadScheduleInventoryPort;
 	private LoadSaleReferencePort loadSaleReferencePort;
 	private ReserveScheduleSeatsPort reserveScheduleSeatsPort;
-	private SeatHoldPort seatHoldPort;
 	private LoadBookingPort loadBookingPort;
 	private SaveBookingPort saveBookingPort;
 	private LoadBookingTermsPort loadBookingTermsPort;
-	private OutboxEventRecorder outboxEventRecorder;
 	private BookingService service;
 
 	@BeforeEach
@@ -93,15 +87,12 @@ class BookingServiceTest {
 		loadScheduleInventoryPort = mock(LoadScheduleInventoryPort.class);
 		loadSaleReferencePort = mock(LoadSaleReferencePort.class);
 		reserveScheduleSeatsPort = mock(ReserveScheduleSeatsPort.class);
-		seatHoldPort = mock(SeatHoldPort.class);
 		loadBookingPort = mock(LoadBookingPort.class);
 		saveBookingPort = mock(SaveBookingPort.class);
 		loadBookingTermsPort = mock(LoadBookingTermsPort.class);
-		outboxEventRecorder = mock(OutboxEventRecorder.class);
 		TransactionTemplate transactionTemplate = new TransactionTemplate(mock(PlatformTransactionManager.class));
 		service = new BookingService(loadScheduleInventoryPort, loadSaleReferencePort, reserveScheduleSeatsPort,
-			seatHoldPort, loadBookingPort, saveBookingPort, loadBookingTermsPort, outboxEventRecorder, transactionTemplate,
-			FIXED_CLOCK);
+			loadBookingPort, saveBookingPort, loadBookingTermsPort, transactionTemplate, FIXED_CLOCK);
 		given(loadBookingPort.findByIdempotencyKey(USER_UUID, "key-1")).willReturn(Optional.empty());
 		given(loadBookingTermsPort.listActiveForProgram(PROGRAM_UUID))
 			.willReturn(List.of(REQUIRED_TERMS, OPTIONAL_TERMS));
@@ -111,7 +102,6 @@ class BookingServiceTest {
 		given(loadSaleReferencePort.findProgramReference(PROGRAM_UUID)).willReturn(Optional.of(program()));
 		given(loadSaleReferencePort.findPolicyReference(TEMPLE_UUID)).willReturn(Optional.of(policy()));
 		given(reserveScheduleSeatsPort.reserveSeats(SCHEDULE_UUID, 3)).willReturn(true);
-		given(seatHoldPort.tryHold(any(), anyInt())).willReturn(SeatHoldResult.SKIPPED);
 		given(saveBookingPort.save(any())).willAnswer(invocation -> withId(invocation.getArgument(0)));
 	}
 
@@ -137,29 +127,11 @@ class BookingServiceTest {
 	}
 
 	@Test
-	void 예약_신청은_BookingPlaced를_예약_UUID_사용자_금액_만료_시각_상품명으로_기록한다() {
-		Booking booking = service.createBooking(command(2, 1));
-
-		verify(outboxEventRecorder).record("BOOKING", booking.getUuid(), "BookingPlaced",
-			new BookingPlacedPayload(booking.getUuid(), USER_UUID, 2 * 80_000 + 50_000, "2027-01-05T04:00:00Z",
-				"주말 템플스테이"));
-	}
-
-	@Test
 	void 좌석_차감이_0줄이면_SCHEDULE_SEATS_INSUFFICIENT로_거절하고_저장하지_않는다() {
 		given(reserveScheduleSeatsPort.reserveSeats(SCHEDULE_UUID, 3)).willReturn(false);
 
 		assertErrorCode(() -> service.createBooking(command(2, 1)), ErrorCode.SCHEDULE_SEATS_INSUFFICIENT);
 		verify(saveBookingPort, never()).save(any());
-		verify(outboxEventRecorder, never()).record(any(), any(), any(), any());
-	}
-
-	@Test
-	void 예약_저장이_실패하면_BookingPlaced를_기록하지_않는다() {
-		willThrow(new IllegalStateException("DB 오류")).given(saveBookingPort).save(any());
-
-		assertThatThrownBy(() -> service.createBooking(command(2, 1))).isInstanceOf(IllegalStateException.class);
-		verify(outboxEventRecorder, never()).record(any(), any(), any(), any());
 	}
 
 	@Test
@@ -178,13 +150,10 @@ class BookingServiceTest {
 	}
 
 	@Test
-	void 회차_bookable이_false여도_다른_판매_조건이_맞으면_신청한다() {
+	void 회차가_판매_중지면_SCHEDULE_NOT_BOOKABLE로_거절한다() {
 		given(loadScheduleInventoryPort.findByScheduleUuid(SCHEDULE_UUID)).willReturn(Optional.of(inventory(false)));
 
-		Booking booking = service.createBooking(command(2, 1));
-
-		assertThat(booking.getStatus()).isEqualTo(BookingStatus.PENDING_PAYMENT);
-		verify(reserveScheduleSeatsPort).reserveSeats(SCHEDULE_UUID, 3);
+		assertRejectedBeforeReserve(ErrorCode.SCHEDULE_NOT_BOOKABLE);
 	}
 
 	@Test
@@ -206,22 +175,6 @@ class BookingServiceTest {
 	@Test
 	void 사찰_사본이_없으면_SCHEDULE_NOT_BOOKABLE로_거절한다() {
 		given(loadSaleReferencePort.findTempleGate(TEMPLE_UUID)).willReturn(Optional.empty());
-
-		assertRejectedBeforeReserve(ErrorCode.SCHEDULE_NOT_BOOKABLE);
-	}
-
-	@Test
-	void 프로그램이_판매_중지면_SCHEDULE_NOT_BOOKABLE로_거절한다() {
-		given(loadSaleReferencePort.findProgramReference(PROGRAM_UUID))
-			.willReturn(Optional.of(program(ProgramReferenceStatus.SUSPENDED, false)));
-
-		assertRejectedBeforeReserve(ErrorCode.SCHEDULE_NOT_BOOKABLE);
-	}
-
-	@Test
-	void 프로그램이_관리자_중지면_SCHEDULE_NOT_BOOKABLE로_거절한다() {
-		given(loadSaleReferencePort.findProgramReference(PROGRAM_UUID))
-			.willReturn(Optional.of(program(ProgramReferenceStatus.ACTIVE, true)));
 
 		assertRejectedBeforeReserve(ErrorCode.SCHEDULE_NOT_BOOKABLE);
 	}
@@ -333,7 +286,6 @@ class BookingServiceTest {
 		verify(reserveScheduleSeatsPort, times(1)).reserveSeats(SCHEDULE_UUID, 3);
 		verify(saveBookingPort, times(1)).save(any());
 		verify(saveBookingPort, times(1)).saveStatusHistory(any());
-		verify(outboxEventRecorder, times(1)).record(eq("BOOKING"), eq(first.getUuid()), eq("BookingPlaced"), any());
 	}
 
 	@Test
@@ -377,7 +329,6 @@ class BookingServiceTest {
 		assertThat(service.createBooking(command(2, 1))).isSameAs(existing);
 		verifyNoInteractions(reserveScheduleSeatsPort);
 		verify(saveBookingPort, never()).save(any());
-		verifyNoInteractions(outboxEventRecorder);
 	}
 
 	@Test
@@ -428,126 +379,6 @@ class BookingServiceTest {
 	}
 
 	@Test
-	void Redis가_매진이면_DB_좌석_차감과_저장_없이_SCHEDULE_SEATS_INSUFFICIENT로_거절한다() {
-		given(seatHoldPort.tryHold(SCHEDULE_UUID, 3)).willReturn(SeatHoldResult.SOLD_OUT);
-
-		assertErrorCode(() -> service.createBooking(command(2, 1)), ErrorCode.SCHEDULE_SEATS_INSUFFICIENT);
-		verifyNoInteractions(reserveScheduleSeatsPort, saveBookingPort, outboxEventRecorder);
-		verify(seatHoldPort, never()).release(any(), anyInt());
-	}
-
-	@Test
-	void Redis가_매진이어도_같은_멱등키로_만든_예약이_있으면_그_예약을_돌려준다() {
-		Booking existing = withId(placedBooking());
-		given(seatHoldPort.tryHold(SCHEDULE_UUID, 3)).willReturn(SeatHoldResult.SOLD_OUT);
-		given(loadBookingPort.findByIdempotencyKey(USER_UUID, "key-1")).willReturn(Optional.of(existing));
-
-		assertThat(service.createBooking(command(2, 1))).isSameAs(existing);
-		verifyNoInteractions(reserveScheduleSeatsPort, saveBookingPort);
-	}
-
-	@Test
-	void Redis에서_잡고_예약에_성공하면_좌석을_되돌리지_않는다() {
-		given(seatHoldPort.tryHold(SCHEDULE_UUID, 3)).willReturn(SeatHoldResult.HELD);
-
-		service.createBooking(command(2, 1));
-
-		verify(reserveScheduleSeatsPort).reserveSeats(SCHEDULE_UUID, 3);
-		verify(seatHoldPort, never()).release(any(), anyInt());
-	}
-
-	@Test
-	void Redis에서_잡은_뒤_DB_좌석이_부족하면_Redis_좌석을_한_번_되돌린다() {
-		given(seatHoldPort.tryHold(SCHEDULE_UUID, 3)).willReturn(SeatHoldResult.HELD);
-		given(reserveScheduleSeatsPort.reserveSeats(SCHEDULE_UUID, 3)).willReturn(false);
-
-		assertErrorCode(() -> service.createBooking(command(2, 1)), ErrorCode.SCHEDULE_SEATS_INSUFFICIENT);
-		verify(seatHoldPort, times(1)).release(SCHEDULE_UUID, 3);
-	}
-
-	@Test
-	void Redis에서_잡은_뒤_약관_검증에_실패하면_Redis_좌석을_한_번_되돌린다() {
-		given(seatHoldPort.tryHold(SCHEDULE_UUID, 3)).willReturn(SeatHoldResult.HELD);
-
-		assertErrorCode(() -> service.createBooking(command(2, 1, List.of())), ErrorCode.REQUIRED_TERMS_NOT_AGREED);
-		verify(seatHoldPort, times(1)).release(SCHEDULE_UUID, 3);
-	}
-
-	@Test
-	void Redis에서_잡은_뒤_UNIQUE_충돌로_먼저_저장된_예약을_돌려주면_Redis_좌석을_한_번_되돌린다() {
-		Booking existing = withId(placedBooking());
-		given(seatHoldPort.tryHold(SCHEDULE_UUID, 3)).willReturn(SeatHoldResult.HELD);
-		given(loadBookingPort.findByIdempotencyKey(USER_UUID, "key-1"))
-			.willReturn(Optional.empty(), Optional.of(existing));
-		willThrow(new DataIntegrityViolationException("UK_bookings_user_idempotency")).given(saveBookingPort).save(any());
-
-		assertThat(service.createBooking(command(2, 1))).isSameAs(existing);
-		verify(seatHoldPort, times(1)).release(SCHEDULE_UUID, 3);
-	}
-
-	@Test
-	void Redis에서_잡았는데_같은_멱등키_예약이_이미_있으면_DB_좌석은_건드리지_않고_Redis_좌석을_되돌린다() {
-		Booking existing = withId(placedBooking());
-		given(seatHoldPort.tryHold(SCHEDULE_UUID, 3)).willReturn(SeatHoldResult.HELD);
-		given(loadBookingPort.findByIdempotencyKey(USER_UUID, "key-1")).willReturn(Optional.of(existing));
-
-		assertThat(service.createBooking(command(2, 1))).isSameAs(existing);
-		verifyNoInteractions(reserveScheduleSeatsPort);
-		verify(seatHoldPort, times(1)).release(SCHEDULE_UUID, 3);
-	}
-
-	@Test
-	void Redis_응답_시간_초과_뒤_DB_좌석이_부족하면_Redis_좌석을_한_번_되돌린다() {
-		given(seatHoldPort.tryHold(SCHEDULE_UUID, 3)).willReturn(SeatHoldResult.UNCERTAIN);
-		given(reserveScheduleSeatsPort.reserveSeats(SCHEDULE_UUID, 3)).willReturn(false);
-
-		assertErrorCode(() -> service.createBooking(command(2, 1)), ErrorCode.SCHEDULE_SEATS_INSUFFICIENT);
-		verify(seatHoldPort, times(1)).release(SCHEDULE_UUID, 3);
-	}
-
-	@Test
-	void Redis_응답_시간_초과_뒤_DB에서_예약에_성공하면_되돌리지_않는다() {
-		given(seatHoldPort.tryHold(SCHEDULE_UUID, 3)).willReturn(SeatHoldResult.UNCERTAIN);
-
-		service.createBooking(command(2, 1));
-
-		verify(reserveScheduleSeatsPort).reserveSeats(SCHEDULE_UUID, 3);
-		verify(seatHoldPort, never()).release(any(), anyInt());
-	}
-
-	@Test
-	void Redis_남은_좌석_값이_없으면_DB의_남은_좌석으로_채우고_다시_잡는다() {
-		given(seatHoldPort.tryHold(SCHEDULE_UUID, 3)).willReturn(SeatHoldResult.NOT_LOADED, SeatHoldResult.HELD);
-
-		service.createBooking(command(2, 1));
-
-		verify(seatHoldPort).loadRemainingSeats(SCHEDULE_UUID, 10);
-		verify(seatHoldPort, times(2)).tryHold(SCHEDULE_UUID, 3);
-		verify(reserveScheduleSeatsPort).reserveSeats(SCHEDULE_UUID, 3);
-	}
-
-	@Test
-	void Redis_값이_없고_회차도_없으면_채우지_않고_DB_확인으로_SCHEDULE_NOT_FOUND다() {
-		given(seatHoldPort.tryHold(SCHEDULE_UUID, 3)).willReturn(SeatHoldResult.NOT_LOADED);
-		given(loadScheduleInventoryPort.findByScheduleUuid(SCHEDULE_UUID)).willReturn(Optional.empty());
-
-		assertErrorCode(() -> service.createBooking(command(2, 1)), ErrorCode.SCHEDULE_NOT_FOUND);
-		verify(seatHoldPort, never()).loadRemainingSeats(any(), anyInt());
-		verify(seatHoldPort, never()).release(any(), anyInt());
-	}
-
-	@Test
-	void Redis가_장애로_건너뛰면_DB_방식으로_예약하고_되돌리지_않는다() {
-		given(seatHoldPort.tryHold(SCHEDULE_UUID, 3)).willReturn(SeatHoldResult.SKIPPED);
-
-		Booking booking = service.createBooking(command(2, 1));
-
-		assertThat(booking.getStatus()).isEqualTo(BookingStatus.PENDING_PAYMENT);
-		verify(reserveScheduleSeatsPort).reserveSeats(SCHEDULE_UUID, 3);
-		verify(seatHoldPort, never()).release(any(), anyInt());
-	}
-
-	@Test
 	void 예약_정보_확인은_단가와_최종_금액과_취소_규정을_주고_좌석을_차감하지_않는다() {
 		BookingQuote quote = service.getBookingQuote(PROGRAM_UUID, SCHEDULE_UUID, 2, 1);
 
@@ -583,12 +414,11 @@ class BookingServiceTest {
 	}
 
 	@Test
-	void 예약_정보_확인은_회차_bookable이_false여도_다른_판매_조건이_맞으면_통과한다() {
+	void 예약_정보_확인은_회차가_판매_중지면_SCHEDULE_NOT_BOOKABLE로_거절한다() {
 		given(loadScheduleInventoryPort.findByScheduleUuid(SCHEDULE_UUID)).willReturn(Optional.of(inventory(false)));
 
-		BookingQuote quote = service.getBookingQuote(PROGRAM_UUID, SCHEDULE_UUID, 2, 1);
-
-		assertThat(quote.scheduleUuid()).isEqualTo(SCHEDULE_UUID);
+		assertErrorCode(() -> service.getBookingQuote(PROGRAM_UUID, SCHEDULE_UUID, 2, 1),
+			ErrorCode.SCHEDULE_NOT_BOOKABLE);
 	}
 
 	@Test
@@ -749,10 +579,6 @@ class BookingServiceTest {
 	}
 
 	private ProgramReference program() {
-		return program(ProgramReferenceStatus.ACTIVE, false);
-	}
-
-	private ProgramReference program(ProgramReferenceStatus status, boolean adminSuspended) {
 		return ProgramReference.builder()
 			.programUuid(PROGRAM_UUID)
 			.templeUuid(TEMPLE_UUID)
@@ -761,8 +587,7 @@ class BookingServiceTest {
 			.category(ProgramReferenceCategory.OVERNIGHT)
 			.adultPrice(80_000)
 			.youthPrice(50_000)
-			.status(status)
-			.adminSuspended(adminSuspended)
+			.status(ProgramReferenceStatus.ACTIVE)
 			.sourceVersion(1L)
 			.build();
 	}

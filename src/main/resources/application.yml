@@ -1,7 +1,3 @@
-booking-payment:
-  events:
-    enabled: ${BOOKING_PAYMENT_EVENTS_ENABLED:true}
-
 server:
   port: ${SERVER_PORT:8083}
 
@@ -24,66 +20,16 @@ spring:
       pageable:
         default-page-size: 20
         max-page-size: 100
-    # 좌석 선차감용 Redis. 좌석 선차감이 꺼져 있으면 접속하지 않는다. (BK-07)
-    redis:
-      host: ${REDIS_HOST:localhost}
-      port: ${REDIS_PORT:6379}
-      password: ${REDIS_PASSWORD:}
-      # Redis가 느리거나 없을 때 예약 요청이 오래 멈추지 않게 짧게 기다리고 DB 방식으로 넘어간다.
-      connect-timeout: 200ms
-      timeout: 200ms
-      repositories:
-        enabled: false
-  # 아웃박스 이벤트를 보내는 Kafka. 키·값은 문자열(값은 JSON)이다. (BK-44)
-  kafka:
-    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
-    producer:
-      key-serializer: org.apache.kafka.common.serialization.StringSerializer
-      value-serializer: org.apache.kafka.common.serialization.StringSerializer
-      # 팀 Kafka 공통 발행 설정(K-12). 모든 복제본이 받아야 성공으로 보고, 재전송해도 중복으로 쌓지 않는다.
-      acks: all
-      properties:
-        enable.idempotence: true
-        max.block.ms: 2000
-        request.timeout.ms: 3000
-        delivery.timeout.ms: 6000
-    consumer:
-      auto-offset-reset: earliest
-      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
-      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
 
 eureka:
   client:
     enabled: false   # 로컬에서는 Eureka 없이 실행 (서버는 aws 프로필에서 켠다)
-
-# Redis가 없어도 예약은 DB 방식으로 되므로 Redis 상태를 앱 헬스에 넣지 않는다.
-management:
-  health:
-    redis:
-      enabled: false
 
 springdoc:
   api-docs:
     enabled: false
   swagger-ui:
     enabled: false
-
-booking:
-  outbox:
-    dispatch:
-      # 아웃박스 발행기를 켠다. 끄면 이벤트는 PENDING으로 쌓였다가 켠 뒤에 보내진다. (BK-44)
-      enabled: ${OUTBOX_DISPATCH_ENABLED:true}
-    topics:
-      # 예약 상태 이벤트를 보내는 토픽. (K-08, D-1)
-      booking-lifecycle: ${BOOKING_LIFECYCLE_TOPIC:nirvana.booking.booking-lifecycle}
-  seat-hold:
-    redis:
-      # 예약 신청 때 Redis에서 좌석을 먼저 잡아 매진 요청을 DB 앞에서 거절한다. 끄면 Redis에 접속하지 않는다. (BK-07)
-      enabled: ${SEAT_HOLD_REDIS_ENABLED:false}
-      # 남은 좌석 키의 유지 시간. 지나면 DB 값으로 다시 채워 정원 변경·어긋남을 따라간다.
-      ttl: ${SEAT_HOLD_REDIS_TTL:PT10M}
-      # Redis 연결에 실패하면 이 시간 동안 Redis를 부르지 않고 DB 방식으로만 처리한다.
-      pause-after-failure: ${SEAT_HOLD_REDIS_PAUSE_AFTER_FAILURE:PT30S}
 ---
 spring:
   config:
@@ -97,9 +43,6 @@ spring:
     # 계정은 기본값 없이 환경변수나 레포 루트의 .env에서 받는다.
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
-  # 로컬 Kafka 브로커 3대.
-  kafka:
-    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092,localhost:9094,localhost:9096}
   jpa:
     hibernate:
       ddl-auto: validate

@@ -4,9 +4,9 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
-import com.nirvana.bookingpayment.payment.domain.enums.PaymentMethod;
-import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
-import com.nirvana.bookingpayment.payment.domain.enums.TransactionType;
+import com.nirvana.bookingpayment.payment.domain.PaymentMethod;
+import com.nirvana.bookingpayment.payment.domain.TransactionStatus;
+import com.nirvana.bookingpayment.payment.domain.TransactionType;
 
 public interface ListBookingPaymentsUseCase {
 

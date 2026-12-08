@@ -56,9 +56,6 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          secrets: |
-            packages_user=${{ vars.NIRVANA_PACKAGES_USER }}
-            packages_token=${{ secrets.NIRVANA_PACKAGES_TOKEN }}
           push: ${{ env.DEPLOY == 'true' }}
           tags: ${{ env.IMAGE }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}

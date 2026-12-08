@@ -8,7 +8,6 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpHeaders;
@@ -17,11 +16,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.test.json.JsonCompareMode;
-import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
-import com.nirvana.bookingpayment.payment.application.port.out.ConfirmCardPaymentPort.CardApprovalRejectedException;
-import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
+import com.nirvana.bookingpayment.payment.domain.TransactionStatus;
 
 class TossCardPaymentAdapterTest {
 
@@ -134,34 +131,5 @@ class TossCardPaymentAdapterTest {
 		assertThat(approval.totalAmount()).isEqualTo(12500);
 		assertThat(approval.approvedAt()).isNotNull();
 		server.verify();
-	}
-
-	@Test
-	void 승인_거절_코드는_확실한_거절로_바꾼다() {
-		var builder = RestClient.builder();
-		var server = MockRestServiceServer.bindTo(builder).build();
-		var adapter = new TossCardPaymentAdapter(builder, "test_sk_sample");
-		server.expect(requestTo("https://api.tosspayments.com/v1/payments/confirm"))
-			.andRespond(withStatus(HttpStatus.BAD_REQUEST).contentType(MediaType.APPLICATION_JSON)
-				.body("{\"code\":\"REJECT_CARD_COMPANY\",\"message\":\"rejected\"}"));
-
-		assertThatThrownBy(() -> adapter.confirm("test-payment", "test-order", 12500))
-			.isInstanceOfSatisfying(CardApprovalRejectedException.class,
-				rejected -> assertThat(rejected.code()).isEqualTo("REJECT_CARD_COMPANY"));
-	}
-
-	@ParameterizedTest
-	@CsvSource({"400, ALREADY_PROCESSED_PAYMENT", "400, PROVIDER_ERROR", "429, TOO_MANY_REQUESTS"})
-	void 돈이_빠졌는지_모르는_4xx는_거절로_보지_않는다(int status, String code) {
-		var builder = RestClient.builder();
-		var server = MockRestServiceServer.bindTo(builder).build();
-		var adapter = new TossCardPaymentAdapter(builder, "test_sk_sample");
-		server.expect(requestTo("https://api.tosspayments.com/v1/payments/confirm"))
-			.andRespond(withStatus(HttpStatus.valueOf(status)).contentType(MediaType.APPLICATION_JSON)
-				.body("{\"code\":\"" + code + "\",\"message\":\"uncertain\"}"));
-
-		assertThatThrownBy(() -> adapter.confirm("test-payment", "test-order", 12500))
-			.isInstanceOf(HttpClientErrorException.class)
-			.isNotInstanceOf(CardApprovalRejectedException.class);
 	}
 }

@@ -23,7 +23,6 @@ import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
 
 // 예약 정보 확인 API의 요청 검증과 응답 모양을 확인한다. 인증 헤더 없이 호출한다.
-@org.springframework.boot.autoconfigure.ImportAutoConfiguration(com.nirvana.internalauth.InternalAuthConfiguration.class)
 @WebMvcTest(controllers = BookingQuoteController.class,
 	properties = InternalAuthTestHeaders.SECRET_PROPERTY)
 class BookingQuoteControllerWebMvcTest {

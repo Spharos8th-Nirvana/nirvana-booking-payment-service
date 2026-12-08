@@ -67,20 +67,6 @@ class ScheduleInventoryPersistenceAdapterTest {
 	}
 
 	@Test
-	void 여러_회차_UUID의_재고를_한_번에_읽는다() {
-		ScheduleInventory first = save(PROGRAM_UUID, FROM, 10, 0);
-		ScheduleInventory second = save(PROGRAM_UUID, TO, 10, 0);
-		save(PROGRAM_UUID, FROM.plusDays(1), 10, 0);
-		entityManager.clear();
-
-		assertThat(adapter.listByScheduleUuids(List.of(first.getScheduleUuid(), second.getScheduleUuid())))
-			.extracting(ScheduleInventory::getScheduleUuid, ScheduleInventory::getStartDate)
-			.containsExactlyInAnyOrder(
-				tuple(first.getScheduleUuid(), FROM),
-				tuple(second.getScheduleUuid(), TO));
-	}
-
-	@Test
 	void 회차_UUID로_재고를_찾는다() {
 		ScheduleInventory saved = save(PROGRAM_UUID, FROM, 10, 3);
 		entityManager.clear();

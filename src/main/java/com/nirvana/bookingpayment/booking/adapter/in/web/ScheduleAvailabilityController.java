@@ -1,7 +1,5 @@
 package com.nirvana.bookingpayment.booking.adapter.in.web;
 
-import com.nirvana.internalauth.PublicAccess;
-
 import java.util.List;
 
 import org.springframework.web.bind.annotation.GetMapping;
@@ -21,7 +19,6 @@ import lombok.RequiredArgsConstructor;
 
 // 로그인 없이 보는 예약 일정 선택 화면용 조회다. (BK-01)
 @Tag(name = "예약 가능 일정", description = "회차별 잔여 좌석 조회")
-@PublicAccess
 @RestController
 @RequestMapping("/api/v1/bookings")
 @RequiredArgsConstructor

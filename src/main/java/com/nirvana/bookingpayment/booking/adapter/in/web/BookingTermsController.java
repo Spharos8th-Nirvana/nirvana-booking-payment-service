@@ -1,7 +1,5 @@
 package com.nirvana.bookingpayment.booking.adapter.in.web;
 
-import com.nirvana.internalauth.PublicAccess;
-
 import java.util.List;
 import java.util.UUID;
 
@@ -19,7 +17,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 
 @Tag(name = "예약 약관", description = "예약 신청 전에 동의할 약관 조회")
-@PublicAccess
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/v1/booking-terms")

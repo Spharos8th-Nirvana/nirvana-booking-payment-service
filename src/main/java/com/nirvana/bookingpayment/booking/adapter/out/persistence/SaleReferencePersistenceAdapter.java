@@ -1,7 +1,5 @@
 package com.nirvana.bookingpayment.booking.adapter.out.persistence;
 
-import java.util.Collection;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -39,12 +37,5 @@ public class SaleReferencePersistenceAdapter implements LoadSaleReferencePort {
 	@Override
 	public Optional<PolicyReference> findPolicyReference(UUID templeUuid) {
 		return policyReferenceJpaRepository.findById(templeUuid).map(policyReferenceMapper::toDomain);
-	}
-
-	@Override
-	public List<TempleGate> listTempleGates(Collection<UUID> templeUuids) {
-		return templeGateJpaRepository.findAllById(templeUuids).stream()
-			.map(templeGateMapper::toDomain)
-			.toList();
 	}
 }

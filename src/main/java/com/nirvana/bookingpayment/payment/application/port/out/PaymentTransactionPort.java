@@ -13,7 +13,6 @@ public interface PaymentTransactionPort {
 	Optional<PaymentTransaction> findFirstAttempt(UUID bookingUuid);
 
 	boolean hasBlockingAttempt(UUID bookingUuid);
-	void expireReadyAttempts(UUID bookingUuid);
 
 	PaymentTransaction saveAttempt(PaymentTransaction attempt);
 

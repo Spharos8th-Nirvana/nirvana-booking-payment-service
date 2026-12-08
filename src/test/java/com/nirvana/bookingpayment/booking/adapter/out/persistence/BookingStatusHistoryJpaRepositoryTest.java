@@ -39,7 +39,7 @@ class BookingStatusHistoryJpaRepositoryTest {
 		BookingStatusHistoryJpaEntity found = repository.findById(id).orElseThrow();
 
 		assertThat(mapper.toDomain(found)).usingRecursiveComparison()
-			.ignoringFields("id", "createdAt")
+			.ignoringFields("id")
 			.isEqualTo(history);
 		assertThat(found.getCreatedAt()).isNotNull();
 	}

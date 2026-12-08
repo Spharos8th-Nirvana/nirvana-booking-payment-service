@@ -3,7 +3,6 @@ package com.nirvana.bookingpayment.payment.adapter.out.toss;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.Function;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,15 +14,11 @@ import org.springframework.web.client.RestClient;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.nirvana.bookingpayment.payment.application.port.out.CancelCardPaymentPort;
 import com.nirvana.bookingpayment.payment.application.port.out.ConfirmCardPaymentPort;
-import com.nirvana.bookingpayment.payment.application.port.out.ConfirmCardPaymentPort.CardApprovalRejectedException;
 import com.nirvana.bookingpayment.payment.application.port.out.LookupCardPaymentPort;
-import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
+import com.nirvana.bookingpayment.payment.domain.TransactionStatus;
 
 @Component
 class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymentPort, CancelCardPaymentPort {
-
-	private static final Set<String> UNCERTAIN_APPROVAL_CODES = Set.of("ALREADY_PROCESSED_PAYMENT", "PROVIDER_ERROR",
-		"FAILED_INTERNAL_SYSTEM_PROCESSING", "FAILED_PAYMENT_INTERNAL_SYSTEM_PROCESSING", "UNKNOWN_PAYMENT_ERROR");
 
 	private final RestClient client;
 	private final String secretKey;
@@ -43,41 +38,18 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 		if (!secretKey.startsWith("test_")) {
 			throw new IllegalStateException("Card approval requires a Toss Payments test secret key");
 		}
-		PaymentResponse response;
-		try {
-			response = client.post()
-				.uri("/v1/payments/confirm")
-				.headers(headers -> headers.setBasicAuth(secretKey, ""))
-				.body(new ConfirmRequest(paymentKey, orderId, amount))
-				.retrieve()
-				.body(PaymentResponse.class);
-		} catch (HttpClientErrorException exception) {
-			throw toApprovalFailure(exception);
-		}
+		var response = client.post()
+			.uri("/v1/payments/confirm")
+			.headers(headers -> headers.setBasicAuth(secretKey, ""))
+			.body(new ConfirmRequest(paymentKey, orderId, amount))
+			.retrieve()
+			.body(PaymentResponse.class);
 		if (response == null || !"DONE".equals(response.status()) || response.approvedAt() == null
 			|| !paymentKey.equals(response.paymentKey()) || !orderId.equals(response.orderId())
 			|| response.totalAmount() != amount) {
 			throw new IllegalStateException("Toss Payments approval response does not match the card request");
 		}
 		return new CardApproval(response.paymentKey(), response.orderId(), response.totalAmount(), response.approvedAt());
-	}
-
-	// 4xx는 토스가 승인하지 않았다는 뜻이다. 다만 이미 처리됨·일시 오류·요청 제한은 돈이 빠졌는지 모르므로 그대로 던진다.
-	private RuntimeException toApprovalFailure(HttpClientErrorException exception) {
-		int status = exception.getStatusCode().value();
-		if (status == 408 || status == 429) {
-			return exception;
-		}
-		ErrorResponse error;
-		try {
-			error = exception.getResponseBodyAs(ErrorResponse.class);
-		} catch (RuntimeException unreadable) {
-			return exception;
-		}
-		if (error == null || error.code() == null || UNCERTAIN_APPROVAL_CODES.contains(error.code())) {
-			return exception;
-		}
-		return new CardApprovalRejectedException(error.code());
 	}
 
 	@Override
@@ -135,13 +107,8 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 			if (response == null || !identifier.equals(responseIdentifier.apply(response)) || response.status() == null) {
 				throw new IllegalStateException("Toss Payments lookup response does not match the requested identifier");
 			}
-			var cancellations = response.cancels() == null ? List.<Cancellation>of() : response.cancels().stream()
-				.filter(entry -> "DONE".equals(entry.cancelStatus()) && entry.transactionKey() != null
-					&& !entry.transactionKey().isBlank() && entry.canceledAt() != null && entry.cancelAmount() > 0)
-				.map(entry -> new Cancellation(entry.transactionKey(), entry.cancelReason(), entry.cancelAmount()))
-				.toList();
 			return Optional.of(new CardPaymentSnapshot(response.paymentKey(), response.orderId(), response.totalAmount(),
-				toLookupStatus(response), response.approvedAt(), cancellations));
+				toLookupStatus(response), response.approvedAt()));
 		} catch (HttpClientErrorException.NotFound exception) {
 			var error = exception.getResponseBodyAs(ErrorResponse.class);
 			if (error != null && "NOT_FOUND_PAYMENT".equals(error.code())) {
@@ -166,7 +133,7 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 	}
 
 	private record PaymentResponse(String paymentKey, String orderId, int totalAmount, String status,
-		OffsetDateTime approvedAt, List<CancelEntry> cancels) {
+		OffsetDateTime approvedAt) {
 	}
 
 	private record ErrorResponse(String code) {
@@ -179,7 +146,6 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 	private record CancelResponse(String paymentKey, String lastTransactionKey, List<CancelEntry> cancels) {
 	}
 
-	private record CancelEntry(String transactionKey, int cancelAmount, String cancelStatus, OffsetDateTime canceledAt,
-		String cancelReason) {
+	private record CancelEntry(String transactionKey, int cancelAmount, String cancelStatus, OffsetDateTime canceledAt) {
 	}
 }

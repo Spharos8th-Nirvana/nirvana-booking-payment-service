@@ -21,7 +21,6 @@ import com.nirvana.bookingpayment.booking.domain.model.BookingTermsCode;
 import com.nirvana.bookingpayment.global.auth.InternalAuthTestHeaders;
 
 // 사용자 약관 조회 응답 모양을 확인한다. DB 연결이 필요 없다.
-@org.springframework.boot.autoconfigure.ImportAutoConfiguration(com.nirvana.internalauth.InternalAuthConfiguration.class)
 @WebMvcTest(controllers = BookingTermsController.class, properties = InternalAuthTestHeaders.SECRET_PROPERTY)
 class BookingTermsControllerWebMvcTest {
 

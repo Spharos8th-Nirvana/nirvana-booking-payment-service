@@ -19,7 +19,6 @@ import com.nirvana.bookingpayment.global.auth.InternalAuthTestHeaders;
 
 // application.yml의 spring.data.web.pageable 값이 실제 요청 처리에 적용되는지 확인한다.
 // MVC 슬라이스만 띄우므로 DB 연결이 필요 없다.
-@org.springframework.boot.autoconfigure.ImportAutoConfiguration(com.nirvana.internalauth.InternalAuthConfiguration.class)
 @WebMvcTest(controllers = PageableSettingsTest.PageableEchoController.class,
 	properties = InternalAuthTestHeaders.SECRET_PROPERTY)
 @Import(PageableSettingsTest.PageableEchoController.class)
@@ -58,7 +57,6 @@ class PageableSettingsTest {
 	@RestController
 	static class PageableEchoController {
 
-		@com.nirvana.internalauth.PublicAccess
 		@GetMapping("/test/pageable")
 		Map<String, Integer> echo(Pageable pageable) {
 			return Map.of("page", pageable.getPageNumber(), "size", pageable.getPageSize());

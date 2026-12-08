@@ -22,7 +22,6 @@ import com.nirvana.bookingpayment.global.auth.InternalAuthTestHeaders;
 import com.nirvana.bookingpayment.global.response.ApiResponse;
 
 // 응답 JSON에서 LocalDateTime은 초 단위 + Z로, LocalDate·LocalTime은 오프셋 없이 나가는지 확인한다.
-@org.springframework.boot.autoconfigure.ImportAutoConfiguration(com.nirvana.internalauth.InternalAuthConfiguration.class)
 @WebMvcTest(controllers = JacksonTimeConfigTest.TimeController.class,
 	properties = InternalAuthTestHeaders.SECRET_PROPERTY)
 @Import({JacksonTimeConfig.class, JacksonTimeConfigTest.TimeController.class})
@@ -63,7 +62,6 @@ class JacksonTimeConfigTest {
 	@RestController
 	static class TimeController {
 
-		@com.nirvana.internalauth.PublicAccess
 		@GetMapping("/test/time")
 		ApiResponse<TimeResponse> time() {
 			return ApiResponse.success(new TimeResponse(

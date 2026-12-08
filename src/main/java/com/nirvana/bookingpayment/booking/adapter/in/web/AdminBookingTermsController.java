@@ -17,10 +17,10 @@ import com.nirvana.bookingpayment.booking.adapter.in.web.dto.UpdateBookingTermsR
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingTermsUseCase;
 import com.nirvana.bookingpayment.booking.application.port.in.UpdateBookingTermsUseCase;
 import com.nirvana.bookingpayment.booking.domain.model.BookingTerms;
-import com.nirvana.internalauth.AccountType;
-import com.nirvana.internalauth.CurrentAccount;
-import com.nirvana.internalauth.LoginAccount;
-import com.nirvana.internalauth.RequireAccountType;
+import com.nirvana.bookingpayment.global.auth.AccountType;
+import com.nirvana.bookingpayment.global.auth.CurrentAccount;
+import com.nirvana.bookingpayment.global.auth.LoginAccount;
+import com.nirvana.bookingpayment.global.auth.RequireAccountType;
 import com.nirvana.bookingpayment.global.response.ApiResponse;
 
 import io.swagger.v3.oas.annotations.Operation;

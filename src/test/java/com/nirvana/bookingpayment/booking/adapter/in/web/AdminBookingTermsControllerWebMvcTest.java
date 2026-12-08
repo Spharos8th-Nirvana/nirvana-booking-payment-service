@@ -31,13 +31,12 @@ import com.nirvana.bookingpayment.booking.application.port.in.UpdateBookingTerms
 import com.nirvana.bookingpayment.booking.application.port.in.UpdateBookingTermsUseCase;
 import com.nirvana.bookingpayment.booking.domain.model.BookingTerms;
 import com.nirvana.bookingpayment.booking.domain.model.BookingTermsCode;
-import com.nirvana.internalauth.AccountType;
+import com.nirvana.bookingpayment.global.auth.AccountType;
 import com.nirvana.bookingpayment.global.config.JacksonTimeConfig;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
 
 // 관리자 약관 등록·수정의 권한, 요청 검증, 오류 응답을 확인한다. DB 연결이 필요 없다.
-@org.springframework.boot.autoconfigure.ImportAutoConfiguration(com.nirvana.internalauth.InternalAuthConfiguration.class)
 @WebMvcTest(controllers = AdminBookingTermsController.class, properties = SECRET_PROPERTY)
 @Import(JacksonTimeConfig.class)
 class AdminBookingTermsControllerWebMvcTest {
