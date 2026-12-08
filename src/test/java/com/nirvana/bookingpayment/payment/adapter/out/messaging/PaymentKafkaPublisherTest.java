@@ -19,6 +19,7 @@ class PaymentKafkaPublisherTest {
 		"VirtualAccountDepositDueSoon, nirvana.payment.virtual-account-deposit-due-soon",
 		"RefundSucceeded, nirvana.payment.refund-succeeded",
 		"RefundFailed, nirvana.payment.refund-failed",
+		"RefundAccountRequested, nirvana.payment.refund-account-requested",
 		"PaymentSucceeded, payment.events"
 	})
 	void publishesOnTheEventTopicWithTheBookingKey(String eventType, String topic) {

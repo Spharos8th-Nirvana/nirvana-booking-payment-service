@@ -52,6 +52,8 @@ import com.nirvana.bookingpayment.payment.application.port.in.ExecuteCardRefundU
 import com.nirvana.bookingpayment.payment.application.port.in.IssueVirtualAccountUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.PublishPaymentEventUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.RecordDepositReminderUseCase;
+import com.nirvana.bookingpayment.payment.application.port.in.RequestCardRefundUseCase;
+import com.nirvana.bookingpayment.payment.application.port.in.SubmitRefundAccountUseCase;
 import com.nirvana.bookingpayment.payment.application.port.out.CancelCardPaymentPort;
 import com.nirvana.bookingpayment.payment.application.port.out.CardRefundReconciliationPort;
 import com.nirvana.bookingpayment.payment.application.port.out.ConfirmCardPaymentPort;
@@ -86,7 +88,8 @@ import tools.jackson.databind.json.JsonMapper;
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @Import({JpaAuditingConfig.class, ClockConfig.class, SharedDataSourceConfig.class, IssueVirtualAccountService.class,
 	FinishVirtualAccountIssuanceService.class, VirtualAccountSecretEncryption.class, PublishPaymentEventService.class,
-	RecordDepositReminderService.class, ExecuteCardRefundService.class})
+	RecordDepositReminderService.class, ExecuteCardRefundService.class, RequestCardRefundService.class,
+	SubmitRefundAccountService.class})
 class CardApprovalTransactionTest {
 
 	private static final UUID USER_UUID = UUID.randomUUID();
@@ -108,6 +111,12 @@ class CardApprovalTransactionTest {
 
 	@Autowired
 	private ExecuteCardRefundUseCase executeRefund;
+
+	@Autowired
+	private RequestCardRefundUseCase requestRefund;
+
+	@Autowired
+	private SubmitRefundAccountUseCase refundAccounts;
 
 	@Autowired
 	private CardRefundReconciliationPort reconciliation;
@@ -210,6 +219,72 @@ class CardApprovalTransactionTest {
 		assertThat(jdbc.queryForObject("select status from nirvana_payment.paymentTransactions where uuid=?",
 			String.class, refund.uuid().toString())).isEqualTo("UNKNOWN");
 		assertThat(outboxCount()).isZero();
+	}
+
+	@Test
+	void createsOneAccountRequestAndRetriesWithNewKeyOnlyAfterAccountCorrection() {
+		var original = settledVirtualAccount();
+		var command = new RequestCardRefundUseCase.Command(original.uuid(), 1000, RefundType.USER_CANCEL, "virtual-key", 80);
+		var refundUuid = requestRefund.requestForBooking(original.bookingUuid(), command).refundUuid();
+		assertThat(requestRefund.requestForBooking(original.bookingUuid(), command).refundUuid()).isEqualTo(refundUuid);
+		assertThat(refundStatus(refundUuid)).isEqualTo("WAITING_ACCOUNT");
+		assertThat(outboxCount()).isOne();
+		assertThat(notificationPayload("RefundAccountRequested").path("refundUuid").stringValue())
+			.isEqualTo(refundUuid.toString());
+		assertThatThrownBy(() -> refundAccounts.submit(original.uuid(), refundUuid, UUID.randomUUID(), "20",
+			"001234", "테스트")).isInstanceOfSatisfying(BusinessException.class,
+				error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.REFUND_NOT_FOUND));
+
+		refundAccounts.submit(original.uuid(), refundUuid, USER_UUID, "20", "001234", "테스트");
+		assertThat(jdbc.queryForObject("select accountNumber from nirvana_payment.refundDetails", String.class))
+			.startsWith("v1:").doesNotContain("001234");
+		var first = new CancelCardPaymentPort.RefundAccount("20", "001234", "테스트");
+		given(cancelGateway.cancelVirtualAccount(org.mockito.ArgumentMatchers.eq(PAYMENT_KEY), anyString(),
+			org.mockito.ArgumentMatchers.eq(1000), org.mockito.ArgumentMatchers.eq(refundUuid + ":0"),
+			org.mockito.ArgumentMatchers.eq(first)))
+			.willThrow(new CancelCardPaymentPort.RefundAccountRejectedException("INVALID_REFUND_ACCOUNT_INFO"));
+		executeRefund.executeNext();
+		assertThat(refundStatus(refundUuid)).isEqualTo("WAITING_ACCOUNT");
+		assertThat(outboxCount()).isEqualTo(2);
+
+		refundAccounts.submit(original.uuid(), refundUuid, USER_UUID, "20", "005678", "테스트");
+		var corrected = new CancelCardPaymentPort.RefundAccount("20", "005678", "테스트");
+		given(cancelGateway.cancelVirtualAccount(org.mockito.ArgumentMatchers.eq(PAYMENT_KEY), anyString(),
+			org.mockito.ArgumentMatchers.eq(1000), org.mockito.ArgumentMatchers.eq(refundUuid + ":1"),
+			org.mockito.ArgumentMatchers.eq(corrected)))
+			.willReturn(new CancelCardPaymentPort.CardCancellation("confirmed-key", 1000, APPROVED_AT));
+		executeRefund.executeNext();
+		assertThat(refundStatus(refundUuid)).isEqualTo("SUCCEEDED");
+		assertThat(notificationPayload("RefundSucceeded").path("refundUuid").stringValue()).isEqualTo(refundUuid.toString());
+	}
+
+	@Test
+	void preservesTheAttemptKeyAndPreventsAccountReplacementWhenRefundOutcomeIsUnknown() {
+		var original = settledVirtualAccount();
+		var command = new RequestCardRefundUseCase.Command(original.uuid(), 1000, RefundType.USER_CANCEL, "unknown-key", 80);
+		var refundUuid = requestRefund.requestForBooking(original.bookingUuid(), command).refundUuid();
+		refundAccounts.submit(original.uuid(), refundUuid, USER_UUID, "20", "001234", "테스트");
+		given(cancelGateway.cancelVirtualAccount(anyString(), anyString(), anyInt(), anyString(), any()))
+			.willThrow(new ResourceAccessException("timeout"));
+		executeRefund.executeNext();
+		assertThat(refundStatus(refundUuid)).isEqualTo("UNKNOWN");
+		assertThat(jdbc.queryForObject("select pgAttemptNo from nirvana_payment.refundDetails", Integer.class)).isZero();
+		assertThat(outboxCount()).isOne();
+		assertThatThrownBy(() -> refundAccounts.submit(original.uuid(), refundUuid, USER_UUID, "20", "1234", "test"))
+			.isInstanceOfSatisfying(BusinessException.class,
+				error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.REFUND_STATUS_CONFLICT));
+	}
+
+	private PaymentTransaction settledVirtualAccount() {
+		var original = readyVirtualAccount();
+		jdbc.update("update nirvana_payment.paymentTransactions set status='SUCCEEDED', paymentKey=? where uuid=?",
+			PAYMENT_KEY, original.uuid().toString());
+		return original;
+	}
+
+	private String refundStatus(UUID refundUuid) {
+		return jdbc.queryForObject("select status from nirvana_payment.paymentTransactions where uuid=?",
+			String.class, refundUuid.toString());
 	}
 
 	private PaymentTransaction createRefund() {

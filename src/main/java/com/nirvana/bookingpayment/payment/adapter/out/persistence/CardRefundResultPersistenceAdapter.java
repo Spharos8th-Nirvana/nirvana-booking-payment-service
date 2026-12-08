@@ -11,6 +11,7 @@ import com.nirvana.bookingpayment.payment.adapter.out.persistence.repository.Pay
 import com.nirvana.bookingpayment.payment.adapter.out.persistence.repository.RefundDetailJpaRepository;
 import com.nirvana.bookingpayment.payment.application.port.out.PaymentEventOutboxPort;
 import com.nirvana.bookingpayment.payment.domain.PaymentNotification;
+import com.nirvana.bookingpayment.payment.domain.enums.PaymentMethod;
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionType;
 
@@ -38,6 +39,15 @@ class CardRefundResultPersistenceAdapter {
 		if (row.toDomain().status() == TransactionStatus.PROCESSING) {
 			row.finishRefund(TransactionStatus.FAILED, null, failureCode);
 			append(uuid, PaymentNotification.Type.RefundFailed);
+		}
+	}
+
+	void requestAccountAgain(UUID uuid, String failureCode) {
+		var row = transactions.findLockedByUuidAndTransactionType(uuid.toString(), TransactionType.REFUND).orElseThrow();
+		var refund = row.toDomain();
+		if (refund.method() == PaymentMethod.VIRTUAL_ACCOUNT && refund.status() == TransactionStatus.PROCESSING) {
+			row.finishRefund(TransactionStatus.WAITING_ACCOUNT, null, failureCode);
+			append(uuid, PaymentNotification.Type.RefundAccountRequested);
 		}
 	}
 

@@ -20,7 +20,9 @@ public record PaymentTransaction(UUID uuid, UUID bookingUuid, UUID userUuid, Str
 
 	public static PaymentTransaction requestRefund(PaymentTransaction original, int amount) {
 		UUID refundUuid = UUID.randomUUID();
+		var status = original.method() == PaymentMethod.VIRTUAL_ACCOUNT
+			? TransactionStatus.WAITING_ACCOUNT : TransactionStatus.REQUESTED;
 		return new PaymentTransaction(refundUuid, original.bookingUuid(), original.userUuid(), refundUuid.toString(),
-			TransactionType.REFUND, original.method(), amount, TransactionStatus.REQUESTED, null, null, null, null);
+			TransactionType.REFUND, original.method(), amount, status, null, null, null, null);
 	}
 }

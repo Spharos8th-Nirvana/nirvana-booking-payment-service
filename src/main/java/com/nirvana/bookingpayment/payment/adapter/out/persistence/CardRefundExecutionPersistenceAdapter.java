@@ -25,13 +25,16 @@ class CardRefundExecutionPersistenceAdapter implements CardRefundExecutionPort {
 
 	@Override
 	public Optional<Work> claimNext() {
-		return details.findExecutionCandidates(TransactionStatus.REQUESTED, PaymentMethod.CARD, PageRequest.of(0, 1))
+		return details.findExecutionCandidates(TransactionStatus.REQUESTED, PageRequest.of(0, 1))
 			.stream().findFirst().flatMap(detail -> {
 				var refund = detail.getRefund().toDomain();
+				var account = refund.method() == PaymentMethod.VIRTUAL_ACCOUNT
+					? new EncryptedAccount(detail.getBankCode(), detail.getEncryptedAccountNumber(), detail.getHolderName())
+					: null;
 				return transactions.claimRequestedRefund(refund.uuid().toString(), TransactionType.REFUND,
 					TransactionStatus.REQUESTED, TransactionStatus.PROCESSING) == 1
 					? Optional.of(new Work(refund.uuid(), detail.getOriginal().getPaymentKey(),
-						refund.amount(), detail.getPgAttemptNo()))
+						refund.amount(), detail.getPgAttemptNo(), account))
 					: Optional.empty();
 			});
 	}
@@ -50,5 +53,10 @@ class CardRefundExecutionPersistenceAdapter implements CardRefundExecutionPort {
 	@Override
 	public void markFailed(UUID refundUuid, String failureCode) {
 		results.fail(refundUuid, failureCode);
+	}
+
+	@Override
+	public void requestAccountAgain(UUID refundUuid, String failureCode) {
+		results.requestAccountAgain(refundUuid, failureCode);
 	}
 }

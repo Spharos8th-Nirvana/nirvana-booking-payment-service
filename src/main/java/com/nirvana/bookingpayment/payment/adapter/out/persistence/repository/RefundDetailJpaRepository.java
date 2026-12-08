@@ -10,7 +10,6 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
 import com.nirvana.bookingpayment.payment.adapter.out.persistence.entity.RefundDetailJpaEntity;
-import com.nirvana.bookingpayment.payment.domain.enums.PaymentMethod;
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
 
 import jakarta.persistence.LockModeType;
@@ -31,17 +30,19 @@ public interface RefundDetailJpaRepository extends JpaRepository<RefundDetailJpa
 
 	@Query("""
 		select d from RefundDetailJpaEntity d join fetch d.original o join fetch d.refund r
-		where r.status = :status and r.method = :method and o.paymentKey is not null
+		where r.status = :status and o.paymentKey is not null
+		  and (r.method = com.nirvana.bookingpayment.payment.domain.enums.PaymentMethod.CARD
+		    or (d.encryptedAccountNumber is not null and d.bankCode is not null and d.holderName is not null))
 		order by d.id
 		""")
-	List<RefundDetailJpaEntity> findExecutionCandidates(TransactionStatus status, PaymentMethod method, Pageable page);
+	List<RefundDetailJpaEntity> findExecutionCandidates(TransactionStatus status, Pageable page);
 
 	@Query("""
 		select d from RefundDetailJpaEntity d join fetch d.original o join fetch d.refund r
-		where d.id > :afterId and r.method = :method and o.paymentKey is not null
+		where d.id > :afterId and o.paymentKey is not null
 		  and (r.status = :unknown or (r.status = :processing and r.updatedAt <= :staleBefore))
 		order by d.id
 		""")
-	List<RefundDetailJpaEntity> findReconciliationCandidates(long afterId, PaymentMethod method,
+	List<RefundDetailJpaEntity> findReconciliationCandidates(long afterId,
 		TransactionStatus unknown, TransactionStatus processing, LocalDateTime staleBefore, Pageable page);
 }
