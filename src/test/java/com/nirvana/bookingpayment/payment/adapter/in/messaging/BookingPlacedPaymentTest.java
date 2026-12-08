@@ -53,7 +53,7 @@ import tools.jackson.databind.json.JsonMapper;
 	"spring.datasource.password=",
 	"spring.jpa.hibernate.ddl-auto=create-drop"
 })
-@EmbeddedKafka(topics = {"booking-status", "payment.events"}, partitions = 1)
+@EmbeddedKafka(topics = {"nirvana.booking.booking-lifecycle", "payment.events"}, partitions = 1)
 @DirtiesContext
 class BookingPlacedPaymentTest {
 
@@ -232,7 +232,7 @@ class BookingPlacedPaymentTest {
 	void 환불액이_0인_취소_이벤트는_결제_대상을_닫고_READY만_만료한다() throws Exception {
 		var attempt = newPayment();
 		var payload = canceled(attempt, UUID.randomUUID(), 0);
-		kafka.send("booking-status", attempt.bookingUuid().toString(), payload).get(5, TimeUnit.SECONDS);
+		kafka.send("nirvana.booking.booking-lifecycle", attempt.bookingUuid().toString(), payload).get(5, TimeUnit.SECONDS);
 
 		await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
 			assertThat(targetStatus(attempt)).isEqualTo("CLOSED");

@@ -53,7 +53,7 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'   // JPA(Hibernate)로 DB 테이블과 객체 연결
     runtimeOnly 'com.mysql:mysql-connector-j'                                // MySQL 접속 드라이버 (실행할 때만 필요)
     // =========================================================================
-    // 이벤트 발행 - Kafka (아웃박스에 쌓인 예약 상태 이벤트를 booking-status 토픽으로 보낸다. BK-44)
+    // 이벤트 발행 - Kafka (아웃박스에 쌓인 예약 상태 이벤트를 nirvana.booking.booking-lifecycle 토픽으로 보낸다. BK-44)
     implementation 'org.springframework.boot:spring-boot-starter-kafka'      // spring-kafka와 Kafka 자동 설정 (KafkaTemplate)
     // =========================================================================
     // 좌석 선차감 - Redis (매진 요청을 DB 앞에서 거절한다. BK-07)

@@ -40,11 +40,13 @@ spring:
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
-      # Kafka가 꺼져 있어도 발행 한 번이 오래 멈추지 않게 짧게 기다린다. 못 보낸 이벤트는 다음 실행에 다시 보낸다.
+      # 팀 Kafka 공통 발행 설정(K-12). 모든 복제본이 받아야 성공으로 보고, 재전송해도 중복으로 쌓지 않는다.
+      acks: all
       properties:
+        enable.idempotence: true
         max.block.ms: 2000
         request.timeout.ms: 3000
-        delivery.timeout.ms: 5000
+        delivery.timeout.ms: 6000
     consumer:
       auto-offset-reset: earliest
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
@@ -72,8 +74,8 @@ booking:
       # 아웃박스 발행기를 켠다. 끄면 이벤트는 PENDING으로 쌓였다가 켠 뒤에 보내진다. (BK-44)
       enabled: ${OUTBOX_DISPATCH_ENABLED:true}
     topics:
-      # 예약 상태 이벤트를 보내는 토픽.
-      booking-status: ${BOOKING_STATUS_TOPIC:booking-status}
+      # 예약 상태 이벤트를 보내는 토픽. (K-08, D-1)
+      booking-lifecycle: ${BOOKING_LIFECYCLE_TOPIC:nirvana.booking.booking-lifecycle}
   seat-hold:
     redis:
       # 예약 신청 때 Redis에서 좌석을 먼저 잡아 매진 요청을 DB 앞에서 거절한다. 끄면 Redis에 접속하지 않는다. (BK-07)

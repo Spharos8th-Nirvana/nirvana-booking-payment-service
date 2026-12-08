@@ -28,7 +28,7 @@ class BookingEventListener {
 	private final RegisterPaymentTargetUseCase targets;
 	private final HandleBookingRefundEventUseCase refunds;
 
-	@KafkaListener(topics = "${booking.outbox.topics.booking-status:booking-status}",
+	@KafkaListener(topics = "${booking.outbox.topics.booking-lifecycle:nirvana.booking.booking-lifecycle}",
 		groupId = "${booking-payment.events.payment-group:payment-booking-events}")
 	public void onBookingEvent(String payload) {
 		var json = EVENT_MAPPER.readTree(payload);

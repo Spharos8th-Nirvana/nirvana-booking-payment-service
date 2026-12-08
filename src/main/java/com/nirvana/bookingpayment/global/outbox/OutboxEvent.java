@@ -28,10 +28,10 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class OutboxEvent extends BaseCreatedEntity {
 
-	// 이벤트 탓으로 이 횟수만큼 보내지 못하면 FAILED로 둔다. Kafka에 닿지 못한 실패는 세지 않는다.
+	// 이벤트 탓으로 이 횟수만큼 보내지 못하면 FAILED로 둔다. Kafka에 닿지 못한 실패는 세지 않는다. (K-11)
 	static final int MAX_ATTEMPTS = 10;
-	// 실패할 때마다 이 간격 × 실패 횟수만큼 뒤에 다시 보낸다(1분, 2분, ... 9분).
-	static final Duration RETRY_DELAY = Duration.ofMinutes(1);
+	// 다시 보내기까지 기다리는 최대 시간. (K-11)
+	static final Duration MAX_RETRY_DELAY = Duration.ofSeconds(300);
 	private static final int LAST_ERROR_MAX_LENGTH = 500;
 
 	@Id
@@ -96,6 +96,7 @@ public class OutboxEvent extends BaseCreatedEntity {
 		return aggregateUuid.toString();
 	}
 
+	// 보낸 것으로 표시한다.
 	public void markPublished(LocalDateTime now) {
 		this.status = OutboxStatus.PUBLISHED;
 		this.publishedAt = now;
@@ -109,7 +110,13 @@ public class OutboxEvent extends BaseCreatedEntity {
 			this.status = OutboxStatus.FAILED;
 			return;
 		}
-		this.nextAttemptAt = now.plus(RETRY_DELAY.multipliedBy(attemptCount));
+		this.nextAttemptAt = now.plus(retryDelay(attemptCount));
+	}
+
+	// n번째 실패 뒤 다시 보내기까지 기다릴 시간을 계산한다. 2^n초, 최대 300초다. (K-11)
+	static Duration retryDelay(int attemptCount) {
+		long seconds = Math.min(1L << attemptCount, MAX_RETRY_DELAY.toSeconds());
+		return Duration.ofSeconds(seconds);
 	}
 
 	private static String truncate(String error) {

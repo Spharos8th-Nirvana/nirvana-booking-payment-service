@@ -88,17 +88,17 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 
 ### Kafka (아웃박스 발행)
 
-예약 상태 이벤트는 `outboxEvents`에 예약과 같은 트랜잭션으로 저장되고, 발행기가 5초마다 Kafka로 보냅니다. (BK-44)
+예약 상태 이벤트는 `outboxEvents`에 예약과 같은 트랜잭션으로 저장되고, 발행기가 1초마다 Kafka로 보냅니다. 발행기는 행을 `FOR UPDATE SKIP LOCKED`로 선점하므로 서버가 여러 대여도 한 이벤트는 한 곳에서만 보냅니다. 실패하면 2^n초(최대 300초) 뒤 다시 보내고, 10번째 실패에 `FAILED`로 둡니다. Kafka에 닿지 못한 실패는 횟수에 넣지 않습니다. (BK-44, 팀 Kafka 규칙 K-11)
 
 | 환경변수 | 기본값 | 설명 |
 | --- | --- | --- |
 | `KAFKA_BOOTSTRAP_SERVERS` | local: `localhost:9092,localhost:9094,localhost:9096` | Kafka 브로커 주소 |
-| `BOOKING_STATUS_TOPIC` | `booking-status` | 예약 상태 이벤트 토픽. 메시지 키는 예약 UUID(`aggregateUuid`) |
+| `BOOKING_LIFECYCLE_TOPIC` | `nirvana.booking.booking-lifecycle` | 예약 상태 이벤트 토픽. 메시지 키는 예약 UUID(`aggregateUuid`) |
 | `OUTBOX_DISPATCH_ENABLED` | `true` | `false`면 발행기를 만들지 않아 Kafka에 접속하지 않습니다. 이벤트는 `PENDING`으로 쌓입니다 |
 
 ### 결제·환불 이벤트
 
-- 결제는 `BOOKING_STATUS_TOPIC`에서 예약 신청·취소·확정 실패를 수신합니다. 결제 성공은 `payment.events`에 발행합니다.
+- 결제는 `BOOKING_LIFECYCLE_TOPIC`에서 예약 신청·취소·확정 실패를 수신합니다. 결제 성공은 `payment.events`에 발행합니다.
 - 두 스키마에 팀 DDL의 `outboxEvents`, `processedEvents`를 적용합니다. 기존 환경을 전환할 때는 예약 쓰기를 일시 중지하고
   `db/migrations/V001__booking_payment_targets.sql`과 `db/migrations/V002__payment_approving_status.sql`을 순서대로 적용합니다.
   마이그레이션 실행 계정에는 두 스키마의 테이블 접근 권한이 필요합니다.

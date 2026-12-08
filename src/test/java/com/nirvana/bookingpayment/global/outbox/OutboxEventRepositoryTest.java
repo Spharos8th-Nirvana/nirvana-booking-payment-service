@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -15,7 +14,6 @@ import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.data.domain.Limit;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -50,25 +48,25 @@ class OutboxEventRepositoryTest {
 	}
 
 	@Test
-	void 보낼_시각이_된_PENDING만_오래된_순으로_한_묶음_읽는다() {
-		OutboxEvent first = save(pending(NOW.minusMinutes(2)));
-		OutboxEvent second = save(pending(NOW));
+	void 보낼_시각이_된_PENDING_중_가장_오래된_행_하나를_읽는다() {
 		save(pending(NOW.plusSeconds(1)));
 		OutboxEvent published = pending(NOW.minusMinutes(5));
 		published.markPublished(NOW);
 		save(published);
-		OutboxEvent third = save(pending(NOW.minusMinutes(1)));
+		OutboxEvent oldest = save(pending(NOW.minusMinutes(2)));
+		save(pending(NOW));
 		entityManager.clear();
 
-		List<Long> due = outboxEventRepository
-			.findByStatusAndNextAttemptAtLessThanEqualOrderByIdAsc(OutboxStatus.PENDING, NOW, Limit.of(100))
-			.stream().map(OutboxEvent::getId).toList();
-		List<Long> limited = outboxEventRepository
-			.findByStatusAndNextAttemptAtLessThanEqualOrderByIdAsc(OutboxStatus.PENDING, NOW, Limit.of(2))
-			.stream().map(OutboxEvent::getId).toList();
+		assertThat(outboxEventRepository.findNextDueForUpdate(NOW)).get()
+			.extracting(OutboxEvent::getId).isEqualTo(oldest.getId());
+	}
 
-		assertThat(due).containsExactly(first.getId(), second.getId(), third.getId());
-		assertThat(limited).containsExactly(first.getId(), second.getId());
+	@Test
+	void 보낼_시각이_된_PENDING이_없으면_비어_있다() {
+		save(pending(NOW.plusSeconds(1)));
+		entityManager.clear();
+
+		assertThat(outboxEventRepository.findNextDueForUpdate(NOW)).isEmpty();
 	}
 
 	@Test
@@ -81,17 +79,15 @@ class OutboxEventRepositoryTest {
 		OutboxEvent otherBooking = save(pending(NOW));
 		entityManager.clear();
 
-		assertThat(outboxEventRepository.findByStatusAndNextAttemptAtLessThanEqualOrderByIdAsc(
-			OutboxStatus.PENDING, NOW, Limit.of(100))).extracting(OutboxEvent::getId)
-			.containsExactly(otherBooking.getId());
+		assertThat(outboxEventRepository.findNextDueForUpdate(NOW)).get()
+			.extracting(OutboxEvent::getId).isEqualTo(otherBooking.getId());
 
 		var sent = entityManager.find(OutboxEvent.class, earlier.getId());
 		sent.markPublished(NOW.plusSeconds(10));
 		entityManager.flush();
 
-		assertThat(outboxEventRepository.findByStatusAndNextAttemptAtLessThanEqualOrderByIdAsc(
-			OutboxStatus.PENDING, NOW.plusSeconds(10), Limit.of(100))).extracting(OutboxEvent::getId)
-			.containsExactly(later.getId(), otherBooking.getId());
+		assertThat(outboxEventRepository.findNextDueForUpdate(NOW.plusSeconds(10))).get()
+			.extracting(OutboxEvent::getId).isEqualTo(later.getId());
 	}
 
 	@Test
