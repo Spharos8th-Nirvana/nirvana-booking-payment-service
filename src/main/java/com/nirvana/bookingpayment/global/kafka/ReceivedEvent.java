@@ -1,5 +1,7 @@
 package com.nirvana.bookingpayment.global.kafka;
 
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.UUID;
 
 import com.nirvana.bookingpayment.global.event.EventEnvelope;
@@ -33,6 +35,15 @@ public record ReceivedEvent(String key, JsonNode envelope) {
 			return UUID.fromString(envelope.path("eventId").asString(""));
 		} catch (IllegalArgumentException exception) {
 			throw new InvalidEventException("Event eventId is missing or invalid", exception);
+		}
+	}
+
+	// 봉투의 occurredAt(UTC ISO-8601)을 읽는다. 없거나 시각 형식이 아니면 형식 오류다. (K-05)
+	public Instant occurredAt() {
+		try {
+			return Instant.parse(envelope.path("occurredAt").asString(""));
+		} catch (DateTimeParseException exception) {
+			throw new InvalidEventException("Event occurredAt is missing or invalid", exception);
 		}
 	}
 

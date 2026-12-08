@@ -3,6 +3,7 @@ package com.nirvana.bookingpayment.global.kafka;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.Instant;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -48,6 +49,22 @@ class ReceivedEventTest {
 		var event = ReceivedEvent.read(TARGET.toString(), "{\"eventId\":\"x\",\"eventType\":\"Sample\"}");
 
 		assertThatThrownBy(event::eventId).isInstanceOf(InvalidEventException.class);
+	}
+
+	@Test
+	void 봉투의_occurredAt을_UTC_시각으로_읽는다() {
+		var event = ReceivedEvent.read(TARGET.toString(), envelope("1", "{}"));
+
+		assertThat(event.occurredAt()).isEqualTo(Instant.parse("2026-12-05T01:00:00Z"));
+	}
+
+	@Test
+	void occurredAt이_없거나_시각이_아니면_형식_오류다() {
+		var missing = ReceivedEvent.read(TARGET.toString(), "{\"eventId\":\"" + EVENT_ID + "\"}");
+		var invalid = ReceivedEvent.read(TARGET.toString(), "{\"occurredAt\":\"2026-12-05 01:00\"}");
+
+		assertThatThrownBy(missing::occurredAt).isInstanceOf(InvalidEventException.class);
+		assertThatThrownBy(invalid::occurredAt).isInstanceOf(InvalidEventException.class);
 	}
 
 	@Test
