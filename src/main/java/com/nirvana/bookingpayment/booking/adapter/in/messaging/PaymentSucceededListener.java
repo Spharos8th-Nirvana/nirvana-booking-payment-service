@@ -10,6 +10,7 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
 import com.nirvana.bookingpayment.booking.application.port.in.ConfirmBookingPaymentUseCase;
+import com.nirvana.bookingpayment.global.event.EventTopics;
 
 import lombok.RequiredArgsConstructor;
 import tools.jackson.databind.json.JsonMapper;
@@ -21,7 +22,8 @@ class PaymentSucceededListener {
 	private static final JsonMapper JSON = JsonMapper.builder().build();
 	private final ConfirmBookingPaymentUseCase bookings;
 
-	@KafkaListener(topics = "payment.events", groupId = "${booking-payment.events.booking-group:booking-payment-events}")
+	@KafkaListener(topics = EventTopics.PAYMENT_SUCCEEDED,
+		groupId = "${booking-payment.events.booking-group:booking-payment-confirmation}")
 	public void onPaymentEvent(String payload) {
 		var json = JSON.readTree(payload);
 		if (!"PaymentSucceeded".equals(json.path("eventType").asString())) {
