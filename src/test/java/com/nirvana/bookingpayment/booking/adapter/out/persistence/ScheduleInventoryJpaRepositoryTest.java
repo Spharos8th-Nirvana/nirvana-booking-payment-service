@@ -88,6 +88,6 @@ class ScheduleInventoryJpaRepositoryTest {
 
 	private ScheduleInventory createInventory() {
 		return ScheduleInventory.create(
-			UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), LocalDate.of(2027, 1, 5), CAPACITY);
+			UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), LocalDate.of(2027, 1, 5), null, CAPACITY);
 	}
 }

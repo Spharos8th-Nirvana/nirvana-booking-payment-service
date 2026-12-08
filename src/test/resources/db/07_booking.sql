@@ -23,6 +23,7 @@ CREATE TABLE `scheduleInventory` (
   `programUuid` CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `templeUuid` CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `startDate` DATE NOT NULL,
+  `endsAt` DATETIME NULL COMMENT '회차 종료 시각(UTC). NULL이면 시작일 기준으로 이용완료를 판단',
   `capacity` INT NOT NULL COMMENT '프로그램 이벤트의 정원을 max 로 반영한 값',
   `saleVersion` INT NOT NULL DEFAULT 1 COMMENT '마지막으로 반영한 판매 상태 버전',
   `reservedCount` INT NOT NULL DEFAULT 0 COMMENT '결제 대기 + 확정. 프로그램 이벤트로 다시 계산하지 않는다',

@@ -1,6 +1,7 @@
 package com.nirvana.bookingpayment.booking.domain.model;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.UUID;
 
 import com.nirvana.bookingpayment.global.exception.BusinessException;
@@ -25,6 +26,8 @@ public class ScheduleInventory {
 	private final UUID programUuid;
 	private final UUID templeUuid;
 	private final LocalDate startDate;
+	// 회차 종료 시각(UTC). 없으면 시작일 기준으로 이용완료를 판단한다. (BK-27, BK-43)
+	private final LocalDateTime endsAt;
 	private int capacity;
 	private final int saleVersion;
 	private int reservedCount;
@@ -35,12 +38,14 @@ public class ScheduleInventory {
 	// 저장된 값으로 되살릴 때 쓴다. 새 재고는 create()로 만든다.
 	@Builder
 	private ScheduleInventory(Long id, UUID scheduleUuid, UUID programUuid, UUID templeUuid, LocalDate startDate,
-		int capacity, int saleVersion, int reservedCount, boolean bookable, Integer version, UUID updatedBy) {
+		LocalDateTime endsAt, int capacity, int saleVersion, int reservedCount, boolean bookable, Integer version,
+		UUID updatedBy) {
 		this.id = id;
 		this.scheduleUuid = scheduleUuid;
 		this.programUuid = programUuid;
 		this.templeUuid = templeUuid;
 		this.startDate = startDate;
+		this.endsAt = endsAt;
 		this.capacity = capacity;
 		this.saleVersion = saleVersion;
 		this.reservedCount = reservedCount;
@@ -51,11 +56,11 @@ public class ScheduleInventory {
 
 	// 회차 생성 이벤트로 재고를 처음 만든다. 예약 좌석 0, 판매 값은 DDL 기본값이다. (BK-48)
 	public static ScheduleInventory create(UUID scheduleUuid, UUID programUuid, UUID templeUuid, LocalDate startDate,
-		int capacity) {
+		LocalDateTime endsAt, int capacity) {
 		if (capacity < MIN_CAPACITY) {
 			throw new IllegalArgumentException("capacity must be at least " + MIN_CAPACITY);
 		}
-		return new ScheduleInventory(null, scheduleUuid, programUuid, templeUuid, startDate,
+		return new ScheduleInventory(null, scheduleUuid, programUuid, templeUuid, startDate, endsAt,
 			capacity, INITIAL_SALE_VERSION, NO_RESERVED_SEATS, INITIAL_BOOKABLE, null, null);
 	}
 

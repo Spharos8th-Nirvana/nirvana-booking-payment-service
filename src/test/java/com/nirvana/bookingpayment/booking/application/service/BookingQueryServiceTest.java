@@ -237,6 +237,6 @@ class BookingQueryServiceTest {
 	}
 
 	private ScheduleInventory inventory() {
-		return ScheduleInventory.create(SCHEDULE_UUID, UUID.randomUUID(), UUID.randomUUID(), START_DATE, 20);
+		return ScheduleInventory.create(SCHEDULE_UUID, UUID.randomUUID(), UUID.randomUUID(), START_DATE, null, 20);
 	}
 }

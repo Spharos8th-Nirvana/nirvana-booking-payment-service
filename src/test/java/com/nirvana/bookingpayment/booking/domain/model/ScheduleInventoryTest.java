@@ -109,7 +109,7 @@ class ScheduleInventoryTest {
 	}
 
 	private ScheduleInventory createInventory(int capacity) {
-		return ScheduleInventory.create(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), START_DATE, capacity);
+		return ScheduleInventory.create(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), START_DATE, null, capacity);
 	}
 
 	private ScheduleInventory inventoryWithReserved(int reservedCount) {

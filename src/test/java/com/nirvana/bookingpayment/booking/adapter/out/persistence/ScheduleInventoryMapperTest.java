@@ -3,6 +3,7 @@ package com.nirvana.bookingpayment.booking.adapter.out.persistence;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -22,6 +23,7 @@ class ScheduleInventoryMapperTest {
 			.programUuid(UUID.randomUUID())
 			.templeUuid(UUID.randomUUID())
 			.startDate(LocalDate.of(2027, 1, 5))
+			.endsAt(LocalDateTime.of(2027, 1, 6, 3, 0))
 			.capacity(20)
 			.saleVersion(3)
 			.reservedCount(12)
@@ -42,7 +44,7 @@ class ScheduleInventoryMapperTest {
 	@Test
 	void 새_재고는_id와_version이_비어_있는_JPA_Entity가_된다() {
 		ScheduleInventory inventory = ScheduleInventory.create(
-			UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), LocalDate.of(2027, 1, 5), 10);
+			UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), LocalDate.of(2027, 1, 5), null, 10);
 
 		ScheduleInventoryJpaEntity entity = mapper.toJpaEntity(inventory);
 
