@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 
 import com.nirvana.bookingpayment.payment.application.port.out.PublishPaymentEventPort;
 import com.nirvana.bookingpayment.payment.domain.PaymentSucceeded;
+import com.nirvana.bookingpayment.payment.domain.PaymentNotification;
 import com.nirvana.bookingpayment.payment.domain.VirtualAccountIssued;
 
 import lombok.RequiredArgsConstructor;
@@ -24,9 +25,9 @@ class PaymentKafkaPublisher implements PublishPaymentEventPort {
 		var topic = switch (eventType) {
 			case PaymentSucceeded.EVENT_TYPE -> "payment.events";
 			case VirtualAccountIssued.EVENT_TYPE -> VirtualAccountIssued.TOPIC;
-			default -> throw new IllegalArgumentException("Unsupported payment outbox event type");
+			default -> PaymentNotification.Type.valueOf(eventType).topic();
 		};
-		long timeout = VirtualAccountIssued.EVENT_TYPE.equals(eventType) ? 6 : 5;
+		long timeout = PaymentSucceeded.EVENT_TYPE.equals(eventType) ? 5 : 6;
 		try {
 			kafka.send(topic, bookingUuid, payload).get(timeout, TimeUnit.SECONDS);
 			return Optional.empty();

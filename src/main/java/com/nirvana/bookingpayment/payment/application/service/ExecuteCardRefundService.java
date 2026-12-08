@@ -44,6 +44,9 @@ class ExecuteCardRefundService implements ExecuteCardRefundUseCase {
 		CancelCardPaymentPort.CardCancellation result;
 		try {
 			result = gateway.cancel(work.paymentKey(), work.cancellationReason(), work.amount(), work.idempotencyKey());
+		} catch (CancelCardPaymentPort.CardCancellationRejectedException rejected) {
+			transaction.executeWithoutResult(status -> refunds.markFailed(work.refundUuid(), rejected.code()));
+			return;
 		} catch (RuntimeException exception) {
 			log.warn("Card refund outcome needs reconciliation: refundUuid={}, errorType={}",
 				work.refundUuid(), exception.getClass().getSimpleName());
