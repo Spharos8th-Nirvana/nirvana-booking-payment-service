@@ -40,6 +40,7 @@ import com.nirvana.bookingpayment.global.auth.InternalAuthTestHeaders;
 import com.nirvana.bookingpayment.global.event.BookingPlaced;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
+import com.nirvana.bookingpayment.global.kafka.UnprocessableEventException;
 import com.nirvana.bookingpayment.global.outbox.OutboxEventRecorder;
 import com.nirvana.bookingpayment.payment.application.port.in.PreparePaymentUseCase;
 import com.nirvana.bookingpayment.payment.application.port.out.PaymentEventOutboxPort;
@@ -333,7 +334,7 @@ class BookingPlacedPaymentTest {
 		var eventId = UUID.randomUUID();
 
 		assertThatThrownBy(() -> listener.onBookingEvent(canceled(attempt, eventId, 20_000)))
-			.isInstanceOf(IllegalStateException.class).hasMessageContaining("PAYMENT_NOT_SUCCEEDED");
+			.isInstanceOf(UnprocessableEventException.class).hasMessageContaining("PAYMENT_NOT_SUCCEEDED");
 		assertThat(targetStatus(attempt)).isEqualTo("OPEN");
 		assertThat(transactionStatus(attempt)).isEqualTo("READY");
 		assertThat(paymentJdbc.queryForObject("SELECT COUNT(*) FROM nirvana_payment.processedEvents WHERE eventId = ?",

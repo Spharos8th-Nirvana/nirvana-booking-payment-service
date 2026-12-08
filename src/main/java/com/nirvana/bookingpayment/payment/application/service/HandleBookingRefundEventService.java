@@ -3,6 +3,7 @@ package com.nirvana.bookingpayment.payment.application.service;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.nirvana.bookingpayment.global.kafka.UnprocessableEventException;
 import com.nirvana.bookingpayment.payment.application.port.in.HandleBookingRefundEventUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.RequestCardRefundUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.RequestCardRefundUseCase.Outcome;
@@ -60,9 +61,10 @@ class HandleBookingRefundEventService implements HandleBookingRefundEventUseCase
 		requireAccepted(result);
 	}
 
+	// 환불 접수가 거절되면 재시도하지 않고 DLT로 보내 관리자가 확인하게 한다. (통합본 15·16번)
 	private void requireAccepted(Result result) {
 		if (result.outcome() == Outcome.REJECTED) {
-			throw new IllegalStateException("Booking event refund rejected: " + result.rejection());
+			throw new UnprocessableEventException("Booking event refund rejected: " + result.rejection());
 		}
 	}
 }

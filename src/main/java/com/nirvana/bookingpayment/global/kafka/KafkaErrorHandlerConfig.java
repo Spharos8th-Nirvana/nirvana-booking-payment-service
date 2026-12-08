@@ -19,7 +19,7 @@ import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-// 모든 @KafkaListener의 소비 실패 규칙. 형식 오류는 바로, 일시 오류는 재시도 후 nirvana.dlt.{그룹}으로 보낸다. (K-15, K-16)
+// 모든 @KafkaListener의 소비 실패 규칙. 형식 오류·처리 불가는 바로, 일시 오류는 재시도 후 nirvana.dlt.{그룹}으로 보낸다. (K-15, K-16)
 @Slf4j
 @Configuration(proxyBeanMethods = false)
 public class KafkaErrorHandlerConfig {
@@ -41,13 +41,13 @@ public class KafkaErrorHandlerConfig {
 		return errorHandler(deadLetter, retryBackOff(initialInterval, multiplier, maxInterval, maxElapsedTime));
 	}
 
-	// 실패 로그를 남기고 DLT로 보내는 오류 처리기를 만든다. 형식 오류는 재시도하지 않는다.
+	// 실패 로그를 남기고 DLT로 보내는 오류 처리기를 만든다. 형식 오류와 업무상 처리 불가는 재시도하지 않는다.
 	static DefaultErrorHandler errorHandler(ConsumerRecordRecoverer deadLetter, ExponentialBackOff backOff) {
 		var errorHandler = new DefaultErrorHandler((record, exception) -> {
 			logFailure(record, exception);
 			deadLetter.accept(record, exception);
 		}, backOff);
-		errorHandler.addNotRetryableExceptions(InvalidEventException.class);
+		errorHandler.addNotRetryableExceptions(InvalidEventException.class, UnprocessableEventException.class);
 		return errorHandler;
 	}
 
