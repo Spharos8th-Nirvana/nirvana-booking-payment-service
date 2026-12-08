@@ -1,4 +1,5 @@
 name: Build and Deploy (service)
+run-name: nirvana-booking-payment-service
 
 # PR(develop, main): 이미지 빌드만 검사 (올리지도 배포하지도 않음)
 # main push: 이미지 빌드 -> GHCR 푸시 -> AWS 서버 배포
@@ -19,6 +20,7 @@ env:
 
 jobs:
   build-and-deploy:
+    name: nirvana-booking-payment-service
     runs-on: ubuntu-latest
     env:
       # 실제 배포 여부: main push 이고, 템플릿 레포 자신이 아닐 때만 true
