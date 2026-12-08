@@ -137,4 +137,12 @@ public class PaymentTransactionJpaEntity extends BaseTimeEntity {
         transactionKey = cancellationKey;
         this.failureCode = failureCode;
     }
+
+    public void requestRefundWithAccount() {
+        if (transactionType != TransactionType.REFUND || status != TransactionStatus.WAITING_ACCOUNT) {
+            throw new IllegalStateException("Refund is not waiting for an account");
+        }
+        status = TransactionStatus.REQUESTED;
+        failureCode = null;
+    }
 }

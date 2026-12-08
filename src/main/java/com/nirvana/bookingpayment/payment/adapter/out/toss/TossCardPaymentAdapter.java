@@ -5,6 +5,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
@@ -33,6 +34,8 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 
 	private static final Set<String> FINAL_CANCELLATION_REJECTIONS = Set.of(
 		"INVALID_REQUEST", "EXCEED_CANCEL_AMOUNT_DISCOUNT_AMOUNT");
+	private static final Set<String> REFUND_ACCOUNT_REJECTIONS = Set.of(
+		"INVALID_REFUND_ACCOUNT_INFO", "INVALID_REFUND_ACCOUNT_NUMBER", "INVALID_BANK");
 
 	private final RestClient client;
 	private final String secretKey;
@@ -115,6 +118,17 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 
 	@Override
 	public CardCancellation cancel(String paymentKey, String reason, Integer amount, String idempotencyKey) {
+		return cancel(paymentKey, reason, amount, idempotencyKey, null);
+	}
+
+	@Override
+	public CardCancellation cancelVirtualAccount(String paymentKey, String reason, int amount, String idempotencyKey,
+		RefundAccount account) {
+		return cancel(paymentKey, reason, amount, idempotencyKey, Objects.requireNonNull(account));
+	}
+
+	private CardCancellation cancel(String paymentKey, String reason, Integer amount, String idempotencyKey,
+		RefundAccount account) {
 		if (!secretKey.startsWith("test_")) {
 			throw new IllegalStateException("Card cancellation requires a Toss Payments test secret key");
 		}
@@ -127,11 +141,15 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 				.uri("/v1/payments/{paymentKey}/cancel", paymentKey)
 				.headers(headers -> headers.setBasicAuth(secretKey, ""))
 				.header("Idempotency-Key", idempotencyKey)
-				.body(new CancelRequest(reason, amount))
+				.body(new CancelRequest(reason, amount, account))
 				.retrieve()
 				.body(CancelResponse.class);
 		} catch (HttpClientErrorException.BadRequest exception) {
 			var error = exception.getResponseBodyAs(ErrorResponse.class);
+			if (account != null && error != null && error.code() != null
+				&& REFUND_ACCOUNT_REJECTIONS.contains(error.code())) {
+				throw new RefundAccountRejectedException(error.code());
+			}
 			if (error != null && error.code() != null && FINAL_CANCELLATION_REJECTIONS.contains(error.code())) {
 				throw new CardCancellationRejectedException(error.code());
 			}
@@ -240,7 +258,7 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 	}
 
 	@JsonInclude(JsonInclude.Include.NON_NULL)
-	private record CancelRequest(String cancelReason, Integer cancelAmount) {
+	private record CancelRequest(String cancelReason, Integer cancelAmount, RefundAccount refundReceiveAccount) {
 	}
 
 	private record CancelResponse(String paymentKey, String lastTransactionKey, List<CancelEntry> cancels) {

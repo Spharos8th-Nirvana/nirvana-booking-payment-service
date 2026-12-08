@@ -153,6 +153,13 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 - 결제 스키마에는 `virtualAccounts.depositDueNotifiedAt DATETIME NULL`이 필요합니다. 1분마다 입금 대기 거래를 검사하고, 기한이 지나지 않았으며 30분 이내인 거래에 `VirtualAccountDepositDueSoon`을 한 번 기록합니다. 거래의 알림 처리 시각과 Outbox는 함께 커밋합니다.
 - 카드 취소 실행 또는 PG 재조회가 환불 성공을 확인하면 `RefundSucceeded`를 기록합니다. 토스가 요청 오류로 취소를 확정 거절하면 `RefundFailed`를 기록하고, 결과 불명이면 `UNKNOWN`으로 남겨 재조회합니다.
 - 토픽은 각각 `nirvana.payment.virtual-account-deposit-due-soon`, `nirvana.payment.refund-succeeded`, `nirvana.payment.refund-failed`이며 키는 예약 UUID입니다. 환불 payload에 계좌 정보와 PG 오류 코드는 포함하지 않습니다.
+
+### 가상계좌 환불 계좌
+
+- 결제 스키마의 `refundDetails`에는 `pgAttemptNo INT NOT NULL DEFAULT 0`이 필요하고, `accountNumber VARCHAR(255)`·`holderName VARCHAR(60)`은 NULL을 허용해야 합니다. 입금 완료된 가상계좌의 환불은 `WAITING_ACCOUNT`로 기록하고, 같은 트랜잭션에서 `RefundAccountRequested`를 Outbox에 저장합니다.
+- 예약 소유자가 `PUT /api/v1/payments/{paymentUuid}/refunds/{refundUuid}/account`로 은행 코드, 계좌번호, 예금주를 입력하면 환불이 `REQUESTED`로 바뀝니다. 계좌번호는 `PAYMENT_ENCRYPTION_KEY`로 암호화하며 API 응답·Kafka에는 계좌 정보를 포함하지 않습니다.
+- 토스가 계좌 오류를 확정하면 `WAITING_ACCOUNT`로 되돌리고 계좌 입력 이벤트를 재발행합니다. 수정된 계좌 제출 시에만 다음 PG 멱등 키를 사용합니다. 응답을 못 받은 경우 기존 키를 보존하고 토스 조회에서 기존 환불을 찾습니다.
+- `nirvana.payment.refund-account-requested` 토픽의 레코드 키는 예약 UUID입니다. 이 이벤트의 소비와 계좌번호 보관 기한 만료 처리는 후속 작업입니다.
   예약 outbox 발행기는 `OUTBOX_DISPATCH_ENABLED`로 제어합니다.
 - 카드 환불 실행과 재확인 작업은 `payment.refund.worker.enabled=true`로 활성화합니다.
 

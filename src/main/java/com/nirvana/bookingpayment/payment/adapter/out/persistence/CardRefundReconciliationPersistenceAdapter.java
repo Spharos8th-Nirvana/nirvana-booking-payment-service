@@ -11,7 +11,6 @@ import org.springframework.transaction.annotation.Transactional;
 import com.nirvana.bookingpayment.payment.adapter.out.persistence.repository.RefundDetailJpaRepository;
 import com.nirvana.bookingpayment.payment.application.port.out.CardRefundExecutionPort.Work;
 import com.nirvana.bookingpayment.payment.application.port.out.CardRefundReconciliationPort;
-import com.nirvana.bookingpayment.payment.domain.enums.PaymentMethod;
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
 
 import lombok.RequiredArgsConstructor;
@@ -26,7 +25,7 @@ class CardRefundReconciliationPersistenceAdapter implements CardRefundReconcilia
 	@Override
 	@Transactional(transactionManager = "paymentTransactionManager", readOnly = true)
 	public List<Candidate> findPending(long afterId, LocalDateTime staleBefore, int limit) {
-		return details.findReconciliationCandidates(afterId, PaymentMethod.CARD, TransactionStatus.UNKNOWN,
+		return details.findReconciliationCandidates(afterId, TransactionStatus.UNKNOWN,
 			TransactionStatus.PROCESSING, staleBefore, PageRequest.of(0, limit)).stream()
 			.map(detail -> {
 				var refund = detail.getRefund().toDomain();
