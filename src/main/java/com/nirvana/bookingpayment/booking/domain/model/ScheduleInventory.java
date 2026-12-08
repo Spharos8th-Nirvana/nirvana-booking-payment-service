@@ -82,9 +82,13 @@ public class ScheduleInventory {
 		reservedCount = Math.max(NO_RESERVED_SEATS, reservedCount - headcount);
 	}
 
-	// 정원은 증가만 반영한다. 순서가 바뀐 이벤트가 정원을 줄이지 않게 한다. (BK-48)
-	public void updateCapacity(int receivedCapacity) {
-		capacity = Math.max(capacity, receivedCapacity);
+	// 정원을 max(저장값, 받은 값)으로 바꾸고 늘었으면 true다. 늦게 온 이벤트가 정원을 줄이지 않게 한다. (BK-48)
+	public boolean updateCapacity(int receivedCapacity) {
+		if (receivedCapacity <= capacity) {
+			return false;
+		}
+		capacity = receivedCapacity;
+		return true;
 	}
 
 	private void validateHeadcount(int headcount) {

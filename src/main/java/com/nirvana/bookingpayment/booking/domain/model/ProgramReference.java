@@ -43,6 +43,11 @@ public class ProgramReference {
 		this.updatedAt = updatedAt;
 	}
 
+	// 받은 사본의 sourceVersion이 저장값보다 클 때만 true다. 늦게 온 옛 이벤트로 덮어쓰지 않는다. (K-17)
+	public boolean isOlderThan(ProgramReference received) {
+		return sourceVersion < received.sourceVersion;
+	}
+
 	// 운영자 판매 중이고 관리자 중지가 아닐 때만 새 예약을 받는다. (BK-07, PRG-ST-004)
 	public boolean isOnSale() {
 		return status == ProgramReferenceStatus.ACTIVE && !adminSuspended;
