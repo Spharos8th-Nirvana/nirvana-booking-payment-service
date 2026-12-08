@@ -2,6 +2,7 @@ package com.nirvana.bookingpayment.payment.adapter.out.persistence.repository;
 
 import java.time.LocalDateTime;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.domain.Page;
@@ -85,4 +86,7 @@ public interface PaymentTransactionJpaRepository extends JpaRepository<PaymentTr
 		TransactionStatus succeeded, String transactionKey);
 
 	Page<PaymentTransactionJpaEntity> findByBookingUuid(String bookingUuid, Pageable pageable);
+
+	List<PaymentTransactionJpaEntity> findByBookingUuidAndTransactionTypeOrderByIdAsc(String bookingUuid,
+		TransactionType type);
 }
