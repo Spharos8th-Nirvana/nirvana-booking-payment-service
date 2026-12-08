@@ -7,9 +7,12 @@ import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+
+import jakarta.persistence.LockModeType;
 
 public interface ScheduleInventoryJpaRepository extends JpaRepository<ScheduleInventoryJpaEntity, Long> {
 
@@ -19,6 +22,10 @@ public interface ScheduleInventoryJpaRepository extends JpaRepository<ScheduleIn
 
 	// 단건 조회: UK_scheduleInventory_scheduleUuid로 회차 재고를 읽는다. 예약 신청에서 쓴다. (BK-07)
 	Optional<ScheduleInventoryJpaEntity> findByScheduleUuid(UUID scheduleUuid);
+
+	// 단건 조회: 회차 재고를 행 잠금으로 읽는다. 회차 정원 이벤트에서 쓴다. (BK-48)
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	Optional<ScheduleInventoryJpaEntity> findLockedByScheduleUuid(UUID scheduleUuid);
 
 	// 다건 조회: UK_scheduleInventory_scheduleUuid로 여러 회차를 한 번에 읽는다. 내 예약 내역에서 쓴다. (BK-10)
 	List<ScheduleInventoryJpaEntity> findAllByScheduleUuidIn(Collection<UUID> scheduleUuids);

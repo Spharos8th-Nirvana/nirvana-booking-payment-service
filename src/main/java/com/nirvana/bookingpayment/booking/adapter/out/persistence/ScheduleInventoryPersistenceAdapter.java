@@ -10,14 +10,16 @@ import org.springframework.stereotype.Component;
 
 import com.nirvana.bookingpayment.booking.application.port.out.LoadScheduleInventoryPort;
 import com.nirvana.bookingpayment.booking.application.port.out.ReserveScheduleSeatsPort;
+import com.nirvana.bookingpayment.booking.application.port.out.SaveScheduleInventoryPort;
 import com.nirvana.bookingpayment.booking.domain.model.ScheduleInventory;
 
 import lombok.RequiredArgsConstructor;
 
-// 회차 재고 조회·좌석 차감 포트를 JPA로 구현한다.
+// 회차 재고 조회·좌석 차감·회차 이벤트 저장 포트를 JPA로 구현한다.
 @Component
 @RequiredArgsConstructor
-public class ScheduleInventoryPersistenceAdapter implements LoadScheduleInventoryPort, ReserveScheduleSeatsPort {
+public class ScheduleInventoryPersistenceAdapter
+	implements LoadScheduleInventoryPort, ReserveScheduleSeatsPort, SaveScheduleInventoryPort {
 
 	private final ScheduleInventoryJpaRepository scheduleInventoryJpaRepository;
 	private final ScheduleInventoryMapper scheduleInventoryMapper;
@@ -46,5 +48,16 @@ public class ScheduleInventoryPersistenceAdapter implements LoadScheduleInventor
 	@Override
 	public boolean reserveSeats(UUID scheduleUuid, int headcount) {
 		return scheduleInventoryJpaRepository.increaseReservedCount(scheduleUuid, headcount) > 0;
+	}
+
+	@Override
+	public Optional<ScheduleInventory> findForUpdate(UUID scheduleUuid) {
+		return scheduleInventoryJpaRepository.findLockedByScheduleUuid(scheduleUuid)
+			.map(scheduleInventoryMapper::toDomain);
+	}
+
+	@Override
+	public void save(ScheduleInventory inventory) {
+		scheduleInventoryJpaRepository.save(scheduleInventoryMapper.toJpaEntity(inventory));
 	}
 }
