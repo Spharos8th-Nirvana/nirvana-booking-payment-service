@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -94,8 +95,9 @@ class ScheduleInventoryTest {
 	void 더_큰_정원을_받으면_정원이_늘어난다() {
 		ScheduleInventory inventory = createInventory(CAPACITY);
 
-		inventory.updateCapacity(15);
+		boolean increased = inventory.updateCapacity(15);
 
+		assertThat(increased).isTrue();
 		assertThat(inventory.getCapacity()).isEqualTo(15);
 	}
 
@@ -103,13 +105,33 @@ class ScheduleInventoryTest {
 	void 더_작은_정원을_받으면_저장된_정원을_유지한다() {
 		ScheduleInventory inventory = createInventory(CAPACITY);
 
-		inventory.updateCapacity(4);
+		boolean increased = inventory.updateCapacity(4);
 
+		assertThat(increased).isFalse();
 		assertThat(inventory.getCapacity()).isEqualTo(CAPACITY);
 	}
 
+	@Test
+	void 같은_정원을_받으면_늘지_않은_것으로_본다() {
+		ScheduleInventory inventory = createInventory(CAPACITY);
+
+		assertThat(inventory.updateCapacity(CAPACITY)).isFalse();
+		assertThat(inventory.getCapacity()).isEqualTo(CAPACITY);
+	}
+
+	@Test
+	void 새_재고는_회차_종료_시각을_그대로_가진다() {
+		LocalDateTime endsAt = LocalDateTime.of(2027, 1, 6, 3, 0);
+
+		ScheduleInventory inventory = ScheduleInventory.create(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+			START_DATE, endsAt, CAPACITY);
+
+		assertThat(inventory.getEndsAt()).isEqualTo(endsAt);
+	}
+
 	private ScheduleInventory createInventory(int capacity) {
-		return ScheduleInventory.create(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), START_DATE, null, capacity);
+		return ScheduleInventory.create(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), START_DATE, null,
+			capacity);
 	}
 
 	private ScheduleInventory inventoryWithReserved(int reservedCount) {
