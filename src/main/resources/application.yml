@@ -94,6 +94,9 @@ booking:
       pause-after-failure: ${SEAT_HOLD_REDIS_PAUSE_AFTER_FAILURE:PT30S}
 
 payment:
+  virtual-account:
+    enabled: ${PAYMENT_VIRTUAL_ACCOUNT_ENABLED:false}
+    encryption-key: ${PAYMENT_ENCRYPTION_KEY:}
   # 결제 준비 응답으로 내려가는 토스 결제창 성공·실패 주소. 로컬 프론트 기준이고, 서버는 aws 프로필에서 바꾼다.
   window:
     success-url: http://localhost:3000/payments/success
