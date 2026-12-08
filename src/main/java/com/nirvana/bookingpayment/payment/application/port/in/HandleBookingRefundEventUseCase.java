@@ -15,7 +15,7 @@ public interface HandleBookingRefundEventUseCase {
 	}
 
 	enum CancelType {
-		USER, EXPIRED, ADMIN
+		USER, EXPIRED, OPERATOR
 	}
 
 	enum FailureReason {

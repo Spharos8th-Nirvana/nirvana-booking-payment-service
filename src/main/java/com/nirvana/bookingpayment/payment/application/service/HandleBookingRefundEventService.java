@@ -39,7 +39,7 @@ class HandleBookingRefundEventService implements HandleBookingRefundEventUseCase
 		}
 		var type = switch (event.cancelType()) {
 			case USER -> RefundType.USER_CANCEL;
-			case ADMIN -> RefundType.OPERATOR_CANCEL;
+			case OPERATOR -> RefundType.OPERATOR_CANCEL;
 			case EXPIRED -> RefundType.SYSTEM_CANCEL;
 		};
 		requireAccepted(refunds.requestForBooking(event.bookingUuid(), new RequestCardRefundUseCase.Command(
