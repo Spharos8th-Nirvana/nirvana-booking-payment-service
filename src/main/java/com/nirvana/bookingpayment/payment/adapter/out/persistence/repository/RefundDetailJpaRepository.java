@@ -37,6 +37,9 @@ public interface RefundDetailJpaRepository extends JpaRepository<RefundDetailJpa
 		LocalDateTime getUpdatedAt();
 	}
 
+	@Query("select d from RefundDetailJpaEntity d join fetch d.original join fetch d.refund where d.refund.uuid = :uuid")
+	Optional<RefundDetailJpaEntity> findRefundForNotification(String uuid);
+
 
 	@Lock(LockModeType.PESSIMISTIC_READ)
 	@Query("select d from RefundDetailJpaEntity d join fetch d.original join fetch d.refund where d.cancelRequestKey = :key")

@@ -8,13 +8,11 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.nirvana.bookingpayment.payment.adapter.out.persistence.repository.PaymentTransactionJpaRepository;
 import com.nirvana.bookingpayment.payment.adapter.out.persistence.repository.RefundDetailJpaRepository;
 import com.nirvana.bookingpayment.payment.application.port.out.CardRefundExecutionPort.Work;
 import com.nirvana.bookingpayment.payment.application.port.out.CardRefundReconciliationPort;
 import com.nirvana.bookingpayment.payment.domain.enums.PaymentMethod;
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
-import com.nirvana.bookingpayment.payment.domain.enums.TransactionType;
 
 import lombok.RequiredArgsConstructor;
 
@@ -23,7 +21,7 @@ import lombok.RequiredArgsConstructor;
 class CardRefundReconciliationPersistenceAdapter implements CardRefundReconciliationPort {
 
 	private final RefundDetailJpaRepository details;
-	private final PaymentTransactionJpaRepository transactions;
+	private final CardRefundResultPersistenceAdapter results;
 
 	@Override
 	@Transactional(transactionManager = "paymentTransactionManager", readOnly = true)
@@ -41,7 +39,6 @@ class CardRefundReconciliationPersistenceAdapter implements CardRefundReconcilia
 	@Override
 	@Transactional("paymentTransactionManager")
 	public void complete(UUID refundUuid, String transactionKey) {
-		transactions.completeReconciledRefund(refundUuid.toString(), TransactionType.REFUND,
-			List.of(TransactionStatus.UNKNOWN, TransactionStatus.PROCESSING), TransactionStatus.SUCCEEDED, transactionKey);
+		results.complete(refundUuid, transactionKey);
 	}
 }
