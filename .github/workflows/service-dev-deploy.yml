@@ -1,4 +1,5 @@
 name: Deploy to Dev (service)
+run-name: nirvana-booking-payment-service
 
 # 개발 서버 배포: develop 에 push(= PR merge)될 때만 실행한다.
 # 보안: pull_request 이벤트는 절대 넣지 않는다. (공개 레포 + self-hosted runner)
@@ -15,6 +16,7 @@ env:
 
 jobs:
   deploy-dev:
+    name: nirvana-booking-payment-service
     # 템플릿 레포 자신은 배포하지 않음 (job 자체를 건너뜀 -> runner 를 기다리지도 않음)
     if: ${{ !endsWith(github.repository, '-template') }}
     runs-on: dev-laptop
