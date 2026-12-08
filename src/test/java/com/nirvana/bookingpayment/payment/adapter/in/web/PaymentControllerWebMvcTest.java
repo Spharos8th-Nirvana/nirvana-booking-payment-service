@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -21,22 +22,28 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.nirvana.internalauth.AccountType;
+import com.nirvana.bookingpayment.global.config.JacksonTimeConfig;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
 import com.nirvana.bookingpayment.payment.application.port.in.ApproveCardPaymentUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.GetPaymentDetailUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.ListBookingPaymentsUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.PreparePaymentUseCase;
+import com.nirvana.bookingpayment.payment.domain.PaymentTransaction;
+import com.nirvana.bookingpayment.payment.domain.enums.PaymentMethod;
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
+import com.nirvana.bookingpayment.payment.domain.enums.TransactionType;
 
 // 결제 API의 계정 유형 제한과 요청자 전달만 확인한다. DB 연결이 필요 없다.
 @org.springframework.boot.autoconfigure.ImportAutoConfiguration(com.nirvana.internalauth.InternalAuthConfiguration.class)
 @WebMvcTest(controllers = PaymentController.class, properties = SECRET_PROPERTY)
+@Import(JacksonTimeConfig.class)
 class PaymentControllerWebMvcTest {
 
 	private static final UUID ACCOUNT_ID = UUID.fromString("3f2504e0-4f89-41d3-9a0c-0305e82c3301");
@@ -106,6 +113,39 @@ class PaymentControllerWebMvcTest {
 			.andExpect(status().isNotFound())
 			.andExpect(jsonPath("$.error.code").value("PAYMENT_NOT_FOUND"));
 		verify(getPaymentDetail).getPayment(PAYMENT_UUID, ACCOUNT_ID, admin);
+	}
+
+	@Test
+	void 결제_준비_응답은_로컬_결제창_주소와_UTC_Z_만료_시각을_준다() throws Exception {
+		var payment = new PaymentTransaction(PAYMENT_UUID, BOOKING_UUID, ACCOUNT_ID, "key-1",
+			TransactionType.PAYMENT, PaymentMethod.CARD, 12500, TransactionStatus.READY, PAYMENT_UUID.toString(),
+			LocalDateTime.of(2026, 11, 27, 5, 40, 0, 123_456_000), null, null);
+		given(preparePayment.prepare(BOOKING_UUID, ACCOUNT_ID, PaymentMethod.CARD, "key-1"))
+			.willReturn(new PreparePaymentUseCase.PreparedPayment(payment, "템플스테이"));
+
+		mockMvc.perform(withAccount(post("/api/v1/bookings/{bookingUuid}/payments", BOOKING_UUID), ACCOUNT_ID,
+				AccountType.USER)
+				.contentType(MediaType.APPLICATION_JSON)
+				.header("Idempotency-Key", "key-1")
+				.content(PREPARE_BODY))
+			.andExpect(status().isCreated())
+			.andExpect(jsonPath("$.data.orderId").value(PAYMENT_UUID.toString()))
+			.andExpect(jsonPath("$.data.paymentExpiresAt").value("2026-11-27T05:40:00Z"))
+			.andExpect(jsonPath("$.data.successUrl").value("http://localhost:3000/payments/success"))
+			.andExpect(jsonPath("$.data.failUrl").value("http://localhost:3000/payments/fail"));
+	}
+
+	@Test
+	void 결제_상세의_승인_시각은_UTC_Z로_준다() throws Exception {
+		var payment = new PaymentTransaction(PAYMENT_UUID, BOOKING_UUID, ACCOUNT_ID, "key-1",
+			TransactionType.PAYMENT, PaymentMethod.CARD, 12500, TransactionStatus.SUCCEEDED, PAYMENT_UUID.toString(),
+			null, LocalDateTime.of(2026, 11, 27, 5, 40), null);
+		given(getPaymentDetail.getPayment(PAYMENT_UUID, ACCOUNT_ID, false)).willReturn(payment);
+
+		mockMvc.perform(withAccount(get("/api/v1/payments/{paymentUuid}", PAYMENT_UUID), ACCOUNT_ID,
+				AccountType.USER))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.data.approvedAt").value("2026-11-27T05:40:00Z"));
 	}
 
 	@Test
