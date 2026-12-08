@@ -15,6 +15,10 @@ public final class EventTopics {
 	public static final String PROGRAM_UPSERTED =
 		"${booking-payment.events.topics.program-upserted:nirvana.program.program-upserted}";
 
+	// 사찰 사본(TempleUpserted). Temple이 발행하고 예약이 받는다. TempleStatusChanged는 받지 않는다. (D-15)
+	public static final String TEMPLE_UPSERTED =
+		"${booking-payment.events.topics.temple-upserted:nirvana.temple.temple-upserted}";
+
 	private EventTopics() {
 	}
 }

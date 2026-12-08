@@ -53,4 +53,9 @@ public class SaleReferencePersistenceAdapter implements LoadSaleReferencePort, S
 	public void saveProgramReference(ProgramReference reference) {
 		programReferenceJpaRepository.save(programReferenceMapper.toJpaEntity(reference));
 	}
+
+	@Override
+	public void saveTempleGate(TempleGate gate) {
+		templeGateJpaRepository.save(templeGateMapper.toJpaEntity(gate));
+	}
 }
