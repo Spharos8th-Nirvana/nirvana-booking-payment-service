@@ -21,7 +21,7 @@ class HandleBookingRefundEventService implements HandleBookingRefundEventUseCase
 	private final RequestCardRefundUseCase refunds;
 
 	@Override
-	@Transactional
+	@Transactional("paymentTransactionManager")
 	public void handleCanceled(Canceled event) {
 		if (!events.record(event.eventId(), "BookingCanceled")) {
 			return;
@@ -46,7 +46,7 @@ class HandleBookingRefundEventService implements HandleBookingRefundEventUseCase
 	}
 
 	@Override
-	@Transactional
+	@Transactional("paymentTransactionManager")
 	public void handleConfirmFailed(ConfirmFailed event) {
 		if (!events.record(event.eventId(), "BookingConfirmFailed")) {
 			return;

@@ -21,7 +21,7 @@ class ListBookingPaymentsService implements ListBookingPaymentsUseCase {
 	private final PaymentTransactionPort payments;
 
 	@Override
-	@Transactional(readOnly = true)
+	@Transactional(transactionManager = "paymentTransactionManager", readOnly = true)
 	public TransactionList list(UUID bookingUuid, UUID requesterUuid, boolean admin, int page, int size) {
 		if (!admin && bookings.findOwnedTarget(bookingUuid, requesterUuid).isEmpty()) {
 			throw new BusinessException(ErrorCode.PAYMENT_TARGET_NOT_FOUND);

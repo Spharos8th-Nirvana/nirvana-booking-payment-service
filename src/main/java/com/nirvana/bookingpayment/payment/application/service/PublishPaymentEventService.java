@@ -20,7 +20,7 @@ class PublishPaymentEventService implements PublishPaymentEventUseCase {
 	private final Clock clock;
 
 	@Override
-	@Transactional
+	@Transactional("paymentTransactionManager")
 	public boolean publishNext() {
 		var pending = outbox.lockNext(LocalDateTime.now(clock));
 		if (pending.isEmpty()) {

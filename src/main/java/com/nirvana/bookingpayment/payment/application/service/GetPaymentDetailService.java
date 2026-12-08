@@ -20,7 +20,7 @@ class GetPaymentDetailService implements GetPaymentDetailUseCase {
 	private final PaymentTransactionPort payments;
 
 	@Override
-	@Transactional(readOnly = true)
+	@Transactional(transactionManager = "paymentTransactionManager", readOnly = true)
 	public PaymentTransaction getPayment(UUID paymentUuid, UUID requesterUuid, boolean admin) {
 		return payments.findPayment(paymentUuid)
 			.filter(payment -> admin || payment.userUuid().equals(requesterUuid))

@@ -26,7 +26,7 @@ class StartCardApprovalService {
 	private final CardConfirmationValidator validator;
 	private final Clock clock;
 
-	@Transactional(propagation = Propagation.REQUIRES_NEW)
+	@Transactional(transactionManager = "paymentTransactionManager", propagation = Propagation.REQUIRES_NEW)
 	public StartResult start(UUID paymentUuid, UUID userUuid, String paymentKey, String orderId, int amount) {
 		var bookingUuid = attempts.findBookingUuid(paymentUuid)
 			.orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_NOT_FOUND));

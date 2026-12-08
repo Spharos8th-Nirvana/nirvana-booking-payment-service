@@ -32,7 +32,7 @@ class FinishCardApprovalService {
 	private final Clock clock;
 
 	// 성공만 기록되고 이벤트가 빠지면 예약이 확정되지 않으므로 outbox를 같은 트랜잭션에 적는다.
-	@Transactional(propagation = Propagation.REQUIRES_NEW)
+	@Transactional(transactionManager = "paymentTransactionManager", propagation = Propagation.REQUIRES_NEW)
 	public TransactionStatus succeed(UUID paymentUuid, CardApproval approval) {
 		var attempt = lockApproving(paymentUuid);
 		if (attempt == null) {
@@ -51,7 +51,7 @@ class FinishCardApprovalService {
 		return TransactionStatus.SUCCEEDED;
 	}
 
-	@Transactional(propagation = Propagation.REQUIRES_NEW)
+	@Transactional(transactionManager = "paymentTransactionManager", propagation = Propagation.REQUIRES_NEW)
 	public TransactionStatus fail(UUID paymentUuid, String failureCode) {
 		if (lockApproving(paymentUuid) == null) {
 			return currentStatus(paymentUuid);
@@ -60,7 +60,7 @@ class FinishCardApprovalService {
 		return TransactionStatus.FAILED;
 	}
 
-	@Transactional(propagation = Propagation.REQUIRES_NEW)
+	@Transactional(transactionManager = "paymentTransactionManager", propagation = Propagation.REQUIRES_NEW)
 	public TransactionStatus markUnknown(UUID paymentUuid) {
 		if (lockApproving(paymentUuid) == null) {
 			return currentStatus(paymentUuid);

@@ -23,7 +23,7 @@ class ApproveCardPaymentService implements ApproveCardPaymentUseCase {
 	private final ConfirmCardPaymentPort gateway;
 
 	@Override
-	@Transactional(propagation = Propagation.NEVER)
+	@Transactional(transactionManager = "paymentTransactionManager", propagation = Propagation.NEVER)
 	public Result approve(Command command) {
 		var paymentUuid = command.paymentUuid();
 		var start = approvalStart.start(paymentUuid, command.userUuid(), command.paymentKey(), command.orderId(),

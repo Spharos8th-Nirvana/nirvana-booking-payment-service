@@ -2,6 +2,14 @@ booking-payment:
   events:
     enabled: ${BOOKING_PAYMENT_EVENTS_ENABLED:true}
 
+app:
+  datasource:
+    payment:
+      enabled: ${PAYMENT_DB_ENABLED:false}
+      url: ${PAYMENT_DB_URL:}
+      username: ${PAYMENT_DB_USERNAME:}
+      password: ${PAYMENT_DB_PASSWORD:}
+
 server:
   port: ${SERVER_PORT:8083}
 
@@ -126,6 +134,14 @@ springdoc:
   swagger-ui:
     enabled: true
 ---
+app:
+  datasource:
+    payment:
+      enabled: true
+      url: ${PAYMENT_DB_URL}
+      username: ${PAYMENT_DB_USERNAME}
+      password: ${PAYMENT_DB_PASSWORD}
+
 spring:
   config:
     activate:

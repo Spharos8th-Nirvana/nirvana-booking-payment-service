@@ -40,6 +40,7 @@ import org.springframework.web.client.ResourceAccessException;
 
 import com.nirvana.bookingpayment.global.config.ClockConfig;
 import com.nirvana.bookingpayment.global.config.JpaAuditingConfig;
+import com.nirvana.bookingpayment.global.config.SharedDataSourceConfig;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
 import com.nirvana.bookingpayment.payment.application.port.in.ApproveCardPaymentUseCase;
@@ -60,7 +61,7 @@ import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
 		"com\\.nirvana\\.bookingpayment\\.payment\\.application\\.service\\.CardConfirmationValidator",
 		"com\\.nirvana\\.bookingpayment\\.payment\\.adapter\\.out\\.persistence\\.\\w+Adapter"}))
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
-@Import({JpaAuditingConfig.class, ClockConfig.class})
+@Import({JpaAuditingConfig.class, ClockConfig.class, SharedDataSourceConfig.class})
 class CardApprovalTransactionTest {
 
 	private static final UUID USER_UUID = UUID.randomUUID();

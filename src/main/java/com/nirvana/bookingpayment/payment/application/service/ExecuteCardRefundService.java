@@ -2,6 +2,7 @@ package com.nirvana.bookingpayment.payment.application.service;
 
 import java.util.Optional;
 
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
@@ -24,14 +25,14 @@ class ExecuteCardRefundService implements ExecuteCardRefundUseCase {
 	private final TransactionTemplate transaction;
 
 	ExecuteCardRefundService(CardRefundExecutionPort refunds, CancelCardPaymentPort gateway,
-		PlatformTransactionManager transactionManager) {
+		@Qualifier("paymentTransactionManager") PlatformTransactionManager transactionManager) {
 		this.refunds = refunds;
 		this.gateway = gateway;
 		this.transaction = new TransactionTemplate(transactionManager);
 	}
 
 	@Override
-	@Transactional(propagation = Propagation.NEVER)
+	@Transactional(transactionManager = "paymentTransactionManager", propagation = Propagation.NEVER)
 	public void executeNext() {
 		Optional<Work> claimed = transaction.execute(status -> refunds.claimNext());
 		if (claimed != null) {

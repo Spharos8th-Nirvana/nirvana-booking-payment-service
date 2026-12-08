@@ -23,19 +23,19 @@ class RequestCardRefundService implements RequestCardRefundUseCase {
 	private final CardRefundPort refunds;
 
 	@Override
-	@Transactional
+	@Transactional("paymentTransactionManager")
 	public Result request(Command command) {
 		return request(command, null, false);
 	}
 
 	@Override
-	@Transactional
+	@Transactional("paymentTransactionManager")
 	public Result requestForBooking(UUID bookingUuid, Command command) {
 		return request(command, Objects.requireNonNull(bookingUuid), false);
 	}
 
 	@Override
-	@Transactional
+	@Transactional("paymentTransactionManager")
 	public Result requestRemaining(UUID bookingUuid, UUID paymentUuid, RefundType type, String cancelRequestKey) {
 		return request(new Command(paymentUuid, 0, type, cancelRequestKey, null),
 			Objects.requireNonNull(bookingUuid), true);
