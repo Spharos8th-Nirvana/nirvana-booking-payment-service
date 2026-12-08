@@ -178,10 +178,13 @@ class BookingServiceTest {
 	}
 
 	@Test
-	void 회차가_판매_중지면_SCHEDULE_NOT_BOOKABLE로_거절한다() {
+	void 회차_bookable이_false여도_다른_판매_조건이_맞으면_신청한다() {
 		given(loadScheduleInventoryPort.findByScheduleUuid(SCHEDULE_UUID)).willReturn(Optional.of(inventory(false)));
 
-		assertRejectedBeforeReserve(ErrorCode.SCHEDULE_NOT_BOOKABLE);
+		Booking booking = service.createBooking(command(2, 1));
+
+		assertThat(booking.getStatus()).isEqualTo(BookingStatus.PENDING_PAYMENT);
+		verify(reserveScheduleSeatsPort).reserveSeats(SCHEDULE_UUID, 3);
 	}
 
 	@Test
@@ -203,6 +206,22 @@ class BookingServiceTest {
 	@Test
 	void 사찰_사본이_없으면_SCHEDULE_NOT_BOOKABLE로_거절한다() {
 		given(loadSaleReferencePort.findTempleGate(TEMPLE_UUID)).willReturn(Optional.empty());
+
+		assertRejectedBeforeReserve(ErrorCode.SCHEDULE_NOT_BOOKABLE);
+	}
+
+	@Test
+	void 프로그램이_판매_중지면_SCHEDULE_NOT_BOOKABLE로_거절한다() {
+		given(loadSaleReferencePort.findProgramReference(PROGRAM_UUID))
+			.willReturn(Optional.of(program(ProgramReferenceStatus.SUSPENDED, false)));
+
+		assertRejectedBeforeReserve(ErrorCode.SCHEDULE_NOT_BOOKABLE);
+	}
+
+	@Test
+	void 프로그램이_관리자_중지면_SCHEDULE_NOT_BOOKABLE로_거절한다() {
+		given(loadSaleReferencePort.findProgramReference(PROGRAM_UUID))
+			.willReturn(Optional.of(program(ProgramReferenceStatus.ACTIVE, true)));
 
 		assertRejectedBeforeReserve(ErrorCode.SCHEDULE_NOT_BOOKABLE);
 	}
@@ -564,11 +583,12 @@ class BookingServiceTest {
 	}
 
 	@Test
-	void 예약_정보_확인은_회차가_판매_중지면_SCHEDULE_NOT_BOOKABLE로_거절한다() {
+	void 예약_정보_확인은_회차_bookable이_false여도_다른_판매_조건이_맞으면_통과한다() {
 		given(loadScheduleInventoryPort.findByScheduleUuid(SCHEDULE_UUID)).willReturn(Optional.of(inventory(false)));
 
-		assertErrorCode(() -> service.getBookingQuote(PROGRAM_UUID, SCHEDULE_UUID, 2, 1),
-			ErrorCode.SCHEDULE_NOT_BOOKABLE);
+		BookingQuote quote = service.getBookingQuote(PROGRAM_UUID, SCHEDULE_UUID, 2, 1);
+
+		assertThat(quote.scheduleUuid()).isEqualTo(SCHEDULE_UUID);
 	}
 
 	@Test
@@ -729,6 +749,10 @@ class BookingServiceTest {
 	}
 
 	private ProgramReference program() {
+		return program(ProgramReferenceStatus.ACTIVE, false);
+	}
+
+	private ProgramReference program(ProgramReferenceStatus status, boolean adminSuspended) {
 		return ProgramReference.builder()
 			.programUuid(PROGRAM_UUID)
 			.templeUuid(TEMPLE_UUID)
@@ -737,7 +761,8 @@ class BookingServiceTest {
 			.category(ProgramReferenceCategory.OVERNIGHT)
 			.adultPrice(80_000)
 			.youthPrice(50_000)
-			.status(ProgramReferenceStatus.ACTIVE)
+			.status(status)
+			.adminSuspended(adminSuspended)
 			.sourceVersion(1L)
 			.build();
 	}

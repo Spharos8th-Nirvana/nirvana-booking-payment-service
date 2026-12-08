@@ -145,13 +145,14 @@ public class BookingService implements CreateBookingUseCase, GetBookingQuoteUseC
 		return BookingQuote.of(sale.inventory(), sale.program(), sale.policy(), adultCount, youthCount);
 	}
 
-	// 회차 → 사찰 → 가격 → 환불 규정 순서로 판매 가능을 확인하고 사본을 모은다. (BK-06, BK-07)
+	// 회차 → 사찰 → 프로그램 → 환불 규정 순서로 판매 가능을 확인하고 사본을 모은다. (BK-06, BK-07, PRG-ST-004)
 	private SaleReferences loadBookableSale(UUID scheduleUuid, UUID programUuid) {
 		ScheduleInventory inventory = loadScheduleInventoryPort.findByScheduleUuid(scheduleUuid)
 			.orElseThrow(() -> new BusinessException(ErrorCode.SCHEDULE_NOT_FOUND));
-		inventory.validateBookableFor(programUuid);
+		inventory.validateBelongsTo(programUuid);
 		validateTempleBookable(inventory.getTempleUuid());
 		ProgramReference program = loadSaleReferencePort.findProgramReference(programUuid)
+			.filter(ProgramReference::isOnSale)
 			.orElseThrow(() -> new BusinessException(ErrorCode.SCHEDULE_NOT_BOOKABLE));
 		PolicyReference policy = loadSaleReferencePort.findPolicyReference(inventory.getTempleUuid())
 			.orElseThrow(() -> new BusinessException(ErrorCode.BOOKING_POLICY_UNAVAILABLE));
