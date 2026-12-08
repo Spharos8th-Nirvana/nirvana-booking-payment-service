@@ -351,7 +351,7 @@ class BookingPlacedPaymentTest {
 	}
 
 	private void changeAttempt(PaymentTransaction attempt, PaymentMethod method, TransactionStatus status) {
-		jdbc.update("UPDATE nirvana_payment.paymentTransactions SET method = ?, status = ? WHERE uuid = ?",
+		paymentJdbc.update("UPDATE nirvana_payment.paymentTransactions SET method = ?, status = ? WHERE uuid = ?",
 			method.name(), status.name(), attempt.uuid().toString());
 	}
 
