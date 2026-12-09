@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.nirvana.bookingpayment.payment.application.service.ReceiveVirtualAccountDepositService;
+import com.nirvana.internalauth.PublicAccess;
 
 import jakarta.validation.Validator;
 import jakarta.validation.constraints.NotBlank;
@@ -29,6 +30,7 @@ class TossDepositWebhookController {
 	private final JsonMapper json;
 	private final Validator validator;
 
+	@PublicAccess
 	@PostMapping(path = {"/api/v1/payments/webhooks/toss", "/api/v1/payments/webhooks/toss/deposits"},
 		consumes = MediaType.APPLICATION_JSON_VALUE)
 	ResponseEntity<Void> receive(
