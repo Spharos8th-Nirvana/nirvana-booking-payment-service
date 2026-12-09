@@ -17,6 +17,7 @@ import org.springframework.web.client.RestClient;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.nirvana.bookingpayment.payment.application.port.out.CancelCardPaymentPort;
+import com.nirvana.bookingpayment.payment.application.port.out.CancelUnfundedVirtualAccountPort;
 import com.nirvana.bookingpayment.payment.application.port.out.ConfirmCardPaymentPort;
 import com.nirvana.bookingpayment.payment.application.port.out.ConfirmCardPaymentPort.CardApprovalRejectedException;
 import com.nirvana.bookingpayment.payment.application.port.out.ConfirmVirtualAccountPort;
@@ -26,7 +27,7 @@ import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
 
 @Component
 class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymentPort, CancelCardPaymentPort,
-	ConfirmVirtualAccountPort, LookupVirtualAccountDepositPort {
+	ConfirmVirtualAccountPort, LookupVirtualAccountDepositPort, CancelUnfundedVirtualAccountPort {
 
 	private static final Set<String> UNCERTAIN_APPROVAL_CODES = Set.of("ALREADY_PROCESSED_PAYMENT", "PROVIDER_ERROR",
 		"FAILED_INTERNAL_SYSTEM_PROCESSING", "FAILED_PAYMENT_INTERNAL_SYSTEM_PROCESSING", "UNKNOWN_PAYMENT_ERROR");
@@ -168,13 +169,35 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 	}
 
 	@Override
+	public DepositSnapshot cancelUnfunded(String paymentKey, String idempotencyKey) {
+		if (!secretKey.startsWith("test_")) {
+			throw new IllegalStateException("Toss virtual account cancellation requires a test secret key");
+		}
+		var response = client.post()
+			.uri("/v1/payments/{paymentKey}/cancel", paymentKey)
+			.headers(headers -> headers.setBasicAuth(secretKey, ""))
+			.header("Idempotency-Key", idempotencyKey)
+			.body(new CancelRequest("Booking canceled before deposit", null))
+			.retrieve()
+			.body(PaymentResponse.class);
+		if (response == null || !paymentKey.equals(response.paymentKey()) || response.status() == null) {
+			throw new IllegalStateException("Toss virtual account cancellation response could not be verified");
+		}
+		return toDepositSnapshot(response);
+	}
+
+	@Override
 	public Optional<DepositSnapshot> findDeposit(String paymentKey) {
 		if (!secretKey.startsWith("test_")) {
 			throw new IllegalStateException("Toss deposit lookup requires a test secret key");
 		}
 		return fetchPayment("/v1/payments/{paymentKey}", paymentKey, PaymentResponse::paymentKey)
-			.map(response -> new DepositSnapshot(response.paymentKey(), response.orderId(), response.totalAmount(),
-				response.status(), response.approvedAt()));
+			.map(TossCardPaymentAdapter::toDepositSnapshot);
+	}
+
+	private static DepositSnapshot toDepositSnapshot(PaymentResponse response) {
+		return new DepositSnapshot(response.paymentKey(), response.orderId(), response.totalAmount(),
+			response.status(), response.approvedAt());
 	}
 
 	private Optional<PaymentResponse> fetchPayment(String uri, String identifier,

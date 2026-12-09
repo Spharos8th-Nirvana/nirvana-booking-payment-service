@@ -48,6 +48,11 @@ import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
 import com.nirvana.bookingpayment.payment.application.port.in.ApproveCardPaymentUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.ApproveCardPaymentUseCase.Command;
+import com.nirvana.bookingpayment.payment.application.port.in.HandleBookingRefundEventUseCase;
+import com.nirvana.bookingpayment.payment.application.port.in.HandleBookingRefundEventUseCase.CancelType;
+import com.nirvana.bookingpayment.payment.application.port.in.HandleBookingRefundEventUseCase.Canceled;
+import com.nirvana.bookingpayment.payment.application.port.in.RequestCardRefundUseCase;
+import com.nirvana.bookingpayment.payment.application.port.out.CancelUnfundedVirtualAccountPort;
 import com.nirvana.bookingpayment.payment.application.port.in.IssueVirtualAccountUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.PublishPaymentEventUseCase;
 import com.nirvana.bookingpayment.payment.application.port.out.ConfirmCardPaymentPort;
@@ -55,6 +60,7 @@ import com.nirvana.bookingpayment.payment.application.port.out.ConfirmCardPaymen
 import com.nirvana.bookingpayment.payment.application.port.out.ConfirmVirtualAccountPort;
 import com.nirvana.bookingpayment.payment.application.port.out.LookupVirtualAccountDepositPort;
 import com.nirvana.bookingpayment.payment.application.port.out.LookupVirtualAccountDepositPort.DepositSnapshot;
+import com.nirvana.bookingpayment.payment.application.port.out.VirtualAccountClosurePort;
 import com.nirvana.bookingpayment.payment.application.port.out.PaymentEventOutboxPort;
 import com.nirvana.bookingpayment.payment.application.port.out.PaymentTransactionPort;
 import com.nirvana.bookingpayment.payment.application.port.out.PublishPaymentEventPort;
@@ -80,7 +86,8 @@ import tools.jackson.databind.json.JsonMapper;
 @Import({JpaAuditingConfig.class, ClockConfig.class, SharedDataSourceConfig.class, IssueVirtualAccountService.class,
 	FinishVirtualAccountIssuanceService.class, VirtualAccountSecretEncryption.class, PublishPaymentEventService.class,
 	ReceiveVirtualAccountDepositService.class, CheckVirtualAccountDepositsService.class,
-	ApplyVirtualAccountDepositService.class})
+	ApplyVirtualAccountDepositService.class, CloseUnfundedVirtualAccountsService.class,
+	HandleBookingRefundEventService.class})
 class CardApprovalTransactionTest {
 
 	private static final UUID USER_UUID = UUID.randomUUID();
@@ -104,6 +111,18 @@ class CardApprovalTransactionTest {
 	private CheckVirtualAccountDepositsService depositChecks;
 
 	@Autowired
+	private HandleBookingRefundEventUseCase bookingEvents;
+
+	@Autowired
+	private CloseUnfundedVirtualAccountsService closures;
+
+	@Autowired
+	private VirtualAccountClosurePort closureCandidates;
+
+	@Autowired
+	private ApplyVirtualAccountDepositService depositResults;
+
+	@Autowired
 	private PaymentTransactionPort payments;
 
 	@Autowired
@@ -119,6 +138,12 @@ class CardApprovalTransactionTest {
 	private LookupVirtualAccountDepositPort depositGateway;
 
 	@MockitoBean
+	private CancelUnfundedVirtualAccountPort cancellationGateway;
+
+	@MockitoBean
+	private RequestCardRefundUseCase refunds;
+
+	@MockitoBean
 	private PublishPaymentEventPort eventPublisher;
 
 	@MockitoSpyBean
@@ -130,6 +155,7 @@ class CardApprovalTransactionTest {
 	@BeforeEach
 	void setUp() {
 		jdbc = new JdbcTemplate(dataSource);
+		jdbc.execute("SET MODE MySQL");
 		payment = readyPayment(LocalDateTime.now(ZoneOffset.UTC).plusHours(1));
 	}
 
@@ -139,6 +165,81 @@ class CardApprovalTransactionTest {
 		jdbc.update("delete from nirvana_payment.virtualAccounts");
 		jdbc.update("delete from nirvana_payment.paymentTransactions");
 		jdbc.update("delete from nirvana_payment.paymentTargets");
+	}
+
+	@Test
+	void reconcilesACancellationWhoseInitialResponseWasLost() {
+		var attempt = issueAccountForDeposit();
+		requestCancellation(attempt);
+		assertThat(virtualAccounts.findIssuedAccount(attempt.uuid(), USER_UUID)).isEmpty();
+		given(depositGateway.findDeposit(PAYMENT_KEY)).willReturn(
+			Optional.of(new DepositSnapshot(PAYMENT_KEY, attempt.orderId(), AMOUNT, "WAITING_FOR_DEPOSIT", null)),
+			Optional.of(new DepositSnapshot(PAYMENT_KEY, attempt.orderId(), AMOUNT, "CANCELED", null)));
+		String cancellationKey = "VA-CANCEL:" + attempt.uuid();
+		given(cancellationGateway.cancelUnfunded(PAYMENT_KEY, cancellationKey))
+			.willThrow(new ResourceAccessException("response lost"));
+
+		closures.closeDueAccounts();
+		assertThat(statusOf(attempt)).isEqualTo(TransactionStatus.WAITING_DEPOSIT);
+		closures.closeDueAccounts();
+		assertThat(statusOf(attempt)).isEqualTo(TransactionStatus.CANCELED);
+		verify(cancellationGateway).cancelUnfunded(PAYMENT_KEY, cancellationKey);
+		assertThat(outboxCount()).isEqualTo(1);
+	}
+
+	@Test
+	void expiresAnUnfundedAccountWithoutAWebhook() {
+		var attempt = issueAccountForDeposit();
+		jdbc.update("update nirvana_payment.virtualAccounts set dueDate = ?",
+			LocalDateTime.now(ZoneOffset.UTC).minusMinutes(1));
+		given(depositGateway.findDeposit(PAYMENT_KEY)).willReturn(
+			Optional.of(new DepositSnapshot(PAYMENT_KEY, attempt.orderId(), AMOUNT, "WAITING_FOR_DEPOSIT", null)));
+		assertThat(virtualAccounts.findIssuedAccount(attempt.uuid(), USER_UUID)).isEmpty();
+
+		closures.closeDueAccounts();
+
+		assertThat(statusOf(attempt)).isEqualTo(TransactionStatus.EXPIRED);
+		verify(cancellationGateway, never()).cancelUnfunded(anyString(), anyString());
+		assertThat(outboxCount()).isEqualTo(1);
+	}
+
+	@Test
+	void confirmedDepositTakesPrecedenceOverConcurrentExpiry() {
+		var attempt = issueAccountForDeposit();
+		var now = LocalDateTime.now(ZoneOffset.UTC);
+		jdbc.update("update nirvana_payment.virtualAccounts set dueDate = ?", now.minusMinutes(1));
+		var candidate = closureCandidates.findCandidates(now, 0, 1).getFirst();
+		depositResults.applyClosure(candidate,
+			new DepositSnapshot(PAYMENT_KEY, attempt.orderId(), AMOUNT, "WAITING_FOR_DEPOSIT", null));
+		assertThat(statusOf(attempt)).isEqualTo(TransactionStatus.EXPIRED);
+
+		depositResults.applyClosure(candidate,
+			new DepositSnapshot(PAYMENT_KEY, attempt.orderId(), AMOUNT, "DONE", APPROVED_AT));
+
+		assertThat(statusOf(attempt)).isEqualTo(TransactionStatus.SUCCEEDED);
+		assertThat(outboxCount()).isEqualTo(2);
+	}
+
+	@Test
+	void recordsOneSuccessWhenDepositIsFoundWhileCheckingCancellation() {
+		var attempt = issueAccountForDeposit();
+		requestCancellation(attempt);
+		given(depositGateway.findDeposit(PAYMENT_KEY)).willReturn(
+			Optional.of(new DepositSnapshot(PAYMENT_KEY, attempt.orderId(), AMOUNT, "DONE", APPROVED_AT)));
+
+		closures.closeDueAccounts();
+		assertThat(depositWebhook.receive(attempt.orderId(), "test-webhook-secret")).isTrue();
+		depositChecks.checkDueDeposits();
+
+		assertThat(statusOf(attempt)).isEqualTo(TransactionStatus.SUCCEEDED);
+		verify(cancellationGateway, never()).cancelUnfunded(anyString(), anyString());
+		assertThat(outboxCount()).isEqualTo(2);
+	}
+
+	private void requestCancellation(PaymentTransaction attempt) {
+		var cancellation = new Canceled(UUID.randomUUID(), attempt.bookingUuid(), CancelType.USER, null, 0, null, null);
+		bookingEvents.handleCanceled(cancellation);
+		bookingEvents.handleCanceled(cancellation);
 	}
 
 	@Test
