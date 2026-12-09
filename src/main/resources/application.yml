@@ -55,10 +55,14 @@ spring:
         max.block.ms: 2000
         request.timeout.ms: 3000
         delivery.timeout.ms: 6000
+    # 팀 Kafka 공통 소비 설정(K-13). 메시지 하나를 처리할 때마다 오프셋을 커밋한다.
     consumer:
       auto-offset-reset: earliest
+      enable-auto-commit: false
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      ack-mode: record
 
 eureka:
   client:
