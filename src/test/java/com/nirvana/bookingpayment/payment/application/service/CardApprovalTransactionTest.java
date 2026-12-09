@@ -70,6 +70,8 @@ import com.nirvana.bookingpayment.payment.domain.VirtualAccountIssued;
 import com.nirvana.bookingpayment.payment.domain.enums.RefundType;
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionType;
 import com.nirvana.bookingpayment.payment.adapter.out.persistence.entity.RefundDetailJpaEntity;
+import com.nirvana.bookingpayment.payment.adapter.out.persistence.entity.OutboxEventJpaEntity;
+import com.nirvana.bookingpayment.payment.adapter.out.persistence.repository.OutboxEventJpaRepository;
 import com.nirvana.bookingpayment.payment.adapter.out.persistence.repository.RefundDetailJpaRepository;
 import com.nirvana.bookingpayment.payment.adapter.out.persistence.repository.PaymentTransactionJpaRepository;
 
@@ -105,6 +107,9 @@ class CardApprovalTransactionTest {
 
 	@Autowired
 	private PublishPaymentEventUseCase publishPaymentEvent;
+
+	@Autowired
+	private OutboxEventJpaRepository outboxEvents;
 
 	@Autowired
 	private RecordDepositReminderUseCase depositReminders;
@@ -366,6 +371,38 @@ class CardApprovalTransactionTest {
 		verify(eventPublisher).publish(VirtualAccountIssued.EVENT_TYPE, attempt.bookingUuid().toString(), json);
 		assertThat(jdbc.queryForObject("select status from nirvana_payment.outboxEvents", String.class))
 			.isEqualTo("PUBLISHED");
+	}
+
+	@Test
+	void backsOffPaymentSucceededAndStopsAfterTheTenthFailure() {
+		var bookingUuid = UUID.randomUUID().toString();
+		var pending = outboxEvents.save(new OutboxEventJpaEntity(UUID.randomUUID().toString(),
+			PaymentSucceeded.EVENT_TYPE, bookingUuid, "{}", LocalDateTime.now(ZoneOffset.UTC).minusSeconds(1)));
+		given(eventPublisher.publish(PaymentSucceeded.EVENT_TYPE, bookingUuid, "{}"))
+			.willReturn(Optional.of("TimeoutException"));
+
+		for (int attempt = 1; attempt <= 10; attempt++) {
+			var before = LocalDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.SECONDS);
+			assertThat(publishPaymentEvent.publishNext()).isTrue();
+			assertThat(jdbc.queryForObject(
+				"select attemptCount from nirvana_payment.outboxEvents where id = ?", Integer.class, pending.getId()))
+				.isEqualTo(attempt);
+			if (attempt < 10) {
+				long delay = Math.min(300, 1L << attempt);
+				assertThat(jdbc.queryForObject(
+					"select nextAttemptAt from nirvana_payment.outboxEvents where id = ?",
+					LocalDateTime.class, pending.getId()))
+					.isBetween(before.plusSeconds(delay), LocalDateTime.now(ZoneOffset.UTC).plusSeconds(delay));
+				assertThat(publishPaymentEvent.publishNext()).isFalse();
+				jdbc.update("update nirvana_payment.outboxEvents set nextAttemptAt = ? where id = ?",
+					before.minusSeconds(1), pending.getId());
+			}
+		}
+
+		assertThat(jdbc.queryForObject("select status from nirvana_payment.outboxEvents where id = ?",
+			String.class, pending.getId())).isEqualTo("FAILED");
+		assertThat(publishPaymentEvent.publishNext()).isFalse();
+		verify(eventPublisher, times(10)).publish(PaymentSucceeded.EVENT_TYPE, bookingUuid, "{}");
 	}
 
 	@Test

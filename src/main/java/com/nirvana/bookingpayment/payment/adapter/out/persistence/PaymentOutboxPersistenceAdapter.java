@@ -40,13 +40,9 @@ class PaymentOutboxPersistenceAdapter implements LoadPaymentOutboxPort {
 	@Override
 	public void recordFailure(PendingEvent pending, LocalDateTime now, String error) {
 		var event = events.getReferenceById(pending.id());
-		if (!PaymentSucceeded.EVENT_TYPE.equals(pending.eventType())) {
-			if (event.recordNotificationPublishFailure(now, error)) {
-				log.error("Payment notification outbox retries exhausted: outboxId={}, eventType={}, errorType={}",
-					pending.id(), pending.eventType(), error);
-			}
-			return;
+		if (event.recordPublishFailure(now, error)) {
+			log.error("Payment outbox retries exhausted: outboxId={}, eventType={}, errorType={}",
+				pending.id(), pending.eventType(), error);
 		}
-		event.scheduleRetry(now.plusSeconds(10), error);
 	}
 }

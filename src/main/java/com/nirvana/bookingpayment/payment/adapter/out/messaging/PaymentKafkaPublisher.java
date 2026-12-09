@@ -5,6 +5,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
 
@@ -18,6 +19,8 @@ import lombok.RequiredArgsConstructor;
 @Component
 @RequiredArgsConstructor
 class PaymentKafkaPublisher implements PublishPaymentEventPort {
+	private static final long SEND_TIMEOUT_SECONDS = 6;
+
 	private final KafkaTemplate<String, String> kafka;
 
 	@Override
@@ -27,14 +30,15 @@ class PaymentKafkaPublisher implements PublishPaymentEventPort {
 			case VirtualAccountIssued.EVENT_TYPE -> VirtualAccountIssued.TOPIC;
 			default -> PaymentNotification.Type.valueOf(eventType).topic();
 		};
-		long timeout = PaymentSucceeded.EVENT_TYPE.equals(eventType) ? 5 : 6;
 		try {
-			kafka.send(topic, bookingUuid, payload).get(timeout, TimeUnit.SECONDS);
+			kafka.send(topic, bookingUuid, payload).get(SEND_TIMEOUT_SECONDS, TimeUnit.SECONDS);
 			return Optional.empty();
 		} catch (InterruptedException exception) {
 			Thread.currentThread().interrupt();
-			return Optional.of(exception.getClass().getSimpleName());
-		} catch (ExecutionException | TimeoutException | RuntimeException exception) {
+			throw new IllegalStateException("Payment outbox publishing interrupted", exception);
+		} catch (ExecutionException exception) {
+			return Optional.of(NestedExceptionUtils.getMostSpecificCause(exception).getClass().getSimpleName());
+		} catch (TimeoutException | RuntimeException exception) {
 			return Optional.of(exception.getClass().getSimpleName());
 		}
 	}
