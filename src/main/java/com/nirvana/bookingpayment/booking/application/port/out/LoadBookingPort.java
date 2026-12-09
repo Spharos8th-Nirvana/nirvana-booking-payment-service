@@ -43,4 +43,16 @@ public interface LoadBookingPort {
 
 	// 단건 조회: 예약 행을 잠그고 읽는다. 여러 서버가 같은 예약을 동시에 바꾸지 않게 한다. (BK-43)
 	Optional<Booking> findLockedBooking(UUID bookingUuid);
+
+	// 단건 조회: 회차에 상태와 관계없이 예약이 있는지 본다. 예약 사용 확인에서 쓴다. (PRG-S-011)
+	boolean existsBookingInSchedule(UUID scheduleUuid);
+
+	// 단건 조회: 회차에 진행 중 예약(결제 대기·확정)이 있는지 본다. 예약 사용 확인에서 쓴다. (PRG-S-010)
+	boolean existsOngoingBookingInSchedule(UUID scheduleUuid);
+
+	// 단건 조회: 프로그램의 회차에 상태와 관계없이 예약이 있는지 본다. 예약 사용 확인에서 쓴다. (PRG-X-010)
+	boolean existsBookingInProgram(UUID programUuid);
+
+	// 단건 조회: 프로그램의 회차에 진행 중 예약(결제 대기·확정)이 있는지 본다. 예약 사용 확인에서 쓴다. (PRG-P-008)
+	boolean existsOngoingBookingInProgram(UUID programUuid);
 }
