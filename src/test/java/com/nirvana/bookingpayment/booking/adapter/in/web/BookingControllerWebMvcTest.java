@@ -21,6 +21,9 @@ import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -33,6 +36,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import com.nirvana.bookingpayment.booking.application.port.in.BookingCancellation;
 import com.nirvana.bookingpayment.booking.application.port.in.BookingDetail;
 import com.nirvana.bookingpayment.booking.application.port.in.BookingResult;
 import com.nirvana.bookingpayment.booking.application.port.in.BookingSummary;
@@ -66,6 +70,8 @@ class BookingControllerWebMvcTest {
 	private static final UUID PROGRAM_UUID = UUID.fromString("22222222-0000-0000-0000-000000000001");
 	private static final UUID SCHEDULE_UUID = UUID.fromString("44444444-0000-0000-0000-000000000001");
 	private static final UUID BOOKING_UUID = UUID.fromString("66666666-0000-0000-0000-000000000001");
+	private static final String CANCEL_URL = URL + "/66666666-0000-0000-0000-000000000001/cancel";
+	private static final String CANCEL_BODY = "{\"cancelReason\": \"일정 변경\"}";
 	private static final String VALID_BODY = """
 		{
 		  "programUuid": "22222222-0000-0000-0000-000000000001",
@@ -393,6 +399,86 @@ class BookingControllerWebMvcTest {
 			.andExpect(status().isUnauthorized())
 			.andExpect(jsonPath("$.error.code").value("UNAUTHORIZED"));
 		verifyNoInteractions(getBookingDetailUseCase);
+	}
+
+	@Test
+	void 본인_예약을_취소하면_200이고_취소_상태와_환불률_환불_금액을_준다() throws Exception {
+		given(cancelBookingUseCase.cancelBooking(BOOKING_UUID, USER_UUID, "일정 변경"))
+			.willReturn(new BookingCancellation(BOOKING_UUID, BookingStatus.CANCELED, 50, 40_000));
+
+		mockMvc.perform(cancelAs(USER_UUID, AccountType.USER).content(CANCEL_BODY))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.success").value(true))
+			.andExpect(jsonPath("$.data.bookingUuid").value(BOOKING_UUID.toString()))
+			.andExpect(jsonPath("$.data.status").value("CANCELED"))
+			.andExpect(jsonPath("$.data.refundRate").value(50))
+			.andExpect(jsonPath("$.data.refundAmount").value(40000))
+			.andExpect(jsonPath("$.error").doesNotExist());
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"{}", "{\"cancelReason\": \"  \"}"})
+	void 취소_사유가_없거나_공백이면_400_VALIDATION_FAILED이고_cancelReason_사유를_담는다(String body) throws Exception {
+		mockMvc.perform(cancelAs(USER_UUID, AccountType.USER).content(body))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.success").value(false))
+			.andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+			.andExpect(jsonPath("$.error.details[0].field").value("cancelReason"))
+			.andExpect(jsonPath("$.error.details[0].reason").value("취소 사유를 입력해주세요."));
+		verifyNoInteractions(cancelBookingUseCase);
+	}
+
+	@Test
+	void 취소_사유가_255자를_넘으면_400_VALIDATION_FAILED다() throws Exception {
+		String body = "{\"cancelReason\": \"" + "가".repeat(256) + "\"}";
+
+		mockMvc.perform(cancelAs(USER_UUID, AccountType.USER).content(body))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+			.andExpect(jsonPath("$.error.details[0].field").value("cancelReason"))
+			.andExpect(jsonPath("$.error.details[0].reason").value("취소 사유는 255자 이하로 입력해주세요."));
+		verifyNoInteractions(cancelBookingUseCase);
+	}
+
+	@Test
+	void 남의_예약이나_없는_예약을_취소하면_404_BOOKING_NOT_FOUND다() throws Exception {
+		given(cancelBookingUseCase.cancelBooking(any(), any(), any()))
+			.willThrow(new BusinessException(ErrorCode.BOOKING_NOT_FOUND));
+
+		mockMvc.perform(cancelAs(USER_UUID, AccountType.USER).content(CANCEL_BODY))
+			.andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.error.code").value("BOOKING_NOT_FOUND"));
+	}
+
+	@Test
+	void 이미_취소됐거나_취소할_수_없는_상태면_409_BOOKING_NOT_CANCELABLE이다() throws Exception {
+		given(cancelBookingUseCase.cancelBooking(any(), any(), any()))
+			.willThrow(new BusinessException(ErrorCode.BOOKING_NOT_CANCELABLE));
+
+		mockMvc.perform(cancelAs(USER_UUID, AccountType.USER).content(CANCEL_BODY))
+			.andExpect(status().isConflict())
+			.andExpect(jsonPath("$.error.code").value("BOOKING_NOT_CANCELABLE"));
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = AccountType.class, names = {"ADMIN", "OPERATOR"})
+	void 일반_회원이_아니면_예약을_취소할_수_없다(AccountType accountType) throws Exception {
+		mockMvc.perform(cancelAs(USER_UUID, accountType).content(CANCEL_BODY))
+			.andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+		verifyNoInteractions(cancelBookingUseCase);
+	}
+
+	@Test
+	void 로그인하지_않고_예약을_취소하면_401이다() throws Exception {
+		mockMvc.perform(post(CANCEL_URL).contentType(MediaType.APPLICATION_JSON).content(CANCEL_BODY))
+			.andExpect(status().isUnauthorized())
+			.andExpect(jsonPath("$.error.code").value("UNAUTHORIZED"));
+		verifyNoInteractions(cancelBookingUseCase);
+	}
+
+	private MockHttpServletRequestBuilder cancelAs(UUID accountId, AccountType accountType) {
+		return withAccount(post(CANCEL_URL), accountId, accountType).contentType(MediaType.APPLICATION_JSON);
 	}
 
 	private MockHttpServletRequestBuilder asUser(MockHttpServletRequestBuilder request) {
