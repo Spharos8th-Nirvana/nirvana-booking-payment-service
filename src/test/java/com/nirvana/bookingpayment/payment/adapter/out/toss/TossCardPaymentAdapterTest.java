@@ -82,6 +82,29 @@ class TossCardPaymentAdapterTest {
 	}
 
 	@Test
+	void cancelsAnUnfundedVirtualAccountWithoutARefundAccountOrPartialAmount() {
+		var builder = RestClient.builder();
+		var server = MockRestServiceServer.bindTo(builder).build();
+		var adapter = new TossCardPaymentAdapter(builder, "test_sk_sample");
+		server.expect(requestTo("https://api.tosspayments.com/v1/payments/test-payment/cancel"))
+			.andExpect(method(HttpMethod.POST))
+			.andExpect(header("Idempotency-Key", "VA-CANCEL:test-attempt"))
+			.andExpect(content().json("""
+				{"cancelReason":"Booking canceled before deposit"}
+				""", JsonCompareMode.STRICT))
+			.andRespond(withSuccess("""
+				{"paymentKey":"test-payment","orderId":"test-order","totalAmount":12500,
+				 "status":"CANCELED","approvedAt":null}
+				""", MediaType.APPLICATION_JSON));
+
+		var result = adapter.cancelUnfunded("test-payment", "VA-CANCEL:test-attempt");
+
+		assertThat(result.status()).isEqualTo("CANCELED");
+		assertThat(result.approvedAt()).isNull();
+		server.verify();
+	}
+
+	@Test
 	void findsApprovedPaymentByPaymentKeyWithPaymentWindowSecret() {
 		var builder = RestClient.builder();
 		var server = MockRestServiceServer.bindTo(builder).build();
