@@ -1,10 +1,12 @@
 package com.nirvana.bookingpayment.booking.adapter.out.persistence;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -54,4 +56,10 @@ public interface BookingJpaRepository extends JpaRepository<BookingJpaEntity, Lo
 
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	Optional<BookingJpaEntity> findLockedByUuidAndUserUuid(UUID uuid, UUID userUuid);
+
+	// 다건 조회: IX_bookings_status_expiresAt으로 기한이 기준 시각 이하인 해당 상태 예약 UUID를 기한순으로 읽는다. 만료 배치에서 쓴다. (BK-42)
+	@Query("select b.uuid from BookingJpaEntity b where b.status = :status and b.expiresAt <= :now"
+		+ " order by b.expiresAt, b.id")
+	List<UUID> findUuidsByStatusAndExpiresAtOnOrBefore(@Param("status") BookingStatus status,
+		@Param("now") LocalDateTime now, Limit limit);
 }

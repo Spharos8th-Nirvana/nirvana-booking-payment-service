@@ -1,6 +1,7 @@
 package com.nirvana.bookingpayment.booking.application.port.out;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -43,4 +44,7 @@ public interface LoadBookingPort {
 
 	// 단건 조회: 예약 행을 잠그고 읽는다. 여러 서버가 같은 예약을 동시에 바꾸지 않게 한다. (BK-43)
 	Optional<Booking> findLockedBooking(UUID bookingUuid);
+
+	// 다건 조회: 기한이 기준 시각 이하인 결제대기 예약 UUID를 기한순으로 최대 limit개 읽는다. 만료 배치에서 쓴다. (BK-42)
+	List<UUID> listOverduePendingBookingUuids(LocalDateTime now, int limit);
 }

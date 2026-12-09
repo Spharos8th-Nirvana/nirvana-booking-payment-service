@@ -1,10 +1,12 @@
 package com.nirvana.bookingpayment.booking.adapter.out.persistence;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -94,6 +96,12 @@ public class BookingPersistenceAdapter implements LoadBookingPort, SaveBookingPo
 	@Override
 	public Optional<Booking> findLockedBooking(UUID bookingUuid) {
 		return bookingJpaRepository.findLockedByUuid(bookingUuid).map(bookingMapper::toDomain);
+	}
+
+	@Override
+	public List<UUID> listOverduePendingBookingUuids(LocalDateTime now, int limit) {
+		return bookingJpaRepository.findUuidsByStatusAndExpiresAtOnOrBefore(BookingStatus.PENDING_PAYMENT, now,
+			Limit.of(limit));
 	}
 
 	@Override
