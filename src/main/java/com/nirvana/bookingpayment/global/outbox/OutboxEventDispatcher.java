@@ -3,6 +3,7 @@ package com.nirvana.bookingpayment.global.outbox;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -28,6 +29,8 @@ public class OutboxEventDispatcher {
 	private static final String TOPIC = "${booking.outbox.topics.booking-lifecycle:nirvana.booking.booking-lifecycle}";
 	// 한 번 실행에서 보내는 최대 이벤트 수. 나머지는 다음 실행에 보낸다.
 	private static final int MAX_EVENTS_PER_RUN = 100;
+	// 한 번 선점할 때 고르는 후보 수. 앞 후보를 다른 서버가 잠갔으면 다음 후보를 잠근다.
+	private static final int CLAIM_CANDIDATES = 10;
 	// 보낸 결과를 기다리는 시간. 프로듀서 최대 시간(max.block.ms + delivery.timeout.ms = 8초)보다 길게 둔다. (K-11)
 	private static final Duration SEND_TIMEOUT = Duration.ofSeconds(10);
 
@@ -62,8 +65,13 @@ public class OutboxEventDispatcher {
 	}
 
 	// 한 트랜잭션에서 행 하나를 잠그고 보낸 결과까지 저장한다. 다음 행으로 넘어가도 되면 true다.
+	// 후보는 잠그지 않고 고른 뒤 처음 잠기는 한 행만 쓴다. 정렬 쿼리에 바로 잠그면 읽은 행을 모두 잠근다. (K-11)
 	private boolean publishNext() {
-		return outboxEventRepository.findNextDueForUpdate(LocalDateTime.now(clock))
+		LocalDateTime now = LocalDateTime.now(clock);
+		return outboxEventRepository.findDueIds(now, CLAIM_CANDIDATES).stream()
+			.map(id -> outboxEventRepository.findDueByIdForUpdate(id, now))
+			.flatMap(Optional::stream)
+			.findFirst()
 			.map(this::publish)
 			.orElse(false);
 	}

@@ -20,17 +20,17 @@ class PublishPaymentEventService implements PublishPaymentEventUseCase {
 	private final Clock clock;
 
 	@Override
-	@Transactional
+	@Transactional("paymentTransactionManager")
 	public boolean publishNext() {
 		var pending = outbox.lockNext(LocalDateTime.now(clock));
 		if (pending.isEmpty()) {
 			return false;
 		}
 		var event = pending.orElseThrow();
-		var error = events.publish(event.bookingUuid(), event.payload());
+		var error = events.publish(event.eventType(), event.bookingUuid(), event.payload());
 		var now = LocalDateTime.now(clock);
 		if (error.isPresent()) {
-			outbox.scheduleRetry(event.id(), now.plusSeconds(10), error.orElseThrow());
+			outbox.recordFailure(event, now, error.orElseThrow());
 			return false;
 		}
 		outbox.markPublished(event.id(), now);

@@ -27,7 +27,7 @@ class ReconcileCardRefundService implements ReconcileCardRefundUseCase {
 	private final LookupCardPaymentPort gateway;
 
 	@Override
-	@Transactional(propagation = Propagation.NEVER)
+	@Transactional(transactionManager = "paymentTransactionManager", propagation = Propagation.NEVER)
 	public void reconcilePending() {
 		var staleBefore = LocalDateTime.now(ZoneOffset.UTC).minusMinutes(PROCESSING_GRACE_MINUTES);
 		long afterId = 0;

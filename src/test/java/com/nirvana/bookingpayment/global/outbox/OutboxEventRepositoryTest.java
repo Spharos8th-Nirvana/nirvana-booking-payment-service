@@ -48,28 +48,6 @@ class OutboxEventRepositoryTest {
 	}
 
 	@Test
-	void 보낼_시각이_된_PENDING_중_가장_오래된_행_하나를_읽는다() {
-		save(pending(NOW.plusSeconds(1)));
-		OutboxEvent published = pending(NOW.minusMinutes(5));
-		published.markPublished(NOW);
-		save(published);
-		OutboxEvent oldest = save(pending(NOW.minusMinutes(2)));
-		save(pending(NOW));
-		entityManager.clear();
-
-		assertThat(outboxEventRepository.findNextDueForUpdate(NOW)).get()
-			.extracting(OutboxEvent::getId).isEqualTo(oldest.getId());
-	}
-
-	@Test
-	void 보낼_시각이_된_PENDING이_없으면_비어_있다() {
-		save(pending(NOW.plusSeconds(1)));
-		entityManager.clear();
-
-		assertThat(outboxEventRepository.findNextDueForUpdate(NOW)).isEmpty();
-	}
-
-	@Test
 	void 같은_예약의_앞선_PENDING이_재시도_대기_중이면_뒤_이벤트를_보내지_않는다() {
 		UUID bookingUuid = UUID.randomUUID();
 		OutboxEvent earlier = save(OutboxEvent.pending(UUID.randomUUID(), "BOOKING", bookingUuid,
@@ -79,15 +57,43 @@ class OutboxEventRepositoryTest {
 		OutboxEvent otherBooking = save(pending(NOW));
 		entityManager.clear();
 
-		assertThat(outboxEventRepository.findNextDueForUpdate(NOW)).get()
-			.extracting(OutboxEvent::getId).isEqualTo(otherBooking.getId());
+		assertThat(outboxEventRepository.findDueIds(NOW, 10)).containsExactly(otherBooking.getId());
 
 		var sent = entityManager.find(OutboxEvent.class, earlier.getId());
 		sent.markPublished(NOW.plusSeconds(10));
 		entityManager.flush();
 
-		assertThat(outboxEventRepository.findNextDueForUpdate(NOW.plusSeconds(10))).get()
-			.extracting(OutboxEvent::getId).isEqualTo(later.getId());
+		assertThat(outboxEventRepository.findDueIds(NOW.plusSeconds(10), 10))
+			.containsExactly(later.getId(), otherBooking.getId());
+	}
+
+	@Test
+	void 보낼_시각이_된_PENDING의_id를_오래된_순으로_정한_수만큼_읽는다() {
+		save(pending(NOW.plusSeconds(1)));
+		OutboxEvent published = pending(NOW.minusMinutes(5));
+		published.markPublished(NOW);
+		save(published);
+		OutboxEvent first = save(pending(NOW.minusMinutes(2)));
+		OutboxEvent second = save(pending(NOW));
+		save(pending(NOW));
+		entityManager.clear();
+
+		assertThat(outboxEventRepository.findDueIds(NOW, 2)).containsExactly(first.getId(), second.getId());
+	}
+
+	@Test
+	void 후보_행은_아직_보낼_PENDING일_때만_읽는다() {
+		OutboxEvent due = save(pending(NOW));
+		OutboxEvent waiting = save(pending(NOW.plusSeconds(1)));
+		OutboxEvent published = pending(NOW);
+		published.markPublished(NOW);
+		published = save(published);
+		entityManager.clear();
+
+		assertThat(outboxEventRepository.findDueByIdForUpdate(due.getId(), NOW)).get()
+			.extracting(OutboxEvent::getId).isEqualTo(due.getId());
+		assertThat(outboxEventRepository.findDueByIdForUpdate(waiting.getId(), NOW)).isEmpty();
+		assertThat(outboxEventRepository.findDueByIdForUpdate(published.getId(), NOW)).isEmpty();
 	}
 
 	@Test

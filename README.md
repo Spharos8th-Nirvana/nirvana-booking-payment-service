@@ -96,15 +96,137 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 | `BOOKING_LIFECYCLE_TOPIC` | `nirvana.booking.booking-lifecycle` | 예약 상태 이벤트 토픽. 메시지 키는 예약 UUID(`aggregateUuid`) |
 | `OUTBOX_DISPATCH_ENABLED` | `true` | `false`면 발행기를 만들지 않아 Kafka에 접속하지 않습니다. 이벤트는 `PENDING`으로 쌓입니다 |
 
+### 자동 이용완료 (BookingCompleted)
+
+하루 한 번 배치가 회차 종료일 다음 날 0시(한국 시간)부터 48시간이 지난 `CONFIRMED` 예약을 `COMPLETED`로 바꿉니다. 종료일은 `scheduleInventory.endDate`(한국 날짜)이고, 없으면 시작일(`startDate`)입니다. 정확히 48시간이 된 예약부터 대상이라, 매일 00:10 배치에서는 종료일 3일 뒤에 처리됩니다(예: 12월 6일 종료 → 12월 9일 00:10). 예약마다 따로 트랜잭션을 열어 행을 잠그고, 아직 `CONFIRMED`일 때만 상태 이력(`SYSTEM`)과 `BookingCompleted` 아웃박스 이벤트를 함께 저장합니다. 서버가 여러 대이거나 다시 돌려도 예약 하나는 한 번만 완료됩니다. 한 건이 실패하면 그 예약만 롤백되고 다음 실행에 다시 처리합니다. (BK-43, 발행 이벤트 3)
+
+| 환경변수 | 기본값 | 설명 |
+| --- | --- | --- |
+| `BOOKING_AUTO_COMPLETE_ENABLED` | `true` | `false`면 배치를 만들지 않습니다 |
+| `BOOKING_AUTO_COMPLETE_CRON` | `0 10 0 * * *` | 실행 시각. 한국 시간 기준 cron(기본 매일 00:10) |
+
+### 운영자 이용완료 (BK-27)
+
+`POST /api/v1/bookings/{bookingUuid}/complete` (운영자 계정만). 요청 본문은 없습니다.
+
+1. 예약을 UUID로 읽습니다. 없으면 404 `BOOKING_NOT_FOUND`.
+2. Member `POST /internal/operator-authorizations/check`에 운영자 UUID, 예약의 사찰 UUID, `bookingAttendance`를 보내 권한을 묻습니다(MEM-INT-07). 다른 사찰 소속이거나 권한이 꺼져 있으면 403 `BOOKING_ACCESS_DENIED`. Member가 응답하지 않으면 허용하지 않고 503 `OPERATOR_PERMISSION_UNAVAILABLE`.
+3. 오늘(한국 날짜)이 회차 종료일보다 이전이면 409 `SCHEDULE_NOT_ENDED`. 종료일은 `scheduleInventory.endDate`(한국 날짜)이고, 없으면 시작일(`startDate`)입니다. 종료일 당일부터 처리합니다.
+4. 트랜잭션 안에서 예약 행을 잠그고 `CONFIRMED`일 때만 `COMPLETED`로 바꿉니다. 아니면 409 `BOOKING_NOT_CONFIRMED`. 상태 이력(`OPERATOR`, `updateBy`=운영자 UUID)과 `BookingCompleted` 아웃박스 이벤트를 자동 이용완료와 같은 방법으로 함께 저장합니다.
+
+| 환경변수 | 기본값 | 설명 |
+| --- | --- | --- |
+| `MEMBER_SERVICE_URL` | local: `http://localhost:8082`, 그 외: 없음 | Member 주소. 비우면 Eureka에서 `member-service`를 찾습니다. 요청에는 `X-Internal-Token`(`INTERNAL_TOKEN_SECRET`)을 붙입니다 |
+
+이벤트 계약 (자동·운영자 이용완료 공통, 받는 곳: Community `reviewEligibilities`, Passport)
+
+- 토픽 `BOOKING_LIFECYCLE_TOPIC`(기본 `nirvana.booking.booking-lifecycle`), 메시지 키 = 예약 UUID
+- 봉투: `eventId`, `eventType`(`BookingCompleted`), `schemaVersion`(1), `occurredAt`, `producer`(`booking-payment-service`), `traceparent`(null), `payload`
+- 같은 이벤트가 두 번 올 수 있으므로 받는 쪽은 `eventId`로 중복을 거릅니다.
+
+| payload 필드 | JSON 타입 | 설명 |
+| --- | --- | --- |
+| `bookingUuid` | string (UUID) | 예약 UUID |
+| `userUuid` | string (UUID) | 예약한 사용자 UUID |
+| `templeUuid` | string (UUID) | 사찰 UUID |
+| `templeName` | string | 완료 시점의 사찰 이름(`templeGates.templeName`) |
+| `programUuid` | string (UUID) | 프로그램 UUID |
+| `programTitle` | string | 예약할 때 저장한 프로그램 이름 |
+| `scheduleUuid` | string (UUID) | 회차 UUID |
+| `completedAt` | string | 이용완료 시각, UTC ISO 8601 초 단위(예: `2026-12-08T15:10:00Z`) |
+
 ### 결제·환불 이벤트
 
-- 결제는 `BOOKING_LIFECYCLE_TOPIC`에서 예약 신청·취소·확정 실패를 수신합니다. 결제 성공은 `payment.events`에 발행합니다.
+- 결제는 `BOOKING_LIFECYCLE_TOPIC`에서 예약 신청·취소·확정 실패를 수신합니다. 새 결제 성공 이벤트는 별도 설정 없이 항상 봉투 v1(K-01)로 `nirvana.payment.payment-succeeded`에 발행합니다. 기존 outbox에 남은 평면 메시지는 `payment.events`로 발행하며 예약은 전환 기간 동안 두 토픽을 모두 읽습니다.
 - 두 스키마에 팀 DDL의 `outboxEvents`, `processedEvents`를 적용합니다. 기존 환경을 전환할 때는 예약 쓰기를 일시 중지하고
   `db/migrations/V001__booking_payment_targets.sql`과 `db/migrations/V002__payment_approving_status.sql`을 순서대로 적용합니다.
   마이그레이션 실행 계정에는 두 스키마의 테이블 접근 권한이 필요합니다.
 - `BOOKING_PAYMENT_EVENTS_ENABLED=false`는 결제 이벤트 발행과 예약·결제 간 이벤트 수신을 끕니다.
+
+### 가상계좌 발급
+
+- 결제 준비에서 `VIRTUAL_ACCOUNT`를 선택한 뒤, 프론트는 준비 응답의 `paymentExpiresAt`을 토스 결제창의 `virtualAccount.dueDate`로 넘깁니다. 결제창에서 돌아온 값은 기존 `POST /api/v1/payments/{paymentUuid}/confirm`에 보냅니다.
+- 토스 발급 결과와 예약 입금 기한이 일치하면 `WAITING_DEPOSIT`, 계좌 정보, Outbox 이벤트를 같은 트랜잭션에서 기록합니다. 예약 소유자는 승인 응답과 결제 상세에서 계좌 정보를 확인할 수 있습니다.
+- Outbox는 `VirtualAccountIssued`를 `nirvana.payment.virtual-account-issued`에 발행합니다. 메시지 키는 예약 UUID이며 본문에는 사용자·예약·결제 UUID, 금액, 입금 기한만 담습니다. 토픽 자동 생성이 꺼진 환경에서는 토픽을 미리 생성합니다.
+- 기존 결제 스키마에는 앱을 올리기 전에 `db/migrations/V003__virtual_account_secret.sql`을 적용합니다. 가상계좌 발급 테스트 환경에는 `PAYMENT_VIRTUAL_ACCOUNT_ENABLED=true`, `PAYMENT_ENCRYPTION_KEY`(Base64로 인코딩한 32바이트 키), 토스 테스트 시크릿을 설정합니다. 입금 웹훅과 미입금 취소 흐름을 연결하기 전까지 기본값은 `false`입니다.
   예약 outbox 발행기는 `OUTBOX_DISPATCH_ENABLED`로 제어합니다.
 - 카드 환불 실행과 재확인 작업은 `payment.refund.worker.enabled=true`로 활성화합니다.
+
+### Kafka 토픽·컨슈머 그룹·DLT
+
+팀 규칙상 브로커의 토픽 자동 생성은 끄므로(K-10) 아래 토픽을 미리 만들어 둡니다. 파티션 3개, 복제 수는 로컬 1·공용 서버 3, 보존 7일(DLT 14일). 생성 주체(인프라 스크립트 또는 서비스)는 팀에서 정하는 중입니다.
+
+| 토픽 | 발행 | 수신 (컨슈머 그룹) |
+| --- | --- | --- |
+| `nirvana.booking.booking-lifecycle` | 예약 | 결제 (`payment-booking-lifecycle`) |
+| `nirvana.payment.payment-succeeded` | 결제 (봉투 v1) | 예약 (`booking-payment-confirmation`) |
+| `payment.events` (전환 기간만) | 결제 (옛 평면 형식) | 예약 (`booking-payment-confirmation`) |
+| `nirvana.program.schedule-lifecycle` | Program | 예약 (`booking-schedule-inventory`) |
+| `nirvana.program.program-upserted` | Program | 예약 (`booking-program-reference`) |
+| `nirvana.temple.temple-upserted` | Temple | 예약 (`booking-temple-gate`) |
+| `nirvana.dlt.payment-booking-lifecycle` | 결제 수신 실패 | 담당자 확인 |
+| `nirvana.dlt.booking-payment-confirmation` | 예약 수신 실패 | 담당자 확인 |
+| `nirvana.dlt.booking-schedule-inventory` | 회차 이벤트 수신 실패 | 담당자 확인 |
+| `nirvana.dlt.booking-program-reference` | 프로그램 사본 수신 실패 | 담당자 확인 |
+| `nirvana.dlt.booking-temple-gate` | 사찰 사본 수신 실패 | 담당자 확인 |
+
+- 소비 실패(K-15·16): 형식 오류(JSON 아님, 필수 필드 누락, 키와 payload 불일치, 모르는 schemaVersion)와 환불 접수 거절은 재시도 없이 DLT로 보냅니다. 그 밖의 오류는 1초부터 2배씩, 최대 60초 간격으로 누적 10분 재시도한 뒤 DLT로 보냅니다. DLT 이름은 `nirvana.dlt.{컨슈머 그룹}`, 파티션은 원본과 같습니다.
+- 원인을 해결한 뒤 DLT 메시지를 원본 토픽에 다시 보내면 됩니다. eventId가 같으므로 중복 처리에 안전합니다.
+- 그룹 이름은 `booking-payment.events.booking-group`, `booking-payment.events.payment-group`(환경변수 `BOOKING_PAYMENT_EVENTS_BOOKING_GROUP`, `BOOKING_PAYMENT_EVENTS_PAYMENT_GROUP`)로 바꿀 수 있습니다.
+  회차·프로그램·사찰 그룹은 `booking-payment.events.schedule-inventory-group`, `program-reference-group`, `temple-gate-group`으로, 토픽은 `booking-payment.events.topics.schedule-lifecycle`, `program-upserted`, `temple-upserted`로 바꿀 수 있습니다.
+
+결제 성공 토픽 전환 순서(통합본 §8, 소비자 먼저):
+
+1. 이 서비스의 예약 수신 변경을 배포한다. 예약이 `payment.events`(평면)와 `nirvana.payment.payment-succeeded`(봉투 v1)를 둘 다 읽는다. 같은 eventId가 두 토픽으로 와도 `processedEvents`로 한 번만 처리한다.
+2. 봉투 v1 고정 발행 버전을 배포한다. 전환용 환경변수는 필요하지 않다.
+3. `payment.events`의 `booking-payment-confirmation` lag이 0이고 결제 outbox에 옛 형식 `PENDING`이 0인지 확인한 뒤 옛 토픽 구독을 없앤다(후속 작업). 그 전까지는 `booking-payment.events.topics.payment-succeeded-legacy`를 빈 값으로 두면 옛 토픽 구독만 끌 수 있다.
+
+로컬 토픽 생성 예시(`apache/kafka` 이미지, 복제 수는 브로커 수에 맞춥니다):
+
+```bash
+for topic in nirvana.booking.booking-lifecycle nirvana.payment.payment-succeeded \
+  nirvana.program.schedule-lifecycle nirvana.program.program-upserted nirvana.temple.temple-upserted \
+  nirvana.dlt.payment-booking-lifecycle nirvana.dlt.booking-payment-confirmation \
+  nirvana.dlt.booking-schedule-inventory nirvana.dlt.booking-program-reference nirvana.dlt.booking-temple-gate; do
+  docker exec msa-kafka-1 /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 \
+    --create --if-not-exists --topic "$topic" --partitions 3 --replication-factor 1
+done
+```
+
+### 회차·프로그램·사찰 이벤트 수신 (BK-48)
+
+모두 봉투 형식(K-01)이고 레코드 키는 대상 UUID입니다. 키와 payload의 UUID가 다르거나 필수 필드가 없으면 형식 오류로 바로 DLT에 갑니다. 처리한 eventId는 업무 변경과 같은 트랜잭션에서 `processedEvents`에 기록해 한 번만 반영합니다(K-14).
+
+| eventType | 반영 |
+| --- | --- |
+| `ScheduleCreated` | `scheduleInventory` 행이 없을 때만 만듭니다(예약 좌석 0). 이미 있으면 그대로 둡니다. `endDate`(한국 날짜, 선택, Program `operationEndDate`)는 회차 종료일로 저장합니다 |
+| `ScheduleCapacityChanged` | 정원 = max(저장값, 받은 값). `version` 낙관적 잠금으로 저장하고, 그사이 예약 좌석 변경과 충돌하면 롤백 후 재시도합니다. 늘었으면 커밋 뒤 Redis 남은 좌석 키를 지웁니다. 재고 행이 아직 없으면 일시 오류로 재시도하고, 10분 뒤 DLT로 갑니다(생성 뒤 DLT에서 다시 보냅니다) |
+| `ScheduleSaleStatusChanged`, 그 밖 | 무시합니다(`bookable`·`saleVersion` 미사용, D-16) |
+| `ProgramUpserted` | `programReferences`를 없으면 만들고, 받은 `sourceVersion`이 저장값보다 클 때만 덮어씁니다(K-17). `updatedAt`은 봉투 `occurredAt` |
+| `TempleUpserted` | `templeGates`를 같은 규칙으로 갱신합니다. `TempleStatusChanged`는 구독하지 않습니다(D-15) |
+
+payload 예시(봉투의 `payload` 칸):
+
+```json
+{"scheduleUuid": "44444444-0000-0000-0000-000000000001", "programUuid": "22222222-0000-0000-0000-000000000001",
+ "templeUuid": "11111111-0000-0000-0000-000000000001", "startDate": "2027-01-05", "capacity": 20,
+ "bookable": true, "saleVersion": 1, "endDate": "2027-01-06"}
+{"scheduleUuid": "44444444-0000-0000-0000-000000000001", "capacity": 30}
+{"programUuid": "22222222-0000-0000-0000-000000000001", "templeUuid": "11111111-0000-0000-0000-000000000001",
+ "templeName": "봉은사", "name": "산사의 하루", "category": "DAY", "adultPrice": 30000, "youthPrice": 20000,
+ "status": "ACTIVE", "adminSuspended": false, "sourceVersion": 3}
+{"templeUuid": "11111111-0000-0000-0000-000000000001", "ownerOperatorUuid": "33333333-0000-0000-0000-000000000001", "name": "봉은사",
+ "status": "ACTIVE", "statusChanging": false, "maxConcurrentCapacity": 40, "sourceVersion": 5}
+```
+
+이용완료(BK-27)는 `endDate` 당일 KST 0시부터, 자동 이용완료(BK-43)는 `endDate` 다음 날 KST 0시 + 48시간부터 판단합니다. `endDate`가 NULL이면 `startDate` 기준입니다.
+
+`scheduleInventory.endDate` 컬럼이 없는 기존 DB에는 배포 전에 `db/migrations/V003__schedule_inventory_end_date.sql`을 적용합니다. local 프로필은 `ddl-auto: validate`라 컬럼이 없으면 앱이 뜨지 않습니다.
+
+```sql
+ALTER TABLE nirvana_booking.scheduleInventory
+    ADD COLUMN endDate DATE NULL COMMENT '회차 종료일(한국 날짜). NULL이면 시작일 기준으로 이용완료를 판단' AFTER startDate;
+```
 
 ### Redis 좌석 선차감 (선택)
 

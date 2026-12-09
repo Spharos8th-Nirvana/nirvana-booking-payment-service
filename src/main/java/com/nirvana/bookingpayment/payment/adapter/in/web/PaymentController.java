@@ -29,8 +29,11 @@ import com.nirvana.bookingpayment.payment.adapter.in.web.dto.PrepareRequest;
 import com.nirvana.bookingpayment.payment.adapter.in.web.dto.PreparedResponse;
 import com.nirvana.bookingpayment.payment.application.port.in.ApproveCardPaymentUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.GetPaymentDetailUseCase;
+import com.nirvana.bookingpayment.payment.application.port.in.IssueVirtualAccountUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.ListBookingPaymentsUseCase;
+import com.nirvana.bookingpayment.payment.application.port.in.ListPaymentRefundsUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.PreparePaymentUseCase;
+import com.nirvana.bookingpayment.payment.domain.enums.PaymentMethod;
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
 
 import jakarta.validation.Valid;
@@ -45,7 +48,9 @@ class PaymentController implements PaymentApi {
 	private final PreparePaymentUseCase preparePayment;
 	private final GetPaymentDetailUseCase getPaymentDetail;
 	private final ListBookingPaymentsUseCase listBookingPayments;
+	private final ListPaymentRefundsUseCase listPaymentRefunds;
 	private final ApproveCardPaymentUseCase approveCardPayment;
+	private final IssueVirtualAccountUseCase issueVirtualAccount;
 	private final PaymentWindowProperties window;
 
 	@Override
@@ -72,9 +77,15 @@ class PaymentController implements PaymentApi {
 	@RequireAccountType(AccountType.USER)
 	public ApiResponse<ConfirmResponse> confirm(@PathVariable UUID paymentUuid,
 		@LoginAccount CurrentAccount account, @Valid @RequestBody ConfirmRequest request) {
+		var payment = getPaymentDetail.getPayment(paymentUuid, account.accountId(), false);
+		if (payment.method() == PaymentMethod.VIRTUAL_ACCOUNT) {
+			var result = issueVirtualAccount.issue(new IssueVirtualAccountUseCase.Command(paymentUuid, account.accountId(),
+				request.paymentKey(), request.orderId(), request.amount()));
+			return ApiResponse.success(new ConfirmResponse(result.paymentUuid(), result.status(), result.virtualAccount()));
+		}
 		var result = approveCardPayment.approve(new ApproveCardPaymentUseCase.Command(paymentUuid,
 			account.accountId(), request.paymentKey(), request.orderId(), request.amount()));
-		return ApiResponse.success(new ConfirmResponse(result.paymentUuid(), result.status()));
+		return ApiResponse.success(new ConfirmResponse(result.paymentUuid(), result.status(), null));
 	}
 
 	@Override
@@ -82,10 +93,14 @@ class PaymentController implements PaymentApi {
 	@RequireAccountType({AccountType.USER, AccountType.ADMIN})
 	public ApiResponse<PaymentDetail> detail(@PathVariable UUID paymentUuid,
 		@LoginAccount CurrentAccount account) {
-		var payment = getPaymentDetail.getPayment(paymentUuid, account.accountId(),
-			canReadAsAdmin(account));
+		boolean admin = canReadAsAdmin(account);
+		var payment = getPaymentDetail.getPayment(paymentUuid, account.accountId(), admin);
+		var virtualAccount = !admin && payment.status() == TransactionStatus.WAITING_DEPOSIT
+			&& payment.method() == PaymentMethod.VIRTUAL_ACCOUNT
+			? issueVirtualAccount.findIssuedAccount(paymentUuid, account.accountId()).orElse(null)
+			: null;
 		return ApiResponse.success(new PaymentDetail(payment.uuid(), payment.bookingUuid(), payment.method(),
-			payment.amount(), payment.status(), payment.approvedAt()));
+			payment.amount(), payment.status(), payment.approvedAt(), virtualAccount));
 	}
 
 	@Override
@@ -95,6 +110,14 @@ class PaymentController implements PaymentApi {
 		@LoginAccount CurrentAccount account, Pageable pageable) {
 		return ApiResponse.success(listBookingPayments.list(bookingUuid, account.accountId(),
 			canReadAsAdmin(account), pageable.getPageNumber(), pageable.getPageSize()));
+	}
+
+	@Override
+	@GetMapping("/payments/{paymentUuid}/refunds")
+	@RequireAccountType({AccountType.USER, AccountType.ADMIN})
+	public ApiResponse<ListPaymentRefundsUseCase.Result> refunds(@PathVariable UUID paymentUuid,
+		@LoginAccount CurrentAccount account) {
+		return ApiResponse.success(listPaymentRefunds.list(paymentUuid, account.accountId(), canReadAsAdmin(account)));
 	}
 
 	private boolean canReadAsAdmin(CurrentAccount account) {

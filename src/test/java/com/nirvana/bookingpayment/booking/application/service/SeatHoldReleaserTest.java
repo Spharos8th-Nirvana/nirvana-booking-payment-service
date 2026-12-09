@@ -15,7 +15,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import com.nirvana.bookingpayment.booking.application.port.out.SeatHoldPort;
 
-// Redis 좌석 되돌리기가 커밋 뒤에만 불리는지 확인한다. (BK-07)
+// Redis 좌석 되돌리기·키 지우기가 커밋 뒤에만 불리는지 확인한다. (BK-07, BK-48)
 class SeatHoldReleaserTest {
 
 	private static final UUID SCHEDULE_UUID = UUID.randomUUID();
@@ -49,6 +49,26 @@ class SeatHoldReleaserTest {
 		releaser.releaseAfterCommit(SCHEDULE_UUID, 2);
 
 		verify(seatHoldPort).release(SCHEDULE_UUID, 2);
+	}
+
+	@Test
+	void 커밋되면_커밋_뒤에_남은_좌석_키를_지운다() {
+		transactions.executeWithoutResult(status -> {
+			releaser.evictAfterCommit(SCHEDULE_UUID);
+			verifyNoInteractions(seatHoldPort);
+		});
+
+		verify(seatHoldPort).evictRemainingSeats(SCHEDULE_UUID);
+	}
+
+	@Test
+	void 롤백되면_남은_좌석_키를_지우지_않는다() {
+		assertThatThrownBy(() -> transactions.executeWithoutResult(status -> {
+			releaser.evictAfterCommit(SCHEDULE_UUID);
+			throw new IllegalStateException("rollback");
+		})).isInstanceOf(IllegalStateException.class);
+
+		verifyNoInteractions(seatHoldPort);
 	}
 
 	// 커밋·롤백 동기화 콜백만 실제처럼 부르는 트랜잭션 매니저.

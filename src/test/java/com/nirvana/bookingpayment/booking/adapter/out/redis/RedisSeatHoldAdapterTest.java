@@ -81,6 +81,32 @@ class RedisSeatHoldAdapterTest {
 		assertThatCode(() -> adapter.release(SCHEDULE_UUID, 1)).doesNotThrowAnyException();
 	}
 
+	@Test
+	void 남은_좌석_키를_지운다() {
+		RedisSeatHoldAdapter adapter = new RedisSeatHoldAdapter(redisTemplate, true, TTL, PAUSE, CLOCK);
+
+		adapter.evictRemainingSeats(SCHEDULE_UUID);
+
+		verify(redisTemplate).delete(KEY);
+	}
+
+	@Test
+	void 꺼져_있으면_남은_좌석_키를_지우지_않는다() {
+		RedisSeatHoldAdapter adapter = new RedisSeatHoldAdapter(redisTemplate, false, TTL, PAUSE, CLOCK);
+
+		adapter.evictRemainingSeats(SCHEDULE_UUID);
+
+		verifyNoInteractions(redisTemplate);
+	}
+
+	@Test
+	void 남은_좌석_키_지우기가_Redis_오류로_실패해도_예외를_던지지_않는다() {
+		RedisSeatHoldAdapter adapter = new RedisSeatHoldAdapter(redisTemplate, true, TTL, PAUSE, CLOCK);
+		given(redisTemplate.delete(KEY)).willThrow(new RedisConnectionFailureException("connection refused"));
+
+		assertThatCode(() -> adapter.evictRemainingSeats(SCHEDULE_UUID)).doesNotThrowAnyException();
+	}
+
 	@SuppressWarnings("unchecked")
 	@Test
 	void 남은_좌석은_값이_없을_때만_유지_시간과_함께_채운다() {

@@ -27,6 +27,26 @@ class TempleGateTest {
 		assertThat(templeGate(status, false).isBookable()).isFalse();
 	}
 
+	@Test
+	void 받은_sourceVersion이_더_크면_저장된_사본이_오래된_것이다() {
+		assertThat(templeGate(3L).isOlderThan(templeGate(4L))).isTrue();
+	}
+
+	@Test
+	void 받은_sourceVersion이_같거나_작으면_저장된_사본을_유지한다() {
+		assertThat(templeGate(3L).isOlderThan(templeGate(3L))).isFalse();
+		assertThat(templeGate(3L).isOlderThan(templeGate(2L))).isFalse();
+	}
+
+	private TempleGate templeGate(long sourceVersion) {
+		return TempleGate.builder()
+			.templeUuid(UUID.randomUUID())
+			.templeName("봉은사")
+			.status(TempleGateStatus.ACTIVE)
+			.sourceVersion(sourceVersion)
+			.build();
+	}
+
 	private TempleGate templeGate(TempleGateStatus status, boolean statusChanging) {
 		return TempleGate.builder()
 			.templeUuid(UUID.randomUUID())

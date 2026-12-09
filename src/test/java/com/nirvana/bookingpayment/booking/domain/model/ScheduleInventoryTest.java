@@ -94,8 +94,9 @@ class ScheduleInventoryTest {
 	void 더_큰_정원을_받으면_정원이_늘어난다() {
 		ScheduleInventory inventory = createInventory(CAPACITY);
 
-		inventory.updateCapacity(15);
+		boolean increased = inventory.updateCapacity(15);
 
+		assertThat(increased).isTrue();
 		assertThat(inventory.getCapacity()).isEqualTo(15);
 	}
 
@@ -103,13 +104,33 @@ class ScheduleInventoryTest {
 	void 더_작은_정원을_받으면_저장된_정원을_유지한다() {
 		ScheduleInventory inventory = createInventory(CAPACITY);
 
-		inventory.updateCapacity(4);
+		boolean increased = inventory.updateCapacity(4);
 
+		assertThat(increased).isFalse();
 		assertThat(inventory.getCapacity()).isEqualTo(CAPACITY);
 	}
 
+	@Test
+	void 같은_정원을_받으면_늘지_않은_것으로_본다() {
+		ScheduleInventory inventory = createInventory(CAPACITY);
+
+		assertThat(inventory.updateCapacity(CAPACITY)).isFalse();
+		assertThat(inventory.getCapacity()).isEqualTo(CAPACITY);
+	}
+
+	@Test
+	void 새_재고는_회차_종료일을_그대로_가진다() {
+		LocalDate endDate = LocalDate.of(2027, 1, 6);
+
+		ScheduleInventory inventory = ScheduleInventory.create(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+			START_DATE, endDate, CAPACITY);
+
+		assertThat(inventory.getEndDate()).isEqualTo(endDate);
+	}
+
 	private ScheduleInventory createInventory(int capacity) {
-		return ScheduleInventory.create(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), START_DATE, capacity);
+		return ScheduleInventory.create(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), START_DATE, null,
+			capacity);
 	}
 
 	private ScheduleInventory inventoryWithReserved(int reservedCount) {

@@ -445,6 +445,10 @@ class BookingServiceTransactionTest {
 				@Override
 				public void release(UUID scheduleUuid, int headcount) {
 				}
+
+				@Override
+				public void evictRemainingSeats(UUID scheduleUuid) {
+				}
 			};
 		}
 	}

@@ -1,6 +1,9 @@
 package com.nirvana.bookingpayment.payment.adapter.out.toss;
 
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -16,11 +19,14 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.nirvana.bookingpayment.payment.application.port.out.CancelCardPaymentPort;
 import com.nirvana.bookingpayment.payment.application.port.out.ConfirmCardPaymentPort;
 import com.nirvana.bookingpayment.payment.application.port.out.ConfirmCardPaymentPort.CardApprovalRejectedException;
+import com.nirvana.bookingpayment.payment.application.port.out.ConfirmVirtualAccountPort;
 import com.nirvana.bookingpayment.payment.application.port.out.LookupCardPaymentPort;
+import com.nirvana.bookingpayment.payment.application.port.out.LookupVirtualAccountDepositPort;
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
 
 @Component
-class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymentPort, CancelCardPaymentPort {
+class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymentPort, CancelCardPaymentPort,
+	ConfirmVirtualAccountPort, LookupVirtualAccountDepositPort {
 
 	private static final Set<String> UNCERTAIN_APPROVAL_CODES = Set.of("ALREADY_PROCESSED_PAYMENT", "PROVIDER_ERROR",
 		"FAILED_INTERNAL_SYSTEM_PROCESSING", "FAILED_PAYMENT_INTERNAL_SYSTEM_PROCESSING", "UNKNOWN_PAYMENT_ERROR");
@@ -43,23 +49,47 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 		if (!secretKey.startsWith("test_")) {
 			throw new IllegalStateException("Card approval requires a Toss Payments test secret key");
 		}
-		PaymentResponse response;
-		try {
-			response = client.post()
-				.uri("/v1/payments/confirm")
-				.headers(headers -> headers.setBasicAuth(secretKey, ""))
-				.body(new ConfirmRequest(paymentKey, orderId, amount))
-				.retrieve()
-				.body(PaymentResponse.class);
-		} catch (HttpClientErrorException exception) {
-			throw toApprovalFailure(exception);
-		}
+		var response = requestConfirmation(paymentKey, orderId, amount, PaymentResponse.class);
 		if (response == null || !"DONE".equals(response.status()) || response.approvedAt() == null
 			|| !paymentKey.equals(response.paymentKey()) || !orderId.equals(response.orderId())
 			|| response.totalAmount() != amount) {
 			throw new IllegalStateException("Toss Payments approval response does not match the card request");
 		}
 		return new CardApproval(response.paymentKey(), response.orderId(), response.totalAmount(), response.approvedAt());
+	}
+
+	@Override
+	public IssuedAccount confirmVirtualAccount(String paymentKey, String orderId, int amount) {
+		if (!secretKey.startsWith("test_")) {
+			throw new IllegalStateException("Virtual account approval requires a Toss Payments test secret key");
+		}
+		var response = requestConfirmation(paymentKey, orderId, amount, VirtualAccountResponse.class);
+		if (response == null || !"WAITING_FOR_DEPOSIT".equals(response.status())
+			|| !paymentKey.equals(response.paymentKey()) || !orderId.equals(response.orderId())
+			|| response.totalAmount() != amount || response.virtualAccount() == null
+			|| Boolean.TRUE.equals(response.virtualAccount().expired())) {
+			throw new IllegalStateException("Toss Payments approval response does not match the virtual account request");
+		}
+		var account = response.virtualAccount();
+		var dueDate = DateTimeFormatter.ISO_DATE_TIME.parseBest(account.dueDate(),
+			OffsetDateTime::from, LocalDateTime::from);
+		return new IssuedAccount(account.bankCode(), account.accountNumber(), account.customerName(),
+			dueDate instanceof OffsetDateTime offset ? offset
+				: ((LocalDateTime) dueDate).atZone(ZoneId.of("Asia/Seoul")).toOffsetDateTime(),
+			response.secret());
+	}
+
+	private <T> T requestConfirmation(String paymentKey, String orderId, int amount, Class<T> responseType) {
+		try {
+			return client.post()
+				.uri("/v1/payments/confirm")
+				.headers(headers -> headers.setBasicAuth(secretKey, ""))
+				.body(new ConfirmRequest(paymentKey, orderId, amount))
+				.retrieve()
+				.body(responseType);
+		} catch (HttpClientErrorException exception) {
+			throw toApprovalFailure(exception);
+		}
 	}
 
 	// 4xx는 토스가 승인하지 않았다는 뜻이다. 다만 이미 처리됨·일시 오류·요청 제한은 돈이 빠졌는지 모르므로 그대로 던진다.
@@ -126,6 +156,29 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 
 	private Optional<CardPaymentSnapshot> lookup(String uri, String identifier,
 		Function<PaymentResponse, String> responseIdentifier) {
+		return fetchPayment(uri, identifier, responseIdentifier).map(response -> {
+			var cancellations = response.cancels() == null ? List.<Cancellation>of() : response.cancels().stream()
+				.filter(entry -> "DONE".equals(entry.cancelStatus()) && entry.transactionKey() != null
+					&& !entry.transactionKey().isBlank() && entry.canceledAt() != null && entry.cancelAmount() > 0)
+				.map(entry -> new Cancellation(entry.transactionKey(), entry.cancelReason(), entry.cancelAmount()))
+				.toList();
+			return new CardPaymentSnapshot(response.paymentKey(), response.orderId(), response.totalAmount(),
+				toLookupStatus(response), response.approvedAt(), cancellations);
+		});
+	}
+
+	@Override
+	public Optional<DepositSnapshot> findDeposit(String paymentKey) {
+		if (!secretKey.startsWith("test_")) {
+			throw new IllegalStateException("Toss deposit lookup requires a test secret key");
+		}
+		return fetchPayment("/v1/payments/{paymentKey}", paymentKey, PaymentResponse::paymentKey)
+			.map(response -> new DepositSnapshot(response.paymentKey(), response.orderId(), response.totalAmount(),
+				response.status(), response.approvedAt()));
+	}
+
+	private Optional<PaymentResponse> fetchPayment(String uri, String identifier,
+		Function<PaymentResponse, String> responseIdentifier) {
 		try {
 			var response = client.get()
 				.uri(uri, identifier)
@@ -135,13 +188,7 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 			if (response == null || !identifier.equals(responseIdentifier.apply(response)) || response.status() == null) {
 				throw new IllegalStateException("Toss Payments lookup response does not match the requested identifier");
 			}
-			var cancellations = response.cancels() == null ? List.<Cancellation>of() : response.cancels().stream()
-				.filter(entry -> "DONE".equals(entry.cancelStatus()) && entry.transactionKey() != null
-					&& !entry.transactionKey().isBlank() && entry.canceledAt() != null && entry.cancelAmount() > 0)
-				.map(entry -> new Cancellation(entry.transactionKey(), entry.cancelReason(), entry.cancelAmount()))
-				.toList();
-			return Optional.of(new CardPaymentSnapshot(response.paymentKey(), response.orderId(), response.totalAmount(),
-				toLookupStatus(response), response.approvedAt(), cancellations));
+			return Optional.of(response);
 		} catch (HttpClientErrorException.NotFound exception) {
 			var error = exception.getResponseBodyAs(ErrorResponse.class);
 			if (error != null && "NOT_FOUND_PAYMENT".equals(error.code())) {
@@ -167,6 +214,14 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 
 	private record PaymentResponse(String paymentKey, String orderId, int totalAmount, String status,
 		OffsetDateTime approvedAt, List<CancelEntry> cancels) {
+	}
+
+	private record VirtualAccountResponse(String paymentKey, String orderId, int totalAmount, String status,
+		String secret, VirtualAccountData virtualAccount) {
+	}
+
+	private record VirtualAccountData(String bankCode, String accountNumber, String customerName,
+		String dueDate, Boolean expired) {
 	}
 
 	private record ErrorResponse(String code) {

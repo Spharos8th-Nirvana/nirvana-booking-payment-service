@@ -15,6 +15,9 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.util.Base64;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -40,27 +43,44 @@ import org.springframework.web.client.ResourceAccessException;
 
 import com.nirvana.bookingpayment.global.config.ClockConfig;
 import com.nirvana.bookingpayment.global.config.JpaAuditingConfig;
+import com.nirvana.bookingpayment.global.config.SharedDataSourceConfig;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
 import com.nirvana.bookingpayment.payment.application.port.in.ApproveCardPaymentUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.ApproveCardPaymentUseCase.Command;
+import com.nirvana.bookingpayment.payment.application.port.in.IssueVirtualAccountUseCase;
+import com.nirvana.bookingpayment.payment.application.port.in.PublishPaymentEventUseCase;
 import com.nirvana.bookingpayment.payment.application.port.out.ConfirmCardPaymentPort;
 import com.nirvana.bookingpayment.payment.application.port.out.ConfirmCardPaymentPort.CardApproval;
+import com.nirvana.bookingpayment.payment.application.port.out.ConfirmVirtualAccountPort;
+import com.nirvana.bookingpayment.payment.application.port.out.LookupVirtualAccountDepositPort;
+import com.nirvana.bookingpayment.payment.application.port.out.LookupVirtualAccountDepositPort.DepositSnapshot;
 import com.nirvana.bookingpayment.payment.application.port.out.PaymentEventOutboxPort;
 import com.nirvana.bookingpayment.payment.application.port.out.PaymentTransactionPort;
+import com.nirvana.bookingpayment.payment.application.port.out.PublishPaymentEventPort;
 import com.nirvana.bookingpayment.payment.domain.enums.PaymentMethod;
 import com.nirvana.bookingpayment.payment.domain.PaymentSucceeded;
 import com.nirvana.bookingpayment.payment.domain.PaymentTransaction;
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
+import com.nirvana.bookingpayment.payment.domain.VirtualAccountIssued;
+
+import tools.jackson.databind.json.JsonMapper;
 
 // 잠금·롤백은 mock으로 확인할 수 없어서 실제 트랜잭션 매니저와 H2로 확인한다. 토스만 가짜로 바꾼다.
-@DataJpaTest(properties = "spring.jpa.hibernate.ddl-auto=create-drop", includeFilters = @ComponentScan.Filter(
+@DataJpaTest(properties = {
+	"spring.jpa.hibernate.ddl-auto=create-drop",
+	"payment.virtual-account.enabled=true",
+	"payment.virtual-account.encryption-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+}, includeFilters = @ComponentScan.Filter(
 	type = FilterType.REGEX, pattern = {
 		"com\\.nirvana\\.bookingpayment\\.payment\\.application\\.service\\.(Approve|Start|Finish)Card\\w+Service",
 		"com\\.nirvana\\.bookingpayment\\.payment\\.application\\.service\\.CardConfirmationValidator",
 		"com\\.nirvana\\.bookingpayment\\.payment\\.adapter\\.out\\.persistence\\.\\w+Adapter"}))
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
-@Import({JpaAuditingConfig.class, ClockConfig.class})
+@Import({JpaAuditingConfig.class, ClockConfig.class, SharedDataSourceConfig.class, IssueVirtualAccountService.class,
+	FinishVirtualAccountIssuanceService.class, VirtualAccountSecretEncryption.class, PublishPaymentEventService.class,
+	ReceiveVirtualAccountDepositService.class, CheckVirtualAccountDepositsService.class,
+	ApplyVirtualAccountDepositService.class})
 class CardApprovalTransactionTest {
 
 	private static final UUID USER_UUID = UUID.randomUUID();
@@ -72,6 +92,18 @@ class CardApprovalTransactionTest {
 	private ApproveCardPaymentUseCase approveCardPayment;
 
 	@Autowired
+	private IssueVirtualAccountUseCase virtualAccounts;
+
+	@Autowired
+	private PublishPaymentEventUseCase publishPaymentEvent;
+
+	@Autowired
+	private ReceiveVirtualAccountDepositService depositWebhook;
+
+	@Autowired
+	private CheckVirtualAccountDepositsService depositChecks;
+
+	@Autowired
 	private PaymentTransactionPort payments;
 
 	@Autowired
@@ -79,6 +111,15 @@ class CardApprovalTransactionTest {
 
 	@MockitoBean
 	private ConfirmCardPaymentPort gateway;
+
+	@MockitoBean
+	private ConfirmVirtualAccountPort virtualGateway;
+
+	@MockitoBean
+	private LookupVirtualAccountDepositPort depositGateway;
+
+	@MockitoBean
+	private PublishPaymentEventPort eventPublisher;
 
 	@MockitoSpyBean
 	private PaymentEventOutboxPort outbox;
@@ -95,8 +136,140 @@ class CardApprovalTransactionTest {
 	@AfterEach
 	void tearDown() {
 		jdbc.update("delete from nirvana_payment.outboxEvents");
+		jdbc.update("delete from nirvana_payment.virtualAccounts");
 		jdbc.update("delete from nirvana_payment.paymentTransactions");
 		jdbc.update("delete from nirvana_payment.paymentTargets");
+	}
+
+	@Test
+	void confirmsOneDepositAndPreservesSuccessWhenTossReversesIt() {
+		var attempt = issueAccountForDeposit();
+		assertThat(depositWebhook.receive(attempt.orderId(), "wrong-secret")).isFalse();
+		depositChecks.checkDueDeposits();
+		verify(depositGateway, never()).findDeposit(PAYMENT_KEY);
+
+		given(depositGateway.findDeposit(PAYMENT_KEY))
+			.willReturn(Optional.of(new DepositSnapshot(PAYMENT_KEY, attempt.orderId(), AMOUNT, "DONE", APPROVED_AT)));
+		assertThat(depositWebhook.receive(attempt.orderId(), "test-webhook-secret")).isTrue();
+		assertThat(statusOf(attempt)).isEqualTo(TransactionStatus.WAITING_DEPOSIT);
+		depositChecks.checkDueDeposits();
+		assertThat(depositWebhook.receive(attempt.orderId(), "test-webhook-secret")).isTrue();
+		depositChecks.checkDueDeposits();
+		assertThat(statusOf(attempt)).isEqualTo(TransactionStatus.SUCCEEDED);
+		assertThat(outboxCount()).isEqualTo(2); // 발급 한 건과 성공 한 건
+
+		given(depositGateway.findDeposit(PAYMENT_KEY))
+			.willReturn(Optional.of(new DepositSnapshot(PAYMENT_KEY, attempt.orderId(), AMOUNT, "WAITING_FOR_DEPOSIT", null)));
+		assertThat(depositWebhook.receive(attempt.orderId(), "test-webhook-secret")).isTrue();
+		depositChecks.checkDueDeposits();
+		assertThat(statusOf(attempt)).isEqualTo(TransactionStatus.SUCCEEDED);
+		assertThat(jdbc.queryForObject("select reviewReason from nirvana_payment.paymentTransactions where uuid = ?",
+			String.class, attempt.uuid().toString())).isEqualTo("TOSS_DEPOSIT_REVERSED");
+		assertThat(outboxCount()).isEqualTo(2);
+	}
+
+	@Test
+	void rollsBackDepositAndKeepsTheCheckWhenOutboxWriteFails() {
+		var attempt = issueAccountForDeposit();
+		given(depositGateway.findDeposit(PAYMENT_KEY))
+			.willReturn(Optional.of(new DepositSnapshot(PAYMENT_KEY, attempt.orderId(), AMOUNT, "DONE", APPROVED_AT)));
+		willThrow(new IllegalStateException("outbox down")).given(outbox).append(any(PaymentSucceeded.class));
+		assertThat(depositWebhook.receive(attempt.orderId(), "test-webhook-secret")).isTrue();
+
+		assertThatThrownBy(depositChecks::checkDueDeposits).isInstanceOf(IllegalStateException.class);
+
+		assertThat(statusOf(attempt)).isEqualTo(TransactionStatus.WAITING_DEPOSIT);
+		assertThat(jdbc.queryForObject(
+			"select count(*) from nirvana_payment.virtualAccounts where depositCheckAt is not null", Integer.class))
+			.isEqualTo(1);
+		assertThat(outboxCount()).isEqualTo(1);
+	}
+
+	private PaymentTransaction issueAccountForDeposit() {
+		var attempt = readyVirtualAccount();
+		given(virtualGateway.confirmVirtualAccount(PAYMENT_KEY, attempt.orderId(), AMOUNT))
+			.willReturn(issuedAccount(attempt.expiresAt()));
+		assertThat(virtualAccounts.issue(issueCommand(attempt)).status()).isEqualTo(TransactionStatus.WAITING_DEPOSIT);
+		return attempt;
+	}
+
+	@Test
+	void recordsOneIssuanceAndOneEventAcrossRetries() throws Exception {
+		var attempt = readyVirtualAccount();
+		var command = issueCommand(attempt);
+		given(virtualGateway.confirmVirtualAccount(PAYMENT_KEY, attempt.orderId(), AMOUNT))
+			.willReturn(issuedAccount(attempt.expiresAt()));
+
+		var result = virtualAccounts.issue(command);
+		assertThat(result.status()).isEqualTo(TransactionStatus.WAITING_DEPOSIT);
+		assertThat(statusOf(attempt)).isEqualTo(TransactionStatus.WAITING_DEPOSIT);
+		assertThat(result.virtualAccount().accountNumber()).isEqualTo("001234");
+		assertThat(virtualAccounts.issue(command)).isEqualTo(result);
+		assertThat(virtualAccounts.findIssuedAccount(attempt.uuid(), UUID.randomUUID())).isEmpty();
+		verify(virtualGateway).confirmVirtualAccount(PAYMENT_KEY, attempt.orderId(), AMOUNT);
+		assertThat(outboxCount()).isOne();
+
+		var row = jdbc.queryForMap(
+			"select eventId, eventType, aggregateUuid, payload from nirvana_payment.outboxEvents");
+		assertThat(row.get("eventType")).isEqualTo(VirtualAccountIssued.EVENT_TYPE);
+		assertThat(row.get("aggregateUuid")).isEqualTo(attempt.bookingUuid().toString());
+		var event = JsonMapper.builder().build().readTree((byte[]) row.get("payload"));
+		assertThat(event.path("eventId").stringValue()).isEqualTo(row.get("eventId"));
+		assertThat(event.path("schemaVersion").asInt()).isEqualTo(1);
+		assertThat(event.path("producer").stringValue()).isEqualTo("booking-payment-service");
+		assertThat(event.path("traceparent").isNull()).isTrue();
+		var payload = event.path("payload");
+		assertThat(payload.size()).isEqualTo(5);
+		assertThat(payload.path("userUuid").stringValue()).isEqualTo(USER_UUID.toString());
+		assertThat(payload.path("bookingUuid").stringValue()).isEqualTo(attempt.bookingUuid().toString());
+		assertThat(payload.path("paymentUuid").stringValue()).isEqualTo(attempt.uuid().toString());
+		assertThat(payload.path("amount").asInt()).isEqualTo(AMOUNT);
+		assertThat(payload.path("dueDate").stringValue()).isEqualTo(attempt.expiresAt().toInstant(ZoneOffset.UTC).toString());
+
+		String stored = jdbc.queryForObject("select secret from nirvana_payment.virtualAccounts", String.class);
+		assertThat(stored).startsWith("v1:").doesNotContain("test-webhook-secret");
+		var parts = stored.split(":");
+		var decoder = Base64.getDecoder();
+		var cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+		cipher.init(javax.crypto.Cipher.DECRYPT_MODE, new javax.crypto.spec.SecretKeySpec(new byte[32], "AES"),
+			new javax.crypto.spec.GCMParameterSpec(128, decoder.decode(parts[1])));
+		assertThat(new String(cipher.doFinal(decoder.decode(parts[2])), StandardCharsets.UTF_8))
+			.isEqualTo("test-webhook-secret");
+
+		var json = new String((byte[]) row.get("payload"), StandardCharsets.UTF_8);
+		given(eventPublisher.publish(VirtualAccountIssued.EVENT_TYPE, attempt.bookingUuid().toString(), json))
+			.willReturn(Optional.empty());
+		assertThat(publishPaymentEvent.publishNext()).isTrue();
+		verify(eventPublisher).publish(VirtualAccountIssued.EVENT_TYPE, attempt.bookingUuid().toString(), json);
+		assertThat(jdbc.queryForObject("select status from nirvana_payment.outboxEvents", String.class))
+			.isEqualTo("PUBLISHED");
+	}
+
+	@Test
+	void rollsBackTheVirtualAccountAndWaitingStatusWhenOutboxWriteFails() {
+		var attempt = readyVirtualAccount();
+		given(virtualGateway.confirmVirtualAccount(PAYMENT_KEY, attempt.orderId(), AMOUNT))
+			.willReturn(issuedAccount(attempt.expiresAt()));
+		willThrow(new IllegalStateException("outbox down")).given(outbox)
+			.appendVirtualAccountIssued(any(VirtualAccountIssued.class));
+
+		assertThatThrownBy(() -> virtualAccounts.issue(issueCommand(attempt))).isInstanceOf(IllegalStateException.class);
+
+		assertThat(statusOf(attempt)).isEqualTo(TransactionStatus.APPROVING);
+		assertThat(virtualAccounts.findIssuedAccount(attempt.uuid(), USER_UUID)).isEmpty();
+		assertThat(outboxCount()).isZero();
+	}
+
+	@Test
+	void keepsMismatchedDepositDeadlineUnknownWithoutAnIssuanceEvent() {
+		var attempt = readyVirtualAccount();
+		given(virtualGateway.confirmVirtualAccount(PAYMENT_KEY, attempt.orderId(), AMOUNT))
+			.willReturn(issuedAccount(attempt.expiresAt().plusMinutes(1)));
+
+		assertThat(virtualAccounts.issue(issueCommand(attempt)).status()).isEqualTo(TransactionStatus.UNKNOWN);
+		assertThat(statusOf(attempt)).isEqualTo(TransactionStatus.UNKNOWN);
+		assertThat(virtualAccounts.findIssuedAccount(attempt.uuid(), USER_UUID)).isEmpty();
+		assertThat(outboxCount()).isZero();
 	}
 
 	@Test
@@ -234,13 +407,31 @@ class CardApprovalTransactionTest {
 	}
 
 	private PaymentTransaction readyPayment(LocalDateTime expiresAt) {
+		return readyPayment(expiresAt, PaymentMethod.CARD);
+	}
+
+	private PaymentTransaction readyVirtualAccount() {
+		return readyPayment(LocalDateTime.now(ZoneOffset.UTC).plusHours(1).truncatedTo(ChronoUnit.SECONDS),
+			PaymentMethod.VIRTUAL_ACCOUNT);
+	}
+
+	private PaymentTransaction readyPayment(LocalDateTime expiresAt, PaymentMethod method) {
 		var bookingUuid = UUID.randomUUID();
 		jdbc.update("""
 			INSERT INTO nirvana_payment.paymentTargets (bookingUuid, userUuid, amount, expiresAt, orderName, status)
 			VALUES (?, ?, ?, ?, '테스트 예약', 'OPEN')
 			""", bookingUuid.toString(), USER_UUID.toString(), AMOUNT, expiresAt);
 		return payments.saveAttempt(PaymentTransaction.prepare(bookingUuid, USER_UUID,
-			UUID.randomUUID().toString(), PaymentMethod.CARD, AMOUNT, expiresAt));
+			UUID.randomUUID().toString(), method, AMOUNT, expiresAt));
+	}
+
+	private IssueVirtualAccountUseCase.Command issueCommand(PaymentTransaction attempt) {
+		return new IssueVirtualAccountUseCase.Command(attempt.uuid(), USER_UUID, PAYMENT_KEY, attempt.orderId(), AMOUNT);
+	}
+
+	private ConfirmVirtualAccountPort.IssuedAccount issuedAccount(LocalDateTime dueDate) {
+		return new ConfirmVirtualAccountPort.IssuedAccount("20", "001234", "테스트",
+			dueDate.atOffset(ZoneOffset.UTC), "test-webhook-secret");
 	}
 
 	private Command command(int amount) {

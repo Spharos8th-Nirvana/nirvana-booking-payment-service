@@ -3,6 +3,8 @@ package com.nirvana.bookingpayment.payment.application.service;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.nirvana.bookingpayment.global.kafka.InvalidEventException;
+import com.nirvana.bookingpayment.global.kafka.UnprocessableEventException;
 import com.nirvana.bookingpayment.payment.application.port.in.HandleBookingRefundEventUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.RequestCardRefundUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.RequestCardRefundUseCase.Outcome;
@@ -21,13 +23,13 @@ class HandleBookingRefundEventService implements HandleBookingRefundEventUseCase
 	private final RequestCardRefundUseCase refunds;
 
 	@Override
-	@Transactional
+	@Transactional("paymentTransactionManager")
 	public void handleCanceled(Canceled event) {
 		if (!events.record(event.eventId(), "BookingCanceled")) {
 			return;
 		}
 		if (event.refundAmount() < 0) {
-			throw new IllegalArgumentException("BookingCanceled refundAmount must be nonnegative");
+			throw new InvalidEventException("BookingCanceled refundAmount must be nonnegative");
 		}
 		if (!events.closeTarget(event.bookingUuid())) {
 			throw new IllegalStateException("Payment target missing for canceled booking " + event.bookingUuid());
@@ -38,7 +40,7 @@ class HandleBookingRefundEventService implements HandleBookingRefundEventUseCase
 		}
 		var type = switch (event.cancelType()) {
 			case USER -> RefundType.USER_CANCEL;
-			case ADMIN -> RefundType.OPERATOR_CANCEL;
+			case OPERATOR -> RefundType.OPERATOR_CANCEL;
 			case EXPIRED -> RefundType.SYSTEM_CANCEL;
 		};
 		requireAccepted(refunds.requestForBooking(event.bookingUuid(), new RequestCardRefundUseCase.Command(
@@ -46,7 +48,7 @@ class HandleBookingRefundEventService implements HandleBookingRefundEventUseCase
 	}
 
 	@Override
-	@Transactional
+	@Transactional("paymentTransactionManager")
 	public void handleConfirmFailed(ConfirmFailed event) {
 		if (!events.record(event.eventId(), "BookingConfirmFailed")) {
 			return;
@@ -60,9 +62,10 @@ class HandleBookingRefundEventService implements HandleBookingRefundEventUseCase
 		requireAccepted(result);
 	}
 
+	// 환불 접수가 거절되면 재시도하지 않고 DLT로 보내 관리자가 확인하게 한다. (통합본 15·16번)
 	private void requireAccepted(Result result) {
 		if (result.outcome() == Outcome.REJECTED) {
-			throw new IllegalStateException("Booking event refund rejected: " + result.rejection());
+			throw new UnprocessableEventException("Booking event refund rejected: " + result.rejection());
 		}
 	}
 }

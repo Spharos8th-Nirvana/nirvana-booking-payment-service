@@ -10,9 +10,8 @@ public interface PaymentTransactionPort {
 
 	Optional<PaymentTransaction> findAttemptByKey(UUID bookingUuid, String idempotencyKey);
 
-	Optional<PaymentTransaction> findFirstAttempt(UUID bookingUuid);
+	Optional<PaymentTransaction> findBlockingAttempt(UUID bookingUuid);
 
-	boolean hasBlockingAttempt(UUID bookingUuid);
 	void expireReadyAttempts(UUID bookingUuid);
 
 	PaymentTransaction saveAttempt(PaymentTransaction attempt);

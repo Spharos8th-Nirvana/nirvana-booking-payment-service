@@ -25,6 +25,8 @@ public class ScheduleInventory {
 	private final UUID programUuid;
 	private final UUID templeUuid;
 	private final LocalDate startDate;
+	// 회차 종료일(한국 날짜). 이용완료는 이날 KST 0시부터, 자동 이용완료는 다음 날 KST 0시 + 48시간. 없으면 startDate 기준. (BK-27, BK-43)
+	private final LocalDate endDate;
 	private int capacity;
 	private final int saleVersion;
 	private int reservedCount;
@@ -35,12 +37,14 @@ public class ScheduleInventory {
 	// 저장된 값으로 되살릴 때 쓴다. 새 재고는 create()로 만든다.
 	@Builder
 	private ScheduleInventory(Long id, UUID scheduleUuid, UUID programUuid, UUID templeUuid, LocalDate startDate,
-		int capacity, int saleVersion, int reservedCount, boolean bookable, Integer version, UUID updatedBy) {
+		LocalDate endDate, int capacity, int saleVersion, int reservedCount, boolean bookable, Integer version,
+		UUID updatedBy) {
 		this.id = id;
 		this.scheduleUuid = scheduleUuid;
 		this.programUuid = programUuid;
 		this.templeUuid = templeUuid;
 		this.startDate = startDate;
+		this.endDate = endDate;
 		this.capacity = capacity;
 		this.saleVersion = saleVersion;
 		this.reservedCount = reservedCount;
@@ -51,11 +55,11 @@ public class ScheduleInventory {
 
 	// 회차 생성 이벤트로 재고를 처음 만든다. 예약 좌석 0, 판매 값은 DDL 기본값이다. (BK-48)
 	public static ScheduleInventory create(UUID scheduleUuid, UUID programUuid, UUID templeUuid, LocalDate startDate,
-		int capacity) {
+		LocalDate endDate, int capacity) {
 		if (capacity < MIN_CAPACITY) {
 			throw new IllegalArgumentException("capacity must be at least " + MIN_CAPACITY);
 		}
-		return new ScheduleInventory(null, scheduleUuid, programUuid, templeUuid, startDate,
+		return new ScheduleInventory(null, scheduleUuid, programUuid, templeUuid, startDate, endDate,
 			capacity, INITIAL_SALE_VERSION, NO_RESERVED_SEATS, INITIAL_BOOKABLE, null, null);
 	}
 
@@ -77,9 +81,13 @@ public class ScheduleInventory {
 		reservedCount = Math.max(NO_RESERVED_SEATS, reservedCount - headcount);
 	}
 
-	// 정원은 증가만 반영한다. 순서가 바뀐 이벤트가 정원을 줄이지 않게 한다. (BK-48)
-	public void updateCapacity(int receivedCapacity) {
-		capacity = Math.max(capacity, receivedCapacity);
+	// 정원을 max(저장값, 받은 값)으로 바꾸고 늘었으면 true다. 늦게 온 이벤트가 정원을 줄이지 않게 한다. (BK-48)
+	public boolean updateCapacity(int receivedCapacity) {
+		if (receivedCapacity <= capacity) {
+			return false;
+		}
+		capacity = receivedCapacity;
+		return true;
 	}
 
 	private void validateHeadcount(int headcount) {

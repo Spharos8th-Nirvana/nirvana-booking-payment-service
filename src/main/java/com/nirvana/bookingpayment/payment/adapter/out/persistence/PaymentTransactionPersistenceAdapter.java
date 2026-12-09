@@ -34,15 +34,9 @@ class PaymentTransactionPersistenceAdapter implements PaymentTransactionPort {
 	}
 
 	@Override
-	public Optional<PaymentTransaction> findFirstAttempt(UUID bookingUuid) {
-		return repository.findFirstByBookingUuidAndTransactionTypeOrderByIdAsc(
-			bookingUuid.toString(), TransactionType.PAYMENT).map(PaymentTransactionJpaEntity::toDomain);
-	}
-
-	@Override
-	public boolean hasBlockingAttempt(UUID bookingUuid) {
-		return repository.existsByBookingUuidAndTransactionTypeAndStatusIn(
-			bookingUuid.toString(), TransactionType.PAYMENT, BLOCKING_STATUSES);
+	public Optional<PaymentTransaction> findBlockingAttempt(UUID bookingUuid) {
+		return repository.findFirstByBookingUuidAndTransactionTypeAndStatusInOrderByIdAsc(
+			bookingUuid.toString(), TransactionType.PAYMENT, BLOCKING_STATUSES).map(PaymentTransactionJpaEntity::toDomain);
 	}
 
 	@Override

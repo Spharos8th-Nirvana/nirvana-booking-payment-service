@@ -29,7 +29,7 @@ repositories {
 }
 
 dependencies {
-    implementation 'com.nirvana:nirvana-internal-auth-filter:0.1.0'
+    implementation 'com.nirvana:nirvana-internal-auth-filter:0.1.1'
     // BOM (Bill of Materials) - 의존성 버전 일괄 관리
     implementation platform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES)
     implementation platform('org.springframework.cloud:spring-cloud-dependencies:2025.1.4')

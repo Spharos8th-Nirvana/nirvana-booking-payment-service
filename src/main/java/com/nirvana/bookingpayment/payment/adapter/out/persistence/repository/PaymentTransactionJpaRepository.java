@@ -2,6 +2,7 @@ package com.nirvana.bookingpayment.payment.adapter.out.persistence.repository;
 
 import java.time.LocalDateTime;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.domain.Page;
@@ -23,10 +24,7 @@ public interface PaymentTransactionJpaRepository extends JpaRepository<PaymentTr
 	Optional<PaymentTransactionJpaEntity> findByBookingUuidAndIdempotencyKeyAndTransactionType(
 		String bookingUuid, String idempotencyKey, TransactionType type);
 
-	Optional<PaymentTransactionJpaEntity> findFirstByBookingUuidAndTransactionTypeOrderByIdAsc(
-		String bookingUuid, TransactionType type);
-
-	boolean existsByBookingUuidAndTransactionTypeAndStatusIn(
+	Optional<PaymentTransactionJpaEntity> findFirstByBookingUuidAndTransactionTypeAndStatusInOrderByIdAsc(
 		String bookingUuid, TransactionType type, Collection<TransactionStatus> statuses);
 
 	@Modifying
@@ -38,6 +36,11 @@ public interface PaymentTransactionJpaRepository extends JpaRepository<PaymentTr
 		@Param("ready") TransactionStatus ready, @Param("expired") TransactionStatus expired);
 
 	Optional<PaymentTransactionJpaEntity> findByUuidAndTransactionType(String uuid, TransactionType type);
+
+	Optional<PaymentTransactionJpaEntity> findByOrderIdAndTransactionType(String orderId, TransactionType type);
+
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	Optional<PaymentTransactionJpaEntity> findLockedById(Long id);
 
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	Optional<PaymentTransactionJpaEntity> findLockedByUuidAndTransactionType(String uuid, TransactionType type);
@@ -85,4 +88,7 @@ public interface PaymentTransactionJpaRepository extends JpaRepository<PaymentTr
 		TransactionStatus succeeded, String transactionKey);
 
 	Page<PaymentTransactionJpaEntity> findByBookingUuid(String bookingUuid, Pageable pageable);
+
+	List<PaymentTransactionJpaEntity> findByBookingUuidAndTransactionTypeOrderByIdAsc(String bookingUuid,
+		TransactionType type);
 }

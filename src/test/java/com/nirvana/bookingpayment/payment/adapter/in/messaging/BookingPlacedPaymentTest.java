@@ -16,10 +16,14 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
+import javax.sql.DataSource;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -36,6 +40,7 @@ import com.nirvana.bookingpayment.global.auth.InternalAuthTestHeaders;
 import com.nirvana.bookingpayment.global.event.BookingPlaced;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
+import com.nirvana.bookingpayment.global.kafka.UnprocessableEventException;
 import com.nirvana.bookingpayment.global.outbox.OutboxEventRecorder;
 import com.nirvana.bookingpayment.payment.application.port.in.PreparePaymentUseCase;
 import com.nirvana.bookingpayment.payment.application.port.out.PaymentEventOutboxPort;
@@ -51,9 +56,13 @@ import tools.jackson.databind.json.JsonMapper;
 	"spring.datasource.url=jdbc:h2:mem:booking-placed-payment;MODE=MySQL",
 	"spring.datasource.username=sa",
 	"spring.datasource.password=",
+	"app.datasource.payment.enabled=true",
+	"app.datasource.payment.url=jdbc:h2:mem:payment-event-test;MODE=MySQL;INIT=RUNSCRIPT FROM 'classpath:schema.sql'",
+	"app.datasource.payment.username=sa",
+	"app.datasource.payment.password=",
 	"spring.jpa.hibernate.ddl-auto=create-drop"
 })
-@EmbeddedKafka(topics = {"nirvana.booking.booking-lifecycle", "payment.events"}, partitions = 1)
+@EmbeddedKafka(topics = {"nirvana.booking.booking-lifecycle", "payment.events", "nirvana.payment.payment-succeeded"}, partitions = 1)
 @DirtiesContext
 class BookingPlacedPaymentTest {
 
@@ -62,7 +71,8 @@ class BookingPlacedPaymentTest {
 	@Autowired
 	private PreparePaymentUseCase payments;
 	@Autowired
-	private JdbcTemplate jdbc;
+	private JdbcTemplate bookingJdbc;
+	private JdbcTemplate paymentJdbc;
 	@Autowired
 	private Clock clock;
 	@Autowired
@@ -78,6 +88,11 @@ class BookingPlacedPaymentTest {
 	@Autowired
 	private TransactionTemplate transactions;
 
+	@Autowired
+	void configurePaymentJdbc(@Qualifier("paymentDataSource") DataSource dataSource) {
+		paymentJdbc = new JdbcTemplate(dataSource);
+	}
+
 	@Test
 	void 예약_outbox를_Kafka로_발행하면_결제_대상이_등록된다() {
 		var event = bookingPlaced();
@@ -85,9 +100,9 @@ class BookingPlacedPaymentTest {
 			event.eventType(), event.payload()));
 
 		await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
-			assertThat(jdbc.queryForObject("SELECT status FROM outboxEvents WHERE aggregateUuid = ?", String.class,
+			assertThat(bookingJdbc.queryForObject("SELECT status FROM outboxEvents WHERE aggregateUuid = ?", String.class,
 				event.payload().bookingUuid().toString())).isEqualTo("PUBLISHED");
-			assertThat(jdbc.queryForObject("""
+			assertThat(paymentJdbc.queryForObject("""
 				SELECT COUNT(*) FROM nirvana_payment.paymentTargets WHERE bookingUuid = ?
 				""", Integer.class, event.payload().bookingUuid().toString())).isEqualTo(1);
 		});
@@ -104,9 +119,12 @@ class BookingPlacedPaymentTest {
 		var payload = JsonMapper.builder().build().writeValueAsString(event);
 		listener.onBookingEvent(payload);
 		listener.onBookingEvent(payload);
-		assertThat(jdbc.queryForObject(
+		assertThat(paymentJdbc.queryForObject(
 			"SELECT COUNT(*) FROM nirvana_payment.processedEvents WHERE eventId = ?",
 			Integer.class, event.eventId().toString())).isEqualTo(1);
+		assertThat(bookingJdbc.queryForObject(
+			"SELECT COUNT(*) FROM nirvana_payment.processedEvents WHERE eventId = ?",
+			Integer.class, event.eventId().toString())).isZero();
 
 		var first = prepare(event, "first");
 		assertThat(first.orderName()).isEqualTo(event.payload().orderName());
@@ -118,7 +136,7 @@ class BookingPlacedPaymentTest {
 		assertThat(prepare(event, "first").transaction().status()).isEqualTo(TransactionStatus.EXPIRED);
 		assertThat(second.transaction().status()).isEqualTo(TransactionStatus.READY);
 
-		jdbc.update("UPDATE nirvana_payment.paymentTargets SET status = 'CLOSED' WHERE bookingUuid = ?",
+		paymentJdbc.update("UPDATE nirvana_payment.paymentTargets SET status = 'CLOSED' WHERE bookingUuid = ?",
 			event.payload().bookingUuid().toString());
 		var replay = new BookingPlaced(UUID.randomUUID(), event.eventType(), event.payload());
 		listener.onBookingEvent(JsonMapper.builder().build().writeValueAsString(replay));
@@ -137,7 +155,7 @@ class BookingPlacedPaymentTest {
 
 		assertThatThrownBy(() -> listener.onBookingEvent(mapper.writeValueAsString(invalidEvent)))
 			.isInstanceOf(DataIntegrityViolationException.class);
-		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM nirvana_payment.processedEvents WHERE eventId = ?",
+		assertThat(paymentJdbc.queryForObject("SELECT COUNT(*) FROM nirvana_payment.processedEvents WHERE eventId = ?",
 			Integer.class, event.eventId().toString())).isZero();
 
 		listener.onBookingEvent(mapper.writeValueAsString(event));
@@ -149,7 +167,7 @@ class BookingPlacedPaymentTest {
 		var event = bookingPlaced();
 		listener.onBookingEvent(JsonMapper.builder().build().writeValueAsString(event));
 		prepare(event, "first");
-		jdbc.update("UPDATE nirvana_payment.paymentTargets SET expiresAt = ? WHERE bookingUuid = ?",
+		paymentJdbc.update("UPDATE nirvana_payment.paymentTargets SET expiresAt = ? WHERE bookingUuid = ?",
 			LocalDateTime.now(clock).minusSeconds(1), event.payload().bookingUuid().toString());
 
 		assertThatThrownBy(() -> prepare(event, "first"))
@@ -162,13 +180,52 @@ class BookingPlacedPaymentTest {
 		var event = bookingPlaced();
 		listener.onBookingEvent(JsonMapper.builder().build().writeValueAsString(event));
 		var attempt = prepare(event, "first").transaction();
-		jdbc.update("UPDATE nirvana_payment.paymentTransactions SET status = 'APPROVING' WHERE uuid = ?",
+		paymentJdbc.update("UPDATE nirvana_payment.paymentTransactions SET status = 'APPROVING' WHERE uuid = ?",
 			attempt.uuid().toString());
 
 		assertThatThrownBy(() -> prepare(event, "second"))
 			.isInstanceOfSatisfying(BusinessException.class,
 				error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.PAYMENT_ALREADY_IN_PROGRESS));
 		assertThat(prepare(event, "first").transaction().status()).isEqualTo(TransactionStatus.APPROVING);
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = TransactionStatus.class, names = {"READY", "FAILED", "EXPIRED", "CANCELED"})
+	void 진행_중이거나_성공한_결제가_없으면_이전_거래와_다른_수단으로_준비할_수_있다(TransactionStatus status) {
+		var event = bookingPlaced();
+		listener.onBookingEvent(JsonMapper.builder().build().writeValueAsString(event));
+		var previous = prepare(event, "first").transaction();
+		changeAttempt(previous, PaymentMethod.VIRTUAL_ACCOUNT, status);
+
+		var next = prepare(event, "second").transaction();
+
+		assertThat(next.method()).isEqualTo(PaymentMethod.CARD);
+		assertThat(next.status()).isEqualTo(TransactionStatus.READY);
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = TransactionStatus.class, names = {"APPROVING", "UNKNOWN", "WAITING_DEPOSIT", "SUCCEEDED"})
+	void 진행_중이거나_성공한_결제와_수단이_다르면_거절한다(TransactionStatus status) {
+		var event = bookingPlaced();
+		listener.onBookingEvent(JsonMapper.builder().build().writeValueAsString(event));
+		var previous = prepare(event, "first").transaction();
+		changeAttempt(previous, PaymentMethod.VIRTUAL_ACCOUNT, status);
+
+		assertThatThrownBy(() -> prepare(event, "second"))
+			.isInstanceOfSatisfying(BusinessException.class,
+				error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.PAYMENT_METHOD_MISMATCH));
+	}
+
+	@Test
+	void READY_카드_거래만_있으면_다른_수단_요청은_수단_불일치로_막지_않는다() {
+		var event = bookingPlaced();
+		listener.onBookingEvent(JsonMapper.builder().build().writeValueAsString(event));
+		prepare(event, "first");
+
+		assertThatThrownBy(() -> payments.prepare(event.payload().bookingUuid(), event.payload().userUuid(),
+			PaymentMethod.VIRTUAL_ACCOUNT, "second"))
+			.isInstanceOfSatisfying(BusinessException.class,
+				error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.PAYMENT_METHOD_UNAVAILABLE));
 	}
 
 	@Test
@@ -185,7 +242,7 @@ class BookingPlacedPaymentTest {
 
 		assertThat(prepare(event, "first").transaction().status())
 			.isNotEqualTo(prepare(event, "second").transaction().status());
-		assertThat(jdbc.queryForObject("""
+		assertThat(paymentJdbc.queryForObject("""
 			SELECT COUNT(*) FROM nirvana_payment.paymentTransactions WHERE bookingUuid = ? AND status = 'READY'
 			""", Integer.class, event.payload().bookingUuid().toString())).isEqualTo(1);
 	}
@@ -219,10 +276,10 @@ class BookingPlacedPaymentTest {
 			var stored = bookings.findByIdempotencyKey(userUuid, key).orElseThrow();
 			assertThat(stored.getStatus()).isEqualTo(BookingStatus.CONFIRMED);
 			assertThat(stored.getConfirmedPaymentUuid()).isEqualTo(event.paymentUuid());
-			assertThat(jdbc.queryForObject(
+			assertThat(paymentJdbc.queryForObject(
 				"SELECT status FROM nirvana_payment.outboxEvents WHERE eventId = ?", String.class,
 				event.eventId().toString())).isEqualTo("PUBLISHED");
-			assertThat(jdbc.queryForObject(
+			assertThat(bookingJdbc.queryForObject(
 				"SELECT status FROM outboxEvents WHERE aggregateUuid = ? AND eventType = 'BookingConfirmed'",
 				String.class, booking.getUuid().toString())).isEqualTo("PUBLISHED");
 		});
@@ -277,10 +334,10 @@ class BookingPlacedPaymentTest {
 		var eventId = UUID.randomUUID();
 
 		assertThatThrownBy(() -> listener.onBookingEvent(canceled(attempt, eventId, 20_000)))
-			.isInstanceOf(IllegalStateException.class).hasMessageContaining("PAYMENT_NOT_SUCCEEDED");
+			.isInstanceOf(UnprocessableEventException.class).hasMessageContaining("PAYMENT_NOT_SUCCEEDED");
 		assertThat(targetStatus(attempt)).isEqualTo("OPEN");
 		assertThat(transactionStatus(attempt)).isEqualTo("READY");
-		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM nirvana_payment.processedEvents WHERE eventId = ?",
+		assertThat(paymentJdbc.queryForObject("SELECT COUNT(*) FROM nirvana_payment.processedEvents WHERE eventId = ?",
 			Integer.class, eventId.toString())).isZero();
 
 		markSucceeded(attempt);
@@ -294,8 +351,13 @@ class BookingPlacedPaymentTest {
 		return prepare(event, "refund-test").transaction();
 	}
 
+	private void changeAttempt(PaymentTransaction attempt, PaymentMethod method, TransactionStatus status) {
+		paymentJdbc.update("UPDATE nirvana_payment.paymentTransactions SET method = ?, status = ? WHERE uuid = ?",
+			method.name(), status.name(), attempt.uuid().toString());
+	}
+
 	private void markSucceeded(PaymentTransaction attempt) {
-		jdbc.update("UPDATE nirvana_payment.paymentTransactions SET status = 'SUCCEEDED' WHERE uuid = ?",
+		paymentJdbc.update("UPDATE nirvana_payment.paymentTransactions SET status = 'SUCCEEDED' WHERE uuid = ?",
 			attempt.uuid().toString());
 	}
 
@@ -317,23 +379,23 @@ class BookingPlacedPaymentTest {
 	}
 
 	private String targetStatus(PaymentTransaction attempt) {
-		return jdbc.queryForObject("SELECT status FROM nirvana_payment.paymentTargets WHERE bookingUuid = ?",
+		return paymentJdbc.queryForObject("SELECT status FROM nirvana_payment.paymentTargets WHERE bookingUuid = ?",
 			String.class, attempt.bookingUuid().toString());
 	}
 
 	private String transactionStatus(PaymentTransaction attempt) {
-		return jdbc.queryForObject("SELECT status FROM nirvana_payment.paymentTransactions WHERE uuid = ?",
+		return paymentJdbc.queryForObject("SELECT status FROM nirvana_payment.paymentTransactions WHERE uuid = ?",
 			String.class, attempt.uuid().toString());
 	}
 
 	private int refundCount(PaymentTransaction attempt) {
-		return jdbc.queryForObject("""
+		return paymentJdbc.queryForObject("""
 			SELECT COUNT(*) FROM nirvana_payment.paymentTransactions WHERE bookingUuid = ? AND transactionType = 'REFUND'
 			""", Integer.class, attempt.bookingUuid().toString());
 	}
 
 	private int refundAmount(String cancelRequestKey) {
-		return jdbc.queryForObject("""
+		return paymentJdbc.queryForObject("""
 			SELECT t.amount FROM nirvana_payment.refundDetails d
 			JOIN nirvana_payment.paymentTransactions t ON t.id = d.refundTransactionId
 			WHERE d.cancelRequestKey = ?

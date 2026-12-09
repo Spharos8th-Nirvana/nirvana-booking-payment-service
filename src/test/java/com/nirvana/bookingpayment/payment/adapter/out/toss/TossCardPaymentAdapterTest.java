@@ -6,6 +6,8 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 
+import java.time.Instant;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -25,6 +27,30 @@ import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
 
 class TossCardPaymentAdapterTest {
 
+	@ParameterizedTest
+	@ValueSource(strings = {"2026-12-08T21:00:00", "2026-12-08T21:00:00+09:00", "2026-12-08T12:00:00Z"})
+	void readsVirtualAccountFromTheConfirmationResponse(String dueDate) {
+		var builder = RestClient.builder();
+		var server = MockRestServiceServer.bindTo(builder).build();
+		var adapter = new TossCardPaymentAdapter(builder, "test_sk_sample");
+		server.expect(requestTo("https://api.tosspayments.com/v1/payments/confirm"))
+			.andExpect(method(HttpMethod.POST))
+			.andExpect(content().json("""
+				{"paymentKey":"test-payment","orderId":"test-order","amount":12500}
+				""", JsonCompareMode.STRICT))
+			.andRespond(withSuccess("""
+				{"paymentKey":"test-payment","orderId":"test-order","totalAmount":12500,
+				"status":"WAITING_FOR_DEPOSIT","secret":"sample","virtualAccount":
+				{"bankCode":"20","accountNumber":"001234","customerName":"테스트","dueDate":"%s"}}
+				""".formatted(dueDate), MediaType.APPLICATION_JSON));
+
+		var account = adapter.confirmVirtualAccount("test-payment", "test-order", 12500);
+
+		assertThat(account.dueDate().toInstant()).isEqualTo(Instant.parse("2026-12-08T12:00:00Z"));
+		assertThat(account.holderName()).isEqualTo("테스트");
+		assertThat(account.secret()).isEqualTo("sample");
+		server.verify();
+	}
 	@ParameterizedTest
 	@NullSource
 	@ValueSource(ints = 5000)

@@ -26,7 +26,7 @@ class CardRefundReconciliationPersistenceAdapter implements CardRefundReconcilia
 	private final PaymentTransactionJpaRepository transactions;
 
 	@Override
-	@Transactional(readOnly = true)
+	@Transactional(transactionManager = "paymentTransactionManager", readOnly = true)
 	public List<Candidate> findPending(long afterId, LocalDateTime staleBefore, int limit) {
 		return details.findReconciliationCandidates(afterId, PaymentMethod.CARD, TransactionStatus.UNKNOWN,
 			TransactionStatus.PROCESSING, staleBefore, PageRequest.of(0, limit)).stream()
@@ -39,7 +39,7 @@ class CardRefundReconciliationPersistenceAdapter implements CardRefundReconcilia
 	}
 
 	@Override
-	@Transactional
+	@Transactional("paymentTransactionManager")
 	public void complete(UUID refundUuid, String transactionKey) {
 		transactions.completeReconciledRefund(refundUuid.toString(), TransactionType.REFUND,
 			List.of(TransactionStatus.UNKNOWN, TransactionStatus.PROCESSING), TransactionStatus.SUCCEEDED, transactionKey);

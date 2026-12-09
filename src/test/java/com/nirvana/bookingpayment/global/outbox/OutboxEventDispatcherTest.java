@@ -2,6 +2,7 @@ package com.nirvana.bookingpayment.global.outbox;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
@@ -41,6 +42,7 @@ class OutboxEventDispatcherTest {
 	private static final String TOPIC = "nirvana.booking.booking-lifecycle";
 	private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-12-06T12:00:00Z"), ZoneOffset.UTC);
 	private static final LocalDateTime NOW = LocalDateTime.now(CLOCK);
+	private static final Long CANDIDATE_ID = 1L;
 
 	@Mock
 	private OutboxEventRepository outboxEventRepository;
@@ -122,8 +124,7 @@ class OutboxEventDispatcherTest {
 	@Test
 	void 닿지_못해_멈춘_이벤트는_다음_실행에_다시_보낸다() {
 		OutboxEvent event = bookingPlaced("{\"n\":1}");
-		given(outboxEventRepository.findNextDueForUpdate(NOW))
-			.willReturn(Optional.of(event), Optional.of(event), Optional.empty());
+		givenDue(event, event);
 		given(kafkaTemplate.send(anyString(), anyString(), anyString()))
 			.willReturn(CompletableFuture.failedFuture(new TimeoutException("브로커 없음")))
 			.willReturn(sent());
@@ -137,11 +138,25 @@ class OutboxEventDispatcherTest {
 
 	@Test
 	void 이벤트를_읽지_못해도_예외를_밖으로_던지지_않는다() {
-		given(outboxEventRepository.findNextDueForUpdate(any())).willThrow(new IllegalStateException("DB 연결 실패"));
+		given(outboxEventRepository.findDueIds(any(), anyInt())).willThrow(new IllegalStateException("DB 연결 실패"));
 
 		dispatcher.dispatch();
 
 		verify(kafkaTemplate, never()).send(anyString(), anyString(), anyString());
+	}
+
+	@Test
+	void 앞_후보를_다른_발행기가_잠갔으면_다음_후보를_잠가_보낸다() {
+		OutboxEvent event = bookingPlaced("{\"n\":2}");
+		given(outboxEventRepository.findDueIds(eq(NOW), anyInt())).willReturn(List.of(1L, 2L), List.of());
+		given(outboxEventRepository.findDueByIdForUpdate(1L, NOW)).willReturn(Optional.empty());
+		given(outboxEventRepository.findDueByIdForUpdate(2L, NOW)).willReturn(Optional.of(event));
+		given(kafkaTemplate.send(anyString(), anyString(), anyString())).willReturn(sent());
+
+		dispatcher.dispatch();
+
+		assertThat(event.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+		verify(kafkaTemplate, times(1)).send(anyString(), anyString(), anyString());
 	}
 
 	@Test
@@ -158,10 +173,12 @@ class OutboxEventDispatcherTest {
 		runner.run(context -> assertThat(context).hasSingleBean(OutboxEventDispatcher.class));
 	}
 
-	// 선점 쿼리가 주어진 이벤트를 차례로 돌려주고, 다 돌려준 뒤에는 빈 값을 돌려주게 한다.
+	// 후보 조회와 잠금이 주어진 이벤트를 차례로 돌려주고, 다 돌려준 뒤에는 후보가 없게 한다.
 	private void givenDue(OutboxEvent... events) {
 		Queue<OutboxEvent> due = new ArrayDeque<>(List.of(events));
-		given(outboxEventRepository.findNextDueForUpdate(NOW))
+		given(outboxEventRepository.findDueIds(eq(NOW), anyInt()))
+			.willAnswer(invocation -> due.isEmpty() ? List.of() : List.of(CANDIDATE_ID));
+		given(outboxEventRepository.findDueByIdForUpdate(CANDIDATE_ID, NOW))
 			.willAnswer(invocation -> Optional.ofNullable(due.poll()));
 	}
 
