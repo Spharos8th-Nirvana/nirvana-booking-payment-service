@@ -73,6 +73,12 @@ public class PaymentTransactionJpaEntity extends BaseTimeEntity {
 
     private LocalDateTime approvedAt;
 
+    @Column(nullable = false)
+    private boolean needsReview;
+
+    @Column(length = 200)
+    private String reviewReason;
+
     @Version
     private int version;
 
@@ -104,6 +110,20 @@ public class PaymentTransactionJpaEntity extends BaseTimeEntity {
 
     public String getPaymentKey() {
         return paymentKey;
+    }
+
+    public void completeDeposit(LocalDateTime approvedAt) {
+        status = TransactionStatus.SUCCEEDED;
+        this.approvedAt = approvedAt;
+    }
+
+    public boolean markDepositForReview(String reason) {
+        if (needsReview && reason.equals(reviewReason)) {
+            return false;
+        }
+        needsReview = true;
+        reviewReason = reason;
+        return true;
     }
 
     public void finishRefund(TransactionStatus outcome, String cancellationKey) {

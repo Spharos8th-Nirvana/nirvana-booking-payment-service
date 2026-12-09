@@ -37,6 +37,11 @@ public interface PaymentTransactionJpaRepository extends JpaRepository<PaymentTr
 
 	Optional<PaymentTransactionJpaEntity> findByUuidAndTransactionType(String uuid, TransactionType type);
 
+	Optional<PaymentTransactionJpaEntity> findByOrderIdAndTransactionType(String orderId, TransactionType type);
+
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	Optional<PaymentTransactionJpaEntity> findLockedById(Long id);
+
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	Optional<PaymentTransactionJpaEntity> findLockedByUuidAndTransactionType(String uuid, TransactionType type);
 
