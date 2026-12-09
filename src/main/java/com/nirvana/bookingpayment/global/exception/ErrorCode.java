@@ -43,6 +43,7 @@ public enum ErrorCode {
 	SCHEDULE_NOT_STARTED(HttpStatus.CONFLICT, "체험이 시작된 뒤에 노쇼 처리할 수 있습니다."), // BK-28
 	BOOKING_NOT_CORRECTABLE(HttpStatus.CONFLICT, "이용완료나 노쇼 예약은 상태를 보정할 수 없습니다."), // BK-34
 	BOOKING_IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT, "같은 요청 키로 다른 예약을 신청할 수 없습니다."), // BK-07
+	OPERATOR_PERMISSION_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "권한을 확인할 수 없습니다. 잠시 후 다시 시도해주세요."), // BK-27, MEM-INT-07
 
 	// 결제
 	PAYMENT_TARGET_NOT_FOUND(HttpStatus.NOT_FOUND, "결제 대상 예약을 찾을 수 없습니다."),
