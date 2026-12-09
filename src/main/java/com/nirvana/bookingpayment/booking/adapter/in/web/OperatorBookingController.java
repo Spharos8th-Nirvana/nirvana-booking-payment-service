@@ -4,10 +4,14 @@ import java.util.UUID;
 
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.nirvana.bookingpayment.booking.adapter.in.web.dto.CancelBookingRequest;
+import com.nirvana.bookingpayment.booking.adapter.in.web.dto.CancelBookingResponse;
 import com.nirvana.bookingpayment.booking.adapter.in.web.dto.CompleteBookingResponse;
+import com.nirvana.bookingpayment.booking.application.port.in.CancelBookingByOperatorUseCase;
 import com.nirvana.bookingpayment.booking.application.port.in.CompleteBookingByOperatorUseCase;
 import com.nirvana.bookingpayment.global.response.ApiResponse;
 import com.nirvana.internalauth.AccountType;
@@ -18,9 +22,10 @@ import com.nirvana.internalauth.RequireAccountType;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
-@Tag(name = "운영자 예약", description = "사찰 운영자의 예약 현장 처리")
+@Tag(name = "운영자 예약", description = "사찰 운영자의 예약 취소와 현장 처리")
 @RequireAccountType(AccountType.OPERATOR)
 @RestController
 @RequiredArgsConstructor
@@ -28,6 +33,21 @@ import lombok.RequiredArgsConstructor;
 public class OperatorBookingController {
 
 	private final CompleteBookingByOperatorUseCase completeBookingByOperatorUseCase;
+	private final CancelBookingByOperatorUseCase cancelBookingByOperatorUseCase;
+
+	@Operation(summary = "사찰 측 예약 취소",
+		description = "예약 사찰의 bookingCancel 권한이 있는 운영자가 결제대기·확정 예약을 취소하고 좌석을 돌려준다. "
+			+ "사유는 상태 이력(OPERATOR)에 남는다. 확정 예약은 전액 환불(환불률 100)이고 결제대기는 환불 0이다. "
+			+ "회차 시작 뒤에도 취소할 수 있다. 실제 환불은 결제 서비스가 처리한다. 권한이 없거나 다른 사찰 예약이면 403, "
+			+ "이미 취소·이용완료·노쇼면 409 BOOKING_NOT_CANCELABLE이다. (BK-25)")
+	@PostMapping("/{bookingUuid}/operator-cancel")
+	public ApiResponse<CancelBookingResponse> cancelBooking(
+		@Parameter(hidden = true) @LoginAccount CurrentAccount account,
+		@PathVariable UUID bookingUuid,
+		@Valid @RequestBody CancelBookingRequest request) {
+		return ApiResponse.success(CancelBookingResponse.from(
+			cancelBookingByOperatorUseCase.cancelBooking(bookingUuid, account.accountId(), request.cancelReason())));
+	}
 
 	@Operation(summary = "이용완료 처리",
 		description = "예약 사찰의 bookingAttendance 권한이 있는 운영자가 확정 예약을 이용완료로 바꾸고 "
