@@ -88,6 +88,11 @@ booking:
     topics:
       # 예약 상태 이벤트를 보내는 토픽. (K-08, D-1)
       booking-lifecycle: ${BOOKING_LIFECYCLE_TOPIC:nirvana.booking.booking-lifecycle}
+  auto-complete:
+    # 회차 종료일 다음 날부터 48시간이 지난 확정 예약을 이용완료로 바꾸는 배치를 켠다. (BK-43)
+    enabled: ${BOOKING_AUTO_COMPLETE_ENABLED:true}
+    # 배치 실행 시각. 한국 시간 기준 cron이다(기본: 매일 00:10).
+    cron: ${BOOKING_AUTO_COMPLETE_CRON:0 10 0 * * *}
   seat-hold:
     redis:
       # 예약 신청 때 Redis에서 좌석을 먼저 잡아 매진 요청을 DB 앞에서 거절한다. 끄면 Redis에 접속하지 않는다. (BK-07)
