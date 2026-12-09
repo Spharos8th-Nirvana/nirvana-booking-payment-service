@@ -135,6 +135,17 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 | `scheduleUuid` | string (UUID) | 회차 UUID |
 | `completedAt` | string | 이용완료 시각, UTC ISO 8601 초 단위(예: `2026-12-08T15:10:00Z`) |
 
+### 운영자 노쇼 처리 (BK-28)
+
+`POST /api/v1/bookings/{bookingUuid}/no-show` (운영자 계정만). 요청 본문은 없습니다.
+
+1. 예약을 UUID로 읽습니다. 없으면 404 `BOOKING_NOT_FOUND`.
+2. 운영자 이용완료와 같은 방법으로 Member에 `bookingAttendance` 권한을 묻습니다. 없으면 403 `BOOKING_ACCESS_DENIED`, Member가 응답하지 않으면 503 `OPERATOR_PERMISSION_UNAVAILABLE`.
+3. 오늘(한국 날짜)이 회차 시작일(`scheduleInventory.startDate`)보다 이전이면 409 `SCHEDULE_NOT_STARTED`. 시작일 당일부터 처리합니다.
+4. 트랜잭션 안에서 예약 행을 잠그고 `CONFIRMED`일 때만 `NOSHOW`로 바꿉니다. 아니면 409 `BOOKING_NOT_CONFIRMED`. 상태 이력(`OPERATOR`, `updateBy`=운영자 UUID, 사유 "운영자 노쇼 처리")을 저장합니다.
+
+좌석 반환, 환불, 이벤트 발행은 하지 않습니다. 노쇼가 된 예약은 자동 이용완료 대상이 아니므로 `BookingCompleted`가 나가지 않습니다. 노쇼 이벤트는 알림 서비스와 합의한 뒤 추가합니다.
+
 ### 결제·환불 이벤트
 
 - 결제는 `BOOKING_LIFECYCLE_TOPIC`에서 예약 신청·취소·확정 실패를 수신합니다. 새 결제 성공 이벤트는 별도 설정 없이 항상 봉투 v1(K-01)로 `nirvana.payment.payment-succeeded`에 발행합니다. 기존 outbox에 남은 평면 메시지는 `payment.events`로 발행하며 예약은 전환 기간 동안 두 토픽을 모두 읽습니다.
