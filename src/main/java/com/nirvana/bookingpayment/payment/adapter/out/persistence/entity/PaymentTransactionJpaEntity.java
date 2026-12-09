@@ -73,6 +73,7 @@ public class PaymentTransactionJpaEntity extends BaseTimeEntity {
 
     private LocalDateTime approvedAt;
     private LocalDateTime cancelRequestedAt;
+    private LocalDateTime approvalRecoveryAfter;
 
     @Column(nullable = false)
     private boolean needsReview;
@@ -113,6 +114,18 @@ public class PaymentTransactionJpaEntity extends BaseTimeEntity {
         return paymentKey;
     }
 
+    public int getVersion() {
+        return version;
+    }
+
+    public void applyRecoveredApproval(TransactionStatus outcome, String verifiedPaymentKey, LocalDateTime approvedAt) {
+        status = outcome;
+        paymentKey = verifiedPaymentKey;
+        this.approvedAt = approvedAt;
+        failureCode = outcome == TransactionStatus.FAILED ? "TOSS_APPROVAL_ABORTED" : null;
+        approvalRecoveryAfter = null;
+    }
+
     public boolean isCancellationRequested() {
         return cancelRequestedAt != null;
     }
@@ -126,7 +139,7 @@ public class PaymentTransactionJpaEntity extends BaseTimeEntity {
         this.approvedAt = approvedAt;
     }
 
-    public boolean markDepositForReview(String reason) {
+    public boolean markForReview(String reason) {
         if (needsReview && reason.equals(reviewReason)) {
             return false;
         }

@@ -58,6 +58,6 @@ class VirtualAccountDepositPersistenceAdapter implements VirtualAccountDepositPo
 
 	@Override
 	public boolean markForReview(long paymentId, String reason) {
-		return payments.getReferenceById(paymentId).markDepositForReview(reason);
+		return payments.getReferenceById(paymentId).markForReview(reason);
 	}
 }
