@@ -37,16 +37,21 @@ class CardRefundExecutionPersistenceAdapter implements CardRefundExecutionPort {
 
 	@Override
 	public void complete(UUID refundUuid, String transactionKey) {
-		finish(refundUuid, TransactionStatus.SUCCEEDED, transactionKey);
+		finish(refundUuid, TransactionStatus.SUCCEEDED, transactionKey, null);
 	}
 
 	@Override
 	public void markUnknown(UUID refundUuid) {
-		finish(refundUuid, TransactionStatus.UNKNOWN, null);
+		finish(refundUuid, TransactionStatus.UNKNOWN, null, null);
 	}
 
-	private void finish(UUID refundUuid, TransactionStatus outcome, String transactionKey) {
+	@Override
+	public void markFailed(UUID refundUuid, String failureCode) {
+		finish(refundUuid, TransactionStatus.FAILED, null, failureCode);
+	}
+
+	private void finish(UUID refundUuid, TransactionStatus outcome, String transactionKey, String failureCode) {
 		transactions.findLockedByUuidAndTransactionType(refundUuid.toString(), TransactionType.REFUND)
-			.orElseThrow().finishRefund(outcome, transactionKey);
+			.orElseThrow().finishRefund(outcome, transactionKey, failureCode);
 	}
 }
