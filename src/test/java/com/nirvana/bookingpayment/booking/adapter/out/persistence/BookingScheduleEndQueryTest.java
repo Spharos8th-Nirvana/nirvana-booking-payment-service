@@ -15,7 +15,7 @@ import com.nirvana.bookingpayment.booking.domain.model.Booking;
 import com.nirvana.bookingpayment.booking.domain.model.ScheduleInventory;
 import com.nirvana.bookingpayment.global.config.JpaAuditingConfig;
 
-// 회차 종료일(endDate, 없으면 startDate) 기준 조회의 경계값을 H2로 확인한다. (BK-43)
+// 회차 종료일(endDate, 없으면 startDate) 기준 조회의 경계값을 H2로 확인한다. (BK-27, BK-43)
 @DataJpaTest(properties = "spring.jpa.hibernate.ddl-auto=create-drop")
 @Import({JpaAuditingConfig.class, BookingPersistenceAdapter.class, BookingMapper.class,
 	BookingParticipantMapper.class, BookingTermsAgreementMapper.class, BookingStatusHistoryMapper.class,
@@ -63,6 +63,16 @@ class BookingScheduleEndQueryTest {
 
 		assertThat(adapter.listConfirmedBookingUuidsEndedOnOrBefore(END_DATE))
 			.containsExactly(startsOnDate.getUuid());
+	}
+
+	@Test
+	void 회차_종료일은_endDate가_있으면_그_값이고_없으면_시작일이다() {
+		UUID withEndDate = saveSchedule(LocalDate.of(2026, 12, 5), END_DATE);
+		UUID withoutEndDate = saveSchedule(LocalDate.of(2026, 12, 5), null);
+
+		assertThat(adapter.findScheduleEndDate(withEndDate)).contains(END_DATE);
+		assertThat(adapter.findScheduleEndDate(withoutEndDate)).contains(LocalDate.of(2026, 12, 5));
+		assertThat(adapter.findScheduleEndDate(UUID.randomUUID())).isEmpty();
 	}
 
 	private UUID saveSchedule(LocalDate startDate, LocalDate endDate) {
