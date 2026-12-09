@@ -63,7 +63,7 @@ import tools.jackson.databind.json.JsonMapper;
 		type = FilterType.REGEX,
 		pattern = ".*BookingPaymentConfirmationPersistenceAdapter"))
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
-@Import({JpaAuditingConfig.class, BookingExpiryService.class, BookingExpirer.class, SeatHoldReleaser.class,
+@Import({JpaAuditingConfig.class, BookingExpiryService.class, BookingCanceler.class, SeatHoldReleaser.class,
 	BookingPersistenceAdapter.class, BookingMapper.class, BookingParticipantMapper.class,
 	BookingTermsAgreementMapper.class, BookingStatusHistoryMapper.class, ScheduleInventoryMapper.class,
 	OutboxEventRecorder.class, BookingExpiryTransactionTest.TestConfig.class})
