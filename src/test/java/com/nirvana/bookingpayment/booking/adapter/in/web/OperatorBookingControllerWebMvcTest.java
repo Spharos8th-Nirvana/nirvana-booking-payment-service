@@ -28,13 +28,14 @@ import com.nirvana.bookingpayment.global.exception.ErrorCode;
 import com.nirvana.internalauth.AccountType;
 import com.nirvana.internalauth.InternalAuthConfiguration;
 
-// 운영자 이용완료 API의 계정 유형 검사, 경로 값 검증, 오류 응답을 확인한다. DB 연결이 필요 없다. (BK-27)
+// 운영자 이용완료·노쇼 API의 계정 유형 검사, 경로 값 검증, 오류 응답을 확인한다. DB 연결이 필요 없다. (BK-27, BK-28)
 @ImportAutoConfiguration(InternalAuthConfiguration.class)
 @WebMvcTest(controllers = OperatorBookingController.class, properties = SECRET_PROPERTY)
 @Import(JacksonTimeConfig.class)
 class OperatorBookingControllerWebMvcTest {
 
 	private static final String URL = "/api/v1/bookings/{bookingUuid}/complete";
+	private static final String NO_SHOW_URL = "/api/v1/bookings/{bookingUuid}/no-show";
 	private static final UUID OPERATOR_UUID = UUID.fromString("3f2504e0-4f89-41d3-9a0c-0305e82c3301");
 
 	@Autowired
@@ -129,7 +130,72 @@ class OperatorBookingControllerWebMvcTest {
 			.andExpect(jsonPath("$.error.code").value("OPERATOR_PERMISSION_UNAVAILABLE"));
 	}
 
+	@Test
+	void 운영자가_노쇼_처리하면_200이고_요청자가_처리자다() throws Exception {
+		Booking booking = confirmedBooking();
+		booking.markNoShow();
+		given(markBookingNoShowByOperatorUseCase.markNoShow(booking.getUuid(), OPERATOR_UUID)).willReturn(booking);
+
+		mockMvc.perform(withAccount(post(NO_SHOW_URL, booking.getUuid()), OPERATOR_UUID, AccountType.OPERATOR))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.success").value(true))
+			.andExpect(jsonPath("$.data.bookingUuid").value(booking.getUuid().toString()))
+			.andExpect(jsonPath("$.data.bookingNumber").value("B20261101-0001"))
+			.andExpect(jsonPath("$.data.status").value("NOSHOW"))
+			.andExpect(jsonPath("$.error").doesNotExist());
+	}
+
+	@Test
+	void 노쇼_예약_UUID_형식이_틀리면_400이고_유스케이스를_부르지_않는다() throws Exception {
+		mockMvc.perform(withAccount(post(NO_SHOW_URL, "not-a-uuid"), OPERATOR_UUID, AccountType.OPERATOR))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.success").value(false))
+			.andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
+		verifyNoInteractions(markBookingNoShowByOperatorUseCase);
+	}
+
+	@Test
+	void 일반_사용자가_노쇼_처리를_부르면_403_FORBIDDEN이다() throws Exception {
+		mockMvc.perform(withAccount(post(NO_SHOW_URL, UUID.randomUUID()), OPERATOR_UUID, AccountType.USER))
+			.andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+		verifyNoInteractions(markBookingNoShowByOperatorUseCase);
+	}
+
+	@Test
+	void 로그인하지_않고_노쇼_처리를_부르면_401이다() throws Exception {
+		mockMvc.perform(post(NO_SHOW_URL, UUID.randomUUID()))
+			.andExpect(status().isUnauthorized())
+			.andExpect(jsonPath("$.error.code").value("UNAUTHORIZED"));
+		verifyNoInteractions(markBookingNoShowByOperatorUseCase);
+	}
+
+	@Test
+	void 노쇼_처리_오류는_오류_코드에_맞는_상태로_응답한다() throws Exception {
+		assertNoShowError(ErrorCode.BOOKING_ACCESS_DENIED, 403);
+		assertNoShowError(ErrorCode.BOOKING_NOT_FOUND, 404);
+		assertNoShowError(ErrorCode.SCHEDULE_NOT_STARTED, 409);
+		assertNoShowError(ErrorCode.BOOKING_NOT_CONFIRMED, 409);
+		assertNoShowError(ErrorCode.OPERATOR_PERMISSION_UNAVAILABLE, 503);
+	}
+
+	private void assertNoShowError(ErrorCode errorCode, int httpStatus) throws Exception {
+		UUID bookingUuid = UUID.randomUUID();
+		given(markBookingNoShowByOperatorUseCase.markNoShow(bookingUuid, OPERATOR_UUID))
+			.willThrow(new BusinessException(errorCode));
+
+		mockMvc.perform(withAccount(post(NO_SHOW_URL, bookingUuid), OPERATOR_UUID, AccountType.OPERATOR))
+			.andExpect(status().is(httpStatus))
+			.andExpect(jsonPath("$.error.code").value(errorCode.name()));
+	}
+
 	private static Booking completedBooking() {
+		Booking booking = confirmedBooking();
+		booking.complete();
+		return booking;
+	}
+
+	private static Booking confirmedBooking() {
 		LocalDateTime placedAt = LocalDateTime.of(2026, 11, 1, 1, 0, 0);
 		Booking booking = Booking.placeBuilder()
 			.bookingNumber("B20261101-0001")
@@ -149,7 +215,6 @@ class OperatorBookingControllerWebMvcTest {
 			.placedAt(placedAt)
 			.build();
 		booking.confirm(UUID.randomUUID(), placedAt);
-		booking.complete();
 		return booking;
 	}
 }
