@@ -126,7 +126,7 @@ public class PaymentTransactionJpaEntity extends BaseTimeEntity {
         return true;
     }
 
-    public void finishRefund(TransactionStatus outcome, String cancellationKey) {
+    public void finishRefund(TransactionStatus outcome, String cancellationKey, String failureCode) {
         if (transactionType == TransactionType.REFUND && status == TransactionStatus.SUCCEEDED) {
             return;
         }
@@ -135,5 +135,14 @@ public class PaymentTransactionJpaEntity extends BaseTimeEntity {
         }
         status = outcome;
         transactionKey = cancellationKey;
+        this.failureCode = failureCode;
+    }
+
+    public void requestRefundWithAccount() {
+        if (transactionType != TransactionType.REFUND || status != TransactionStatus.WAITING_ACCOUNT) {
+            throw new IllegalStateException("Refund is not waiting for an account");
+        }
+        status = TransactionStatus.REQUESTED;
+        failureCode = null;
     }
 }

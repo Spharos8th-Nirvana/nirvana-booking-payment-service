@@ -44,6 +44,15 @@ public class RefundDetailJpaEntity {
 	@Column(nullable = false)
 	private int pgAttemptNo;
 
+	@Column(length = 10)
+	private String bankCode;
+
+	@Column(name = "accountNumber", length = 255)
+	private String encryptedAccountNumber;
+
+	@Column(length = 60)
+	private String holderName;
+
 	protected RefundDetailJpaEntity() {
 	}
 
@@ -54,5 +63,14 @@ public class RefundDetailJpaEntity {
 		this.cancelRequestKey = cancelRequestKey;
 		this.type = type;
 		this.appliedRefundRate = appliedRefundRate;
+	}
+
+	public void setRefundAccount(String bankCode, String encryptedAccountNumber, String holderName) {
+		if (this.encryptedAccountNumber != null) {
+			pgAttemptNo++;
+		}
+		this.bankCode = bankCode;
+		this.encryptedAccountNumber = encryptedAccountNumber;
+		this.holderName = holderName;
 	}
 }

@@ -9,7 +9,6 @@ import org.springframework.transaction.annotation.Transactional;
 import com.nirvana.bookingpayment.payment.application.port.in.RequestCardRefundUseCase;
 import com.nirvana.bookingpayment.payment.application.port.out.CardRefundPort;
 import com.nirvana.bookingpayment.payment.application.port.out.CardRefundPort.RefundRequest;
-import com.nirvana.bookingpayment.payment.domain.enums.PaymentMethod;
 import com.nirvana.bookingpayment.payment.domain.enums.RefundType;
 import com.nirvana.bookingpayment.payment.domain.PaymentTransaction;
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
@@ -55,9 +54,6 @@ class RequestCardRefundService implements RequestCardRefundUseCase {
 		}
 		if (bookingUuid != null && !bookingUuid.equals(original.bookingUuid())) {
 			return rejected(Rejection.INVALID_REQUEST);
-		}
-		if (original.method() != PaymentMethod.CARD) {
-			return rejected(Rejection.PAYMENT_METHOD_UNSUPPORTED);
 		}
 		var existing = refunds.findByCancelRequestKey(command.cancelRequestKey()).orElse(null);
 		if (existing != null) {
