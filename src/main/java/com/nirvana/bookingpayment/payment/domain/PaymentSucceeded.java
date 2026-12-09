@@ -9,6 +9,7 @@ public record PaymentSucceeded(UUID eventId, LocalDateTime occurredAt, UUID book
 	int amount, LocalDateTime approvedAt) {
 
 	public static final String EVENT_TYPE = "PaymentSucceeded";
+	public static final String TOPIC = "nirvana.payment.payment-succeeded";
 
 	public static PaymentSucceeded of(PaymentTransaction payment, LocalDateTime approvedAt, LocalDateTime occurredAt) {
 		return new PaymentSucceeded(UUID.randomUUID(), occurredAt, payment.bookingUuid(), payment.uuid(),

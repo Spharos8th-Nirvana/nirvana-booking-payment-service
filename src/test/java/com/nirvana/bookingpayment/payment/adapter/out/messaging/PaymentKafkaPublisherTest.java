@@ -15,15 +15,16 @@ class PaymentKafkaPublisherTest {
 
 	@ParameterizedTest
 	@CsvSource({
-		"VirtualAccountIssued, nirvana.payment.virtual-account-issued",
-		"PaymentSucceeded, payment.events"
+		"VirtualAccountIssued, nirvana.payment.virtual-account-issued, {}",
+		"PaymentSucceeded, payment.events, {}",
+		"PaymentSucceeded, nirvana.payment.payment-succeeded, {\"schemaVersion\":1}"
 	})
-	void publishesOnTheEventTopicWithTheBookingKey(String eventType, String topic) {
+	void publishesOnTheEventTopicWithTheBookingKey(String eventType, String topic, String payload) {
 		@SuppressWarnings("unchecked")
 		KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
-		when(kafka.send(topic, "booking-uuid", "{}")).thenReturn(CompletableFuture.completedFuture(null));
+		when(kafka.send(topic, "booking-uuid", payload)).thenReturn(CompletableFuture.completedFuture(null));
 
-		assertThat(new PaymentKafkaPublisher(kafka).publish(eventType, "booking-uuid", "{}")).isEmpty();
-		verify(kafka).send(topic, "booking-uuid", "{}");
+		assertThat(new PaymentKafkaPublisher(kafka).publish(eventType, "booking-uuid", payload)).isEmpty();
+		verify(kafka).send(topic, "booking-uuid", payload);
 	}
 }
