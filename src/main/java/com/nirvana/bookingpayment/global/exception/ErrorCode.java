@@ -50,6 +50,8 @@ public enum ErrorCode {
 	BOOKING_NOT_PAYABLE(HttpStatus.CONFLICT, "지금은 결제할 수 없는 예약입니다."),
 	PAYMENT_METHOD_MISMATCH(HttpStatus.CONFLICT, "처음 선택한 결제 수단을 사용해주세요."),
 	PAYMENT_METHOD_UNAVAILABLE(HttpStatus.CONFLICT, "현재 사용할 수 없는 결제 수단입니다."),
+	REFUND_NOT_FOUND(HttpStatus.NOT_FOUND, "환불 거래를 찾을 수 없습니다."),
+	REFUND_STATUS_CONFLICT(HttpStatus.CONFLICT, "현재 상태에서는 환불 계좌를 입력할 수 없습니다."),
 	PAYMENT_ALREADY_IN_PROGRESS(HttpStatus.CONFLICT, "이미 진행 중이거나 완료된 결제가 있습니다."),
 	IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT, "같은 요청 키에 다른 결제 정보가 사용되었습니다."),
 	PAYMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "결제 거래를 찾을 수 없습니다."),

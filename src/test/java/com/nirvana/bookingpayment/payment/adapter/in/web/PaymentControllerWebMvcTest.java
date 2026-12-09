@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -37,6 +38,7 @@ import com.nirvana.bookingpayment.payment.application.port.in.GetPaymentDetailUs
 import com.nirvana.bookingpayment.payment.application.port.in.IssueVirtualAccountUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.ListBookingPaymentsUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.PreparePaymentUseCase;
+import com.nirvana.bookingpayment.payment.application.port.in.SubmitRefundAccountUseCase;
 import com.nirvana.bookingpayment.payment.domain.PaymentTransaction;
 import com.nirvana.bookingpayment.payment.domain.VirtualAccountDetails;
 import com.nirvana.bookingpayment.payment.domain.enums.PaymentMethod;
@@ -45,7 +47,7 @@ import com.nirvana.bookingpayment.payment.domain.enums.TransactionType;
 
 // 결제 API의 계정 유형 제한과 요청자 전달만 확인한다. DB 연결이 필요 없다.
 @org.springframework.boot.autoconfigure.ImportAutoConfiguration(com.nirvana.internalauth.InternalAuthConfiguration.class)
-@WebMvcTest(controllers = PaymentController.class, properties = SECRET_PROPERTY)
+@WebMvcTest(controllers = {PaymentController.class, RefundAccountController.class}, properties = SECRET_PROPERTY)
 @Import(JacksonTimeConfig.class)
 class PaymentControllerWebMvcTest {
 
@@ -76,6 +78,25 @@ class PaymentControllerWebMvcTest {
 
 	@MockitoBean
 	private IssueVirtualAccountUseCase issueVirtualAccount;
+
+	@MockitoBean
+	private SubmitRefundAccountUseCase submitRefundAccount;
+
+	@Test
+	void returnsOnlyRefundUuidAndStatusAfterAccountSubmission() throws Exception {
+		var refundUuid = UUID.randomUUID();
+		mockMvc.perform(withAccount(put("/api/v1/payments/{paymentUuid}/refunds/{refundUuid}/account",
+			PAYMENT_UUID, refundUuid), ACCOUNT_ID, AccountType.USER)
+			.contentType(MediaType.APPLICATION_JSON)
+			.content("""
+				{"bankCode":"20","accountNumber":"001234","holderName":"테스트"}
+				"""))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.data.refundUuid").value(refundUuid.toString()))
+			.andExpect(jsonPath("$.data.status").value("REQUESTED"))
+			.andExpect(jsonPath("$.data.accountNumber").doesNotExist());
+		verify(submitRefundAccount).submit(PAYMENT_UUID, refundUuid, ACCOUNT_ID, "20", "001234", "테스트");
+	}
 
 	@Test
 	void 결제_준비는_헤더가_없으면_401_UNAUTHORIZED다() throws Exception {

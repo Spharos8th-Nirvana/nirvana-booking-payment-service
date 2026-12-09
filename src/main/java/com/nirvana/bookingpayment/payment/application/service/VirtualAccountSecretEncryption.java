@@ -20,7 +20,7 @@ class VirtualAccountSecretEncryption {
 
 	VirtualAccountSecretEncryption(@Value("${payment.virtual-account.enabled:false}") boolean enabled,
 		@Value("${payment.virtual-account.encryption-key:}") String encodedKey) {
-		if (!enabled) {
+		if (!enabled && encodedKey.isBlank()) {
 			this.key = null;
 			return;
 		}
@@ -46,7 +46,26 @@ class VirtualAccountSecretEncryption {
 			var encoder = Base64.getEncoder();
 			return "v1:" + encoder.encodeToString(iv) + ":" + encoder.encodeToString(encrypted);
 		} catch (GeneralSecurityException exception) {
-			throw new IllegalStateException("Virtual account webhook secret encryption failed", exception);
+			throw new IllegalStateException("Payment field encryption failed", exception);
+		}
+	}
+
+	boolean isConfigured() {
+		return key != null;
+	}
+
+	String decrypt(String encoded) {
+		var parts = encoded.split(":", -1);
+		if (parts.length != 3 || !"v1".equals(parts[0])) {
+			throw new IllegalStateException("Invalid payment ciphertext format");
+		}
+		try {
+			var decoder = Base64.getDecoder();
+			var cipher = Cipher.getInstance("AES/GCM/NoPadding");
+			cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, decoder.decode(parts[1])));
+			return new String(cipher.doFinal(decoder.decode(parts[2])), StandardCharsets.UTF_8);
+		} catch (GeneralSecurityException | IllegalArgumentException exception) {
+			throw new IllegalStateException("Payment field decryption failed", exception);
 		}
 	}
 }

@@ -10,6 +10,7 @@ public record PaymentNotification(UUID eventId, Type type, LocalDateTime occurre
 
 	public enum Type {
 		VirtualAccountDepositDueSoon("nirvana.payment.virtual-account-deposit-due-soon"),
+		RefundAccountRequested("nirvana.payment.refund-account-requested"),
 		RefundSucceeded("nirvana.payment.refund-succeeded"),
 		RefundFailed("nirvana.payment.refund-failed");
 
