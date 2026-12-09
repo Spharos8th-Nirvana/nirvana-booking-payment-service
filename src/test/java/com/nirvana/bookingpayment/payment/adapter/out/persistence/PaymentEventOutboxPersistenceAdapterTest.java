@@ -19,12 +19,12 @@ import tools.jackson.databind.json.JsonMapper;
 class PaymentEventOutboxPersistenceAdapterTest {
 
 	@Test
-	void storesTheVersionOneEnvelopeWhenEnabled() {
+	void storesPaymentSucceededInVersionOneEnvelope() {
 		var events = mock(OutboxEventJpaRepository.class);
 		var event = new PaymentSucceeded(UUID.randomUUID(), LocalDateTime.parse("2026-12-05T03:00:01.123456789"),
 			UUID.randomUUID(), UUID.randomUUID(), 12500, LocalDateTime.parse("2026-12-05T03:00:00.987654321"));
 
-		new PaymentEventOutboxPersistenceAdapter(events, true).append(event);
+		new PaymentEventOutboxPersistenceAdapter(events).append(event);
 
 		var captured = ArgumentCaptor.forClass(OutboxEventJpaEntity.class);
 		verify(events).save(captured.capture());
