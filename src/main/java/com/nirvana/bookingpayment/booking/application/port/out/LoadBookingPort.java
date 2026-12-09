@@ -35,11 +35,14 @@ public interface LoadBookingPort {
 	// 종료일은 endDate이고, 없으면 startDate다.
 	List<UUID> listConfirmedBookingUuidsEndedOnOrBefore(LocalDate endDate);
 
-	// 단건 조회: 예약을 UUID로 잠그지 않고 읽는다. 운영자 이용완료에서 사찰 권한을 먼저 확인할 때 쓴다. (BK-27)
+	// 단건 조회: 예약을 UUID로 잠그지 않고 읽는다. 운영자 이용완료·노쇼에서 사찰 권한을 먼저 확인할 때 쓴다. (BK-27, BK-28)
 	Optional<Booking> findBooking(UUID bookingUuid);
 
 	// 단건 조회: 회차 종료일(한국 날짜)을 읽는다. endDate가 없으면 startDate다. 운영자 이용완료에서 쓴다. (BK-27)
 	Optional<LocalDate> findScheduleEndDate(UUID scheduleUuid);
+
+	// 단건 조회: 회차 시작일(한국 날짜)을 읽는다. 운영자 노쇼 처리에서 쓴다. (BK-28)
+	Optional<LocalDate> findScheduleStartDate(UUID scheduleUuid);
 
 	// 단건 조회: 예약 행을 잠그고 읽는다. 여러 서버가 같은 예약을 동시에 바꾸지 않게 한다. (BK-43)
 	Optional<Booking> findLockedBooking(UUID bookingUuid);
