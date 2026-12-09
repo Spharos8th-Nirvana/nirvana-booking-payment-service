@@ -26,7 +26,7 @@ import com.nirvana.bookingpayment.global.auth.InternalAuthTestHeaders;
 import com.nirvana.bookingpayment.payment.application.port.out.PaymentEventOutboxPort;
 import com.nirvana.bookingpayment.payment.domain.PaymentSucceeded;
 
-// 결제 봉투 v1을 켜면 결제 outbox → 새 토픽 → 예약 확정으로 이어지는지 확인한다. 옛 토픽 구독은 끈다. (#118, 통합본 §8 2단계)
+// 별도 발행 설정 없이 결제 outbox → 봉투 v1 토픽 → 예약 확정으로 이어지는지 확인한다.
 @SpringBootTest(properties = {
 	InternalAuthTestHeaders.SECRET_PROPERTY,
 	"spring.datasource.url=jdbc:h2:mem:payment-succeeded-v1;MODE=MySQL",
@@ -37,7 +37,6 @@ import com.nirvana.bookingpayment.payment.domain.PaymentSucceeded;
 	"app.datasource.payment.username=sa",
 	"app.datasource.payment.password=",
 	"spring.jpa.hibernate.ddl-auto=create-drop",
-	"payment.events.payment-succeeded-v1-enabled=true",
 	"booking-payment.events.topics.payment-succeeded-legacy="
 })
 @EmbeddedKafka(partitions = 1, topics = {"nirvana.payment.payment-succeeded", "nirvana.booking.booking-lifecycle"})

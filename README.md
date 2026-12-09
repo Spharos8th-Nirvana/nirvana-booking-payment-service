@@ -137,7 +137,7 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 
 ### 결제·환불 이벤트
 
-- 결제는 `BOOKING_LIFECYCLE_TOPIC`에서 예약 신청·취소·확정 실패를 수신합니다. 결제 성공은 `PAYMENT_SUCCEEDED_V1_ENABLED`가 꺼져 있으면 옛 평면 형식으로 `payment.events`에, 켜져 있으면 봉투 v1(K-01)로 `nirvana.payment.payment-succeeded`에 발행합니다(#118). 예약은 전환 기간 동안 두 토픽을 모두 받아 확정합니다.
+- 결제는 `BOOKING_LIFECYCLE_TOPIC`에서 예약 신청·취소·확정 실패를 수신합니다. 새 결제 성공 이벤트는 별도 설정 없이 항상 봉투 v1(K-01)로 `nirvana.payment.payment-succeeded`에 발행합니다. 기존 outbox에 남은 평면 메시지는 `payment.events`로 발행하며 예약은 전환 기간 동안 두 토픽을 모두 읽습니다.
 - 두 스키마에 팀 DDL의 `outboxEvents`, `processedEvents`를 적용합니다. 기존 환경을 전환할 때는 예약 쓰기를 일시 중지하고
   `db/migrations/V001__booking_payment_targets.sql`과 `db/migrations/V002__payment_approving_status.sql`을 순서대로 적용합니다.
   마이그레이션 실행 계정에는 두 스키마의 테이블 접근 권한이 필요합니다.
@@ -178,7 +178,7 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 결제 성공 토픽 전환 순서(통합본 §8, 소비자 먼저):
 
 1. 이 서비스의 예약 수신 변경을 배포한다. 예약이 `payment.events`(평면)와 `nirvana.payment.payment-succeeded`(봉투 v1)를 둘 다 읽는다. 같은 eventId가 두 토픽으로 와도 `processedEvents`로 한 번만 처리한다.
-2. 결제 발행 변경(#118)을 배포한 뒤 `PAYMENT_SUCCEEDED_V1_ENABLED=true`로 켠다.
+2. 봉투 v1 고정 발행 버전을 배포한다. 전환용 환경변수는 필요하지 않다.
 3. `payment.events`의 `booking-payment-confirmation` lag이 0이고 결제 outbox에 옛 형식 `PENDING`이 0인지 확인한 뒤 옛 토픽 구독을 없앤다(후속 작업). 그 전까지는 `booking-payment.events.topics.payment-succeeded-legacy`를 빈 값으로 두면 옛 토픽 구독만 끌 수 있다.
 
 로컬 토픽 생성 예시(`apache/kafka` 이미지, 복제 수는 브로커 수에 맞춥니다):

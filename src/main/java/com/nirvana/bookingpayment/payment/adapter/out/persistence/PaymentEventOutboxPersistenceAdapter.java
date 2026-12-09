@@ -3,10 +3,8 @@ package com.nirvana.bookingpayment.payment.adapter.out.persistence;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
-import java.util.LinkedHashMap;
 import java.util.UUID;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import com.nirvana.bookingpayment.payment.adapter.out.persistence.entity.OutboxEventJpaEntity;
@@ -15,26 +13,20 @@ import com.nirvana.bookingpayment.payment.application.port.out.PaymentEventOutbo
 import com.nirvana.bookingpayment.payment.domain.PaymentSucceeded;
 import com.nirvana.bookingpayment.payment.domain.VirtualAccountIssued;
 
+import lombok.RequiredArgsConstructor;
 import tools.jackson.databind.json.JsonMapper;
 
 @Component
+@RequiredArgsConstructor
 class PaymentEventOutboxPersistenceAdapter implements PaymentEventOutboxPort {
 
 	private static final JsonMapper JSON = JsonMapper.builder().build();
 
 	private final OutboxEventJpaRepository events;
-	private final boolean paymentSucceededV1Enabled;
-
-	PaymentEventOutboxPersistenceAdapter(OutboxEventJpaRepository events,
-		@Value("${payment.events.payment-succeeded-v1-enabled:${PAYMENT_SUCCEEDED_V1_ENABLED:false}}")
-		boolean paymentSucceededV1Enabled) {
-		this.events = events;
-		this.paymentSucceededV1Enabled = paymentSucceededV1Enabled;
-	}
 
 	@Override
 	public void append(PaymentSucceeded event) {
-		Object message = paymentSucceededV1Enabled ? paymentSucceededEnvelope(event) : legacyPaymentSucceeded(event);
+		var message = paymentSucceededEnvelope(event);
 		events.save(new OutboxEventJpaEntity(event.eventId().toString(), PaymentSucceeded.EVENT_TYPE,
 			event.bookingUuid().toString(), JSON.writeValueAsString(message), event.occurredAt()));
 	}
@@ -44,18 +36,6 @@ class PaymentEventOutboxPersistenceAdapter implements PaymentEventOutboxPort {
 			utc(event.approvedAt().truncatedTo(ChronoUnit.MICROS)));
 		return new EventEnvelope(event.eventId(), PaymentSucceeded.EVENT_TYPE, 1,
 			utc(event.occurredAt().truncatedTo(ChronoUnit.MICROS)), "booking-payment-service", null, payload);
-	}
-
-	private static Object legacyPaymentSucceeded(PaymentSucceeded event) {
-		var payload = new LinkedHashMap<String, Object>();
-		payload.put("eventId", event.eventId());
-		payload.put("eventType", PaymentSucceeded.EVENT_TYPE);
-		payload.put("occurredAt", utc(event.occurredAt()));
-		payload.put("bookingUuid", event.bookingUuid());
-		payload.put("paymentUuid", event.paymentUuid());
-		payload.put("amount", event.amount());
-		payload.put("approvedAt", utc(event.approvedAt()));
-		return payload;
 	}
 
 	@Override
