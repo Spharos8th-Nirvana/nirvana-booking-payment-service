@@ -114,6 +114,10 @@ public class PaymentTransactionJpaEntity extends BaseTimeEntity {
         return paymentKey;
     }
 
+    public String getFailureCode() {
+        return failureCode;
+    }
+
     public int getVersion() {
         return version;
     }
