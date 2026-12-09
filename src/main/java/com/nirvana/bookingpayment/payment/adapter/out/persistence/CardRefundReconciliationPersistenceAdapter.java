@@ -2,6 +2,7 @@ package com.nirvana.bookingpayment.payment.adapter.out.persistence;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.data.domain.PageRequest;
@@ -36,6 +37,16 @@ class CardRefundReconciliationPersistenceAdapter implements CardRefundReconcilia
 					new Work(refund.uuid(), detail.getOriginal().getPaymentKey(), refund.amount(), detail.getPgAttemptNo()));
 			})
 			.toList();
+	}
+
+	@Override
+	@Transactional(transactionManager = "paymentTransactionManager", readOnly = true)
+	public Optional<Work> findUnknown(UUID refundUuid) {
+		return details.findByRefundUuid(refundUuid.toString())
+			.filter(detail -> detail.getRefund().toDomain().status() == TransactionStatus.UNKNOWN
+				&& detail.getOriginal().getPaymentKey() != null)
+			.map(detail -> new Work(refundUuid, detail.getOriginal().getPaymentKey(),
+				detail.getRefund().toDomain().amount(), detail.getPgAttemptNo()));
 	}
 
 	@Override
