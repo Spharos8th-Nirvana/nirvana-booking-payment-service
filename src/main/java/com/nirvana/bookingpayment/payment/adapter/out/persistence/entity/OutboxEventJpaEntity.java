@@ -21,6 +21,8 @@ import jakarta.persistence.Table;
 @Table(catalog = "nirvana_payment", name = "outboxEvents")
 public class OutboxEventJpaEntity extends BaseCreatedEntity {
 
+	private static final int MAX_ATTEMPTS = 10;
+	private static final int MAX_RETRY_DELAY_SECONDS = 300;
 	static final String AGGREGATE_TYPE = "PAYMENT";
 
 	@Id
@@ -94,19 +96,14 @@ public class OutboxEventJpaEntity extends BaseCreatedEntity {
 		lastError = null;
 	}
 
-	public void scheduleRetry(LocalDateTime nextAttemptAt, String error) {
+	public boolean recordPublishFailure(LocalDateTime now, String error) {
 		attemptCount++;
-		this.nextAttemptAt = nextAttemptAt;
 		lastError = error;
-	}
-
-	public boolean recordNotificationPublishFailure(LocalDateTime now, String error) {
-		int failureCount = attemptCount + 1;
-		scheduleRetry(now.plusSeconds(Math.min(300, 1L << Math.min(failureCount, 9))), error);
-		if (failureCount >= 10) {
+		if (attemptCount >= MAX_ATTEMPTS) {
 			status = OutboxStatus.FAILED;
 			return true;
 		}
+		nextAttemptAt = now.plusSeconds(Math.min(MAX_RETRY_DELAY_SECONDS, 1L << attemptCount));
 		return false;
 	}
 

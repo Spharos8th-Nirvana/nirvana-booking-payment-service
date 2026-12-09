@@ -6,6 +6,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
@@ -35,8 +36,10 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 
 	private static final Set<String> UNCERTAIN_APPROVAL_CODES = Set.of("ALREADY_PROCESSED_PAYMENT", "PROVIDER_ERROR",
 		"FAILED_INTERNAL_SYSTEM_PROCESSING", "FAILED_PAYMENT_INTERNAL_SYSTEM_PROCESSING", "UNKNOWN_PAYMENT_ERROR");
-	private static final Set<String> DEFINITE_CARD_CANCELLATION_REJECTIONS =
-		Set.of("INVALID_REQUEST", "EXCEED_CANCEL_AMOUNT_DISCOUNT_AMOUNT");
+	private static final Set<String> FINAL_CANCELLATION_REJECTIONS = Set.of(
+		"INVALID_REQUEST", "EXCEED_CANCEL_AMOUNT_DISCOUNT_AMOUNT");
+	private static final Set<String> REFUND_ACCOUNT_REJECTIONS = Set.of(
+		"INVALID_REFUND_ACCOUNT_INFO", "INVALID_REFUND_ACCOUNT_NUMBER", "INVALID_BANK");
 
 	private final RestClient client;
 	private final RestClient recoveryClient;
@@ -132,13 +135,43 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 
 	@Override
 	public CardCancellation cancel(String paymentKey, String reason, Integer amount, String idempotencyKey) {
+		return cancel(paymentKey, reason, amount, idempotencyKey, null);
+	}
+
+	@Override
+	public CardCancellation cancelVirtualAccount(String paymentKey, String reason, int amount, String idempotencyKey,
+		RefundAccount account) {
+		return cancel(paymentKey, reason, amount, idempotencyKey, Objects.requireNonNull(account));
+	}
+
+	private CardCancellation cancel(String paymentKey, String reason, Integer amount, String idempotencyKey,
+		RefundAccount account) {
 		if (!secretKey.startsWith("test_")) {
 			throw new IllegalStateException("Card cancellation requires a Toss Payments test secret key");
 		}
 		if (idempotencyKey == null || idempotencyKey.isBlank()) {
 			throw new IllegalArgumentException("Card cancellation requires an idempotency key");
 		}
-		var response = cancelCard(paymentKey, reason, amount, idempotencyKey);
+		CancelResponse response;
+		try {
+			response = client.post()
+				.uri("/v1/payments/{paymentKey}/cancel", paymentKey)
+				.headers(headers -> headers.setBasicAuth(secretKey, ""))
+				.header("Idempotency-Key", idempotencyKey)
+				.body(new CancelRequest(reason, amount, account))
+				.retrieve()
+				.body(CancelResponse.class);
+		} catch (HttpClientErrorException.BadRequest exception) {
+			var error = exception.getResponseBodyAs(ErrorResponse.class);
+			if (account != null && error != null && error.code() != null
+				&& REFUND_ACCOUNT_REJECTIONS.contains(error.code())) {
+				throw new RefundAccountRejectedException(error.code());
+			}
+			if (error != null && error.code() != null && FINAL_CANCELLATION_REJECTIONS.contains(error.code())) {
+				throw new CardCancellationRejectedException(error.code());
+			}
+			throw exception;
+		}
 		if (response == null || !paymentKey.equals(response.paymentKey()) || response.lastTransactionKey() == null
 			|| response.cancels() == null) {
 			throw new IllegalStateException("Toss Payments cancellation response could not be verified");
@@ -150,24 +183,6 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 			.findFirst()
 			.map(cancel -> new CardCancellation(cancel.transactionKey(), cancel.cancelAmount(), cancel.canceledAt()))
 			.orElseThrow(() -> new IllegalStateException("Toss Payments did not return the completed cancellation"));
-	}
-
-	private CancelResponse cancelCard(String paymentKey, String reason, Integer amount, String idempotencyKey) {
-		try {
-			return client.post()
-				.uri("/v1/payments/{paymentKey}/cancel", paymentKey)
-				.headers(headers -> headers.setBasicAuth(secretKey, ""))
-				.header("Idempotency-Key", idempotencyKey)
-				.body(new CancelRequest(reason, amount))
-				.retrieve()
-				.body(CancelResponse.class);
-		} catch (HttpClientErrorException.BadRequest exception) {
-			var error = exception.getResponseBodyAs(ErrorResponse.class);
-			if (error != null && error.code() != null && DEFINITE_CARD_CANCELLATION_REJECTIONS.contains(error.code())) {
-				throw new CardCancellationRejectedException(error.code());
-			}
-			throw exception;
-		}
 	}
 
 	@Override
@@ -208,7 +223,7 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 			.uri("/v1/payments/{paymentKey}/cancel", paymentKey)
 			.headers(headers -> headers.setBasicAuth(secretKey, ""))
 			.header("Idempotency-Key", idempotencyKey)
-			.body(new CancelRequest("Booking canceled before deposit", null))
+			.body(new CancelRequest("Booking canceled before deposit", null, null))
 			.retrieve()
 			.body(PaymentResponse.class);
 		if (response == null || !paymentKey.equals(response.paymentKey()) || response.status() == null) {
@@ -304,7 +319,7 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 	}
 
 	@JsonInclude(JsonInclude.Include.NON_NULL)
-	private record CancelRequest(String cancelReason, Integer cancelAmount) {
+	private record CancelRequest(String cancelReason, Integer cancelAmount, RefundAccount refundReceiveAccount) {
 	}
 
 	private record CancelResponse(String paymentKey, String lastTransactionKey, List<CancelEntry> cancels) {

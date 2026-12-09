@@ -11,7 +11,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import com.nirvana.bookingpayment.payment.application.port.in.ExecuteCardRefundUseCase;
 import com.nirvana.bookingpayment.payment.application.port.out.CancelCardPaymentPort;
-import com.nirvana.bookingpayment.payment.application.port.out.CancelCardPaymentPort.CardCancellationRejectedException;
 import com.nirvana.bookingpayment.payment.application.port.out.CardRefundExecutionPort;
 import com.nirvana.bookingpayment.payment.application.port.out.CardRefundExecutionPort.Work;
 
@@ -24,12 +23,15 @@ class ExecuteCardRefundService implements ExecuteCardRefundUseCase {
 	private final CardRefundExecutionPort refunds;
 	private final CancelCardPaymentPort gateway;
 	private final TransactionTemplate transaction;
+	private final VirtualAccountSecretEncryption encryption;
 
 	ExecuteCardRefundService(CardRefundExecutionPort refunds, CancelCardPaymentPort gateway,
-		@Qualifier("paymentTransactionManager") PlatformTransactionManager transactionManager) {
+		@Qualifier("paymentTransactionManager") PlatformTransactionManager transactionManager,
+		VirtualAccountSecretEncryption encryption) {
 		this.refunds = refunds;
 		this.gateway = gateway;
 		this.transaction = new TransactionTemplate(transactionManager);
+		this.encryption = encryption;
 	}
 
 	@Override
@@ -44,12 +46,19 @@ class ExecuteCardRefundService implements ExecuteCardRefundUseCase {
 	private void cancel(Work work) {
 		CancelCardPaymentPort.CardCancellation result;
 		try {
-			result = gateway.cancel(work.paymentKey(), work.cancellationReason(), work.amount(), work.idempotencyKey());
-		} catch (CardCancellationRejectedException exception) {
-			transaction.executeWithoutResult(status -> refunds.markFailed(work.refundUuid(), exception.code()));
+			result = work.account() == null
+				? gateway.cancel(work.paymentKey(), work.cancellationReason(), work.amount(), work.idempotencyKey())
+				: gateway.cancelVirtualAccount(work.paymentKey(), work.cancellationReason(), work.amount(),
+					work.idempotencyKey(), new CancelCardPaymentPort.RefundAccount(work.account().bankCode(),
+						encryption.decrypt(work.account().encryptedNumber()), work.account().holderName()));
+		} catch (CancelCardPaymentPort.RefundAccountRejectedException rejected) {
+			transaction.executeWithoutResult(status -> refunds.requestAccountAgain(work.refundUuid(), rejected.code()));
+			return;
+		} catch (CancelCardPaymentPort.CardCancellationRejectedException rejected) {
+			transaction.executeWithoutResult(status -> refunds.markFailed(work.refundUuid(), rejected.code()));
 			return;
 		} catch (RuntimeException exception) {
-			log.warn("Card refund outcome needs reconciliation: refundUuid={}, errorType={}",
+			log.warn("Refund outcome needs reconciliation: refundUuid={}, errorType={}",
 				work.refundUuid(), exception.getClass().getSimpleName());
 			transaction.executeWithoutResult(status -> refunds.markUnknown(work.refundUuid()));
 			return;

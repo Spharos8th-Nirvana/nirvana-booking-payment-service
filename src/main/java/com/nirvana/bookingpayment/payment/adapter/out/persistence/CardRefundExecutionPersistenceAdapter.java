@@ -21,37 +21,42 @@ class CardRefundExecutionPersistenceAdapter implements CardRefundExecutionPort {
 
 	private final RefundDetailJpaRepository details;
 	private final PaymentTransactionJpaRepository transactions;
+	private final CardRefundResultPersistenceAdapter results;
 
 	@Override
 	public Optional<Work> claimNext() {
-		return details.findExecutionCandidates(TransactionStatus.REQUESTED, PaymentMethod.CARD, PageRequest.of(0, 1))
+		return details.findExecutionCandidates(TransactionStatus.REQUESTED, PageRequest.of(0, 1))
 			.stream().findFirst().flatMap(detail -> {
 				var refund = detail.getRefund().toDomain();
+				var account = refund.method() == PaymentMethod.VIRTUAL_ACCOUNT
+					? new EncryptedAccount(detail.getBankCode(), detail.getEncryptedAccountNumber(), detail.getHolderName())
+					: null;
 				return transactions.claimRequestedRefund(refund.uuid().toString(), TransactionType.REFUND,
 					TransactionStatus.REQUESTED, TransactionStatus.PROCESSING) == 1
 					? Optional.of(new Work(refund.uuid(), detail.getOriginal().getPaymentKey(),
-						refund.amount(), detail.getPgAttemptNo()))
+						refund.amount(), detail.getPgAttemptNo(), account))
 					: Optional.empty();
 			});
 	}
 
 	@Override
 	public void complete(UUID refundUuid, String transactionKey) {
-		finish(refundUuid, TransactionStatus.SUCCEEDED, transactionKey, null);
+		results.complete(refundUuid, transactionKey);
 	}
 
 	@Override
 	public void markUnknown(UUID refundUuid) {
-		finish(refundUuid, TransactionStatus.UNKNOWN, null, null);
+		transactions.findLockedByUuidAndTransactionType(refundUuid.toString(), TransactionType.REFUND)
+			.orElseThrow().finishRefund(TransactionStatus.UNKNOWN, null, null);
 	}
 
 	@Override
 	public void markFailed(UUID refundUuid, String failureCode) {
-		finish(refundUuid, TransactionStatus.FAILED, null, failureCode);
+		results.fail(refundUuid, failureCode);
 	}
 
-	private void finish(UUID refundUuid, TransactionStatus outcome, String transactionKey, String failureCode) {
-		transactions.findLockedByUuidAndTransactionType(refundUuid.toString(), TransactionType.REFUND)
-			.orElseThrow().finishRefund(outcome, transactionKey, failureCode);
+	@Override
+	public void requestAccountAgain(UUID refundUuid, String failureCode) {
+		results.requestAccountAgain(refundUuid, failureCode);
 	}
 }

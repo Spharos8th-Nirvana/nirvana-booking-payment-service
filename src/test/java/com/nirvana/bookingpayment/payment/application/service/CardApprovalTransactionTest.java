@@ -62,6 +62,9 @@ import com.nirvana.bookingpayment.payment.application.port.out.CancelCardPayment
 import com.nirvana.bookingpayment.payment.application.port.out.CancelUnfundedVirtualAccountPort;
 import com.nirvana.bookingpayment.payment.application.port.in.IssueVirtualAccountUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.PublishPaymentEventUseCase;
+import com.nirvana.bookingpayment.payment.application.port.in.RecordDepositReminderUseCase;
+import com.nirvana.bookingpayment.payment.application.port.in.SubmitRefundAccountUseCase;
+import com.nirvana.bookingpayment.payment.application.port.out.CardRefundReconciliationPort;
 import com.nirvana.bookingpayment.payment.application.port.out.ConfirmCardPaymentPort;
 import com.nirvana.bookingpayment.payment.application.port.out.ConfirmCardPaymentPort.CardApproval;
 import com.nirvana.bookingpayment.payment.application.port.out.ConfirmVirtualAccountPort;
@@ -82,6 +85,13 @@ import com.nirvana.bookingpayment.payment.domain.PaymentSucceeded;
 import com.nirvana.bookingpayment.payment.domain.PaymentTransaction;
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
 import com.nirvana.bookingpayment.payment.domain.VirtualAccountIssued;
+import com.nirvana.bookingpayment.payment.domain.enums.RefundType;
+import com.nirvana.bookingpayment.payment.domain.enums.TransactionType;
+import com.nirvana.bookingpayment.payment.adapter.out.persistence.entity.RefundDetailJpaEntity;
+import com.nirvana.bookingpayment.payment.adapter.out.persistence.entity.OutboxEventJpaEntity;
+import com.nirvana.bookingpayment.payment.adapter.out.persistence.repository.OutboxEventJpaRepository;
+import com.nirvana.bookingpayment.payment.adapter.out.persistence.repository.RefundDetailJpaRepository;
+import com.nirvana.bookingpayment.payment.adapter.out.persistence.repository.PaymentTransactionJpaRepository;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -102,7 +112,8 @@ import tools.jackson.databind.json.JsonMapper;
 	ApplyVirtualAccountDepositService.class, CloseUnfundedVirtualAccountsService.class,
 	HandleBookingRefundEventService.class, RecoverPaymentApprovalsService.class, PaymentApprovalRecoveryTransactions.class,
 	AdminRefundQueryService.class, AdminRefundRecoveryService.class, ExecuteCardRefundService.class,
-	RequestCardRefundService.class, ReconcileCardRefundService.class})
+	RequestCardRefundService.class, ReconcileCardRefundService.class, RecordDepositReminderService.class,
+	SubmitRefundAccountService.class})
 class CardApprovalTransactionTest {
 
 	private static final UUID USER_UUID = UUID.randomUUID();
@@ -144,6 +155,30 @@ class CardApprovalTransactionTest {
 	private PaymentApprovalRecoveryTransactions recoveryTransactions;
 
 	@Autowired
+	private OutboxEventJpaRepository outboxEvents;
+
+	@Autowired
+	private RecordDepositReminderUseCase depositReminders;
+
+	@Autowired
+	private ExecuteCardRefundUseCase executeRefund;
+
+	@Autowired
+	private RequestCardRefundUseCase requestRefund;
+
+	@Autowired
+	private SubmitRefundAccountUseCase refundAccounts;
+
+	@Autowired
+	private CardRefundReconciliationPort reconciliation;
+
+	@Autowired
+	private PaymentTransactionJpaRepository transactions;
+
+	@Autowired
+	private RefundDetailJpaRepository refundDetails;
+
+	@Autowired
 	private PaymentTransactionPort payments;
 
 	@Autowired
@@ -177,13 +212,13 @@ class CardApprovalTransactionTest {
 	private ExecuteCardRefundUseCase executeRefunds;
 
 	@MockitoBean
-	private CancelCardPaymentPort refundGateway;
-
-	@MockitoBean
 	private LookupCardPaymentPort refundLookup;
 
 	@MockitoBean
 	private PublishPaymentEventPort eventPublisher;
+
+	@MockitoBean
+	private CancelCardPaymentPort cancelGateway;
 
 	@MockitoSpyBean
 	private PaymentEventOutboxPort outbox;
@@ -210,7 +245,7 @@ class CardApprovalTransactionTest {
 	@Test
 	void concurrentAdminRetriesCreateOneRefundAndPreserveTheFailedAttempt() throws Exception {
 		var refundUuid = requestCardRefund();
-		given(refundGateway.cancel(anyString(), anyString(), anyInt(), anyString())).willThrow(
+		given(cancelGateway.cancel(anyString(), anyString(), anyInt(), anyString())).willThrow(
 			new CardCancellationRejectedException("EXCEED_CANCEL_AMOUNT_DISCOUNT_AMOUNT"));
 		executeRefunds.executeNext();
 
@@ -245,7 +280,7 @@ class CardApprovalTransactionTest {
 	@Test
 	void adminCanReconcileUnknownRefundButCannotRetryIt() {
 		var refundUuid = requestCardRefund();
-		given(refundGateway.cancel(anyString(), anyString(), anyInt(), anyString()))
+		given(cancelGateway.cancel(anyString(), anyString(), anyInt(), anyString()))
 			.willThrow(new ResourceAccessException("timeout"));
 		executeRefunds.executeNext();
 		assertThatThrownBy(() -> adminRefundRecovery.retry(refundUuid))
@@ -494,6 +529,156 @@ class CardApprovalTransactionTest {
 	}
 
 	@Test
+	void schedulesOnlyOneDepositReminderBeforeTheDeadline() {
+		var deadline = LocalDateTime.now(ZoneOffset.UTC).plusMinutes(20).truncatedTo(ChronoUnit.SECONDS);
+		var attempt = readyPayment(deadline, PaymentMethod.VIRTUAL_ACCOUNT);
+		given(virtualGateway.confirmVirtualAccount(PAYMENT_KEY, attempt.orderId(), AMOUNT))
+			.willReturn(issuedAccount(deadline));
+		virtualAccounts.issue(issueCommand(attempt));
+
+		assertThat(depositReminders.recordNext()).isTrue();
+		assertThat(depositReminders.recordNext()).isFalse();
+		assertThat(jdbc.queryForObject(
+			"select count(*) from nirvana_payment.virtualAccounts where depositDueNotifiedAt is not null", Integer.class))
+			.isOne();
+		assertThat(notificationPayload("VirtualAccountDepositDueSoon").path("dueDate").stringValue())
+			.isEqualTo(deadline.toInstant(ZoneOffset.UTC).toString());
+	}
+
+	@Test
+	void reconciliationRecordsOneRefundSuccessNotification() {
+		var refund = createRefund();
+		jdbc.update("update nirvana_payment.paymentTransactions set status='UNKNOWN' where uuid=?",
+			refund.uuid().toString());
+		reconciliation.complete(refund.uuid(), "refund-key");
+		reconciliation.complete(refund.uuid(), "refund-key");
+
+		assertRefundNotification(refund, "RefundSucceeded");
+	}
+
+	@Test
+	void recordsOnlyDefinitiveRefundRejectionsAsFailed() {
+		var refund = createRefund();
+		given(cancelGateway.cancel(anyString(), anyString(), anyInt(), anyString()))
+			.willThrow(new CancelCardPaymentPort.CardCancellationRejectedException("INVALID_REQUEST"));
+
+		executeRefund.executeNext();
+		executeRefund.executeNext();
+
+		assertThat(jdbc.queryForObject("select status from nirvana_payment.paymentTransactions where uuid=?",
+			String.class, refund.uuid().toString())).isEqualTo("FAILED");
+		assertRefundNotification(refund, "RefundFailed");
+	}
+
+	@Test
+	void doesNotSendFinalFailureForAnUncertainRefund() {
+		var refund = createRefund();
+		given(cancelGateway.cancel(anyString(), anyString(), anyInt(), anyString()))
+			.willThrow(new ResourceAccessException("timeout"));
+
+		executeRefund.executeNext();
+
+		assertThat(jdbc.queryForObject("select status from nirvana_payment.paymentTransactions where uuid=?",
+			String.class, refund.uuid().toString())).isEqualTo("UNKNOWN");
+		assertThat(outboxCount()).isZero();
+	}
+
+	@Test
+	void createsOneAccountRequestAndRetriesWithNewKeyOnlyAfterAccountCorrection() {
+		var original = settledVirtualAccount();
+		var command = new RequestCardRefundUseCase.Command(original.uuid(), 1000, RefundType.USER_CANCEL, "virtual-key", 80);
+		var refundUuid = requestRefund.requestForBooking(original.bookingUuid(), command).refundUuid();
+		assertThat(requestRefund.requestForBooking(original.bookingUuid(), command).refundUuid()).isEqualTo(refundUuid);
+		assertThat(refundStatus(refundUuid)).isEqualTo("WAITING_ACCOUNT");
+		assertThat(outboxCount()).isOne();
+		assertThat(notificationPayload("RefundAccountRequested").path("refundUuid").stringValue())
+			.isEqualTo(refundUuid.toString());
+		assertThatThrownBy(() -> refundAccounts.submit(original.uuid(), refundUuid, UUID.randomUUID(), "20",
+			"001234", "테스트")).isInstanceOfSatisfying(BusinessException.class,
+				error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.REFUND_NOT_FOUND));
+
+		refundAccounts.submit(original.uuid(), refundUuid, USER_UUID, "20", "001234", "테스트");
+		assertThat(jdbc.queryForObject("select accountNumber from nirvana_payment.refundDetails", String.class))
+			.startsWith("v1:").doesNotContain("001234");
+		var first = new CancelCardPaymentPort.RefundAccount("20", "001234", "테스트");
+		given(cancelGateway.cancelVirtualAccount(org.mockito.ArgumentMatchers.eq(PAYMENT_KEY), anyString(),
+			org.mockito.ArgumentMatchers.eq(1000), org.mockito.ArgumentMatchers.eq(refundUuid + ":0"),
+			org.mockito.ArgumentMatchers.eq(first)))
+			.willThrow(new CancelCardPaymentPort.RefundAccountRejectedException("INVALID_REFUND_ACCOUNT_INFO"));
+		executeRefund.executeNext();
+		assertThat(refundStatus(refundUuid)).isEqualTo("WAITING_ACCOUNT");
+		assertThat(outboxCount()).isEqualTo(2);
+
+		refundAccounts.submit(original.uuid(), refundUuid, USER_UUID, "20", "005678", "테스트");
+		var corrected = new CancelCardPaymentPort.RefundAccount("20", "005678", "테스트");
+		given(cancelGateway.cancelVirtualAccount(org.mockito.ArgumentMatchers.eq(PAYMENT_KEY), anyString(),
+			org.mockito.ArgumentMatchers.eq(1000), org.mockito.ArgumentMatchers.eq(refundUuid + ":1"),
+			org.mockito.ArgumentMatchers.eq(corrected)))
+			.willReturn(new CancelCardPaymentPort.CardCancellation("confirmed-key", 1000, APPROVED_AT));
+		executeRefund.executeNext();
+		assertThat(refundStatus(refundUuid)).isEqualTo("SUCCEEDED");
+		assertThat(notificationPayload("RefundSucceeded").path("refundUuid").stringValue()).isEqualTo(refundUuid.toString());
+	}
+
+	@Test
+	void preservesTheAttemptKeyAndPreventsAccountReplacementWhenRefundOutcomeIsUnknown() {
+		var original = settledVirtualAccount();
+		var command = new RequestCardRefundUseCase.Command(original.uuid(), 1000, RefundType.USER_CANCEL, "unknown-key", 80);
+		var refundUuid = requestRefund.requestForBooking(original.bookingUuid(), command).refundUuid();
+		refundAccounts.submit(original.uuid(), refundUuid, USER_UUID, "20", "001234", "테스트");
+		given(cancelGateway.cancelVirtualAccount(anyString(), anyString(), anyInt(), anyString(), any()))
+			.willThrow(new ResourceAccessException("timeout"));
+		executeRefund.executeNext();
+		assertThat(refundStatus(refundUuid)).isEqualTo("UNKNOWN");
+		assertThat(jdbc.queryForObject("select pgAttemptNo from nirvana_payment.refundDetails", Integer.class)).isZero();
+		assertThat(outboxCount()).isOne();
+		assertThatThrownBy(() -> refundAccounts.submit(original.uuid(), refundUuid, USER_UUID, "20", "1234", "test"))
+			.isInstanceOfSatisfying(BusinessException.class,
+				error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.REFUND_STATUS_CONFLICT));
+	}
+
+	private PaymentTransaction settledVirtualAccount() {
+		var original = readyVirtualAccount();
+		jdbc.update("update nirvana_payment.paymentTransactions set status='SUCCEEDED', paymentKey=? where uuid=?",
+			PAYMENT_KEY, original.uuid().toString());
+		return original;
+	}
+
+	private String refundStatus(UUID refundUuid) {
+		return jdbc.queryForObject("select status from nirvana_payment.paymentTransactions where uuid=?",
+			String.class, refundUuid.toString());
+	}
+
+	private PaymentTransaction createRefund() {
+		jdbc.update("update nirvana_payment.paymentTransactions set status='SUCCEEDED', paymentKey=? where uuid=?",
+			PAYMENT_KEY, payment.uuid().toString());
+		var refund = payments.saveAttempt(PaymentTransaction.requestRefund(payment, 1000));
+		var original = transactions.findByUuidAndTransactionType(payment.uuid().toString(), TransactionType.PAYMENT)
+			.orElseThrow();
+		var refundRow = transactions.findByUuidAndTransactionType(refund.uuid().toString(), TransactionType.REFUND)
+			.orElseThrow();
+		refundDetails.save(new RefundDetailJpaEntity(original, refundRow, refund.uuid().toString(),
+			RefundType.USER_CANCEL, 80));
+		return refund;
+	}
+
+	private void assertRefundNotification(PaymentTransaction refund, String type) {
+		assertThat(outboxCount()).isOne();
+		var payload = notificationPayload(type);
+		assertThat(payload.size()).isEqualTo(6);
+		assertThat(payload.path("paymentUuid").stringValue()).isEqualTo(payment.uuid().toString());
+		assertThat(payload.path("refundUuid").stringValue()).isEqualTo(refund.uuid().toString());
+		assertThat(payload.path("amount").asInt()).isEqualTo(1000);
+		assertThat(payload.path("refundType").stringValue()).isEqualTo("USER_CANCEL");
+	}
+
+	private tools.jackson.databind.JsonNode notificationPayload(String eventType) {
+		var bytes = jdbc.queryForObject("select payload from nirvana_payment.outboxEvents where eventType=?",
+			byte[].class, eventType);
+		return JsonMapper.builder().build().readTree(bytes).path("payload");
+	}
+
+	@Test
 	void recordsOneIssuanceAndOneEventAcrossRetries() throws Exception {
 		var attempt = readyVirtualAccount();
 		var command = issueCommand(attempt);
@@ -543,6 +728,39 @@ class CardApprovalTransactionTest {
 		verify(eventPublisher).publish(VirtualAccountIssued.EVENT_TYPE, attempt.bookingUuid().toString(), json);
 		assertThat(jdbc.queryForObject("select status from nirvana_payment.outboxEvents", String.class))
 			.isEqualTo("PUBLISHED");
+	}
+
+	@Test
+	void backsOffPaymentSucceededAndStopsAfterTheTenthFailure() {
+		var bookingUuid = UUID.randomUUID().toString();
+		var pending = outboxEvents.save(new OutboxEventJpaEntity(UUID.randomUUID().toString(),
+			PaymentSucceeded.EVENT_TYPE, bookingUuid, "{}", LocalDateTime.now(ZoneOffset.UTC).minusSeconds(1)));
+		given(eventPublisher.publish(PaymentSucceeded.EVENT_TYPE, bookingUuid, "{}"))
+			.willReturn(Optional.of("TimeoutException"));
+
+		for (int attempt = 1; attempt <= 10; attempt++) {
+			var before = LocalDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.SECONDS);
+			assertThat(publishPaymentEvent.publishNext()).isTrue();
+			assertThat(jdbc.queryForObject(
+				"select attemptCount from nirvana_payment.outboxEvents where id = ?", Integer.class, pending.getId()))
+				.isEqualTo(attempt);
+			if (attempt < 10) {
+				long delay = Math.min(300, 1L << attempt);
+				assertThat(jdbc.queryForObject(
+					"select nextAttemptAt from nirvana_payment.outboxEvents where id = ?",
+					LocalDateTime.class, pending.getId()))
+					// DB는 마이크로초로 반올림해 저장하므로 위쪽 경계에 1초 여유를 둔다.
+					.isBetween(before.plusSeconds(delay), LocalDateTime.now(ZoneOffset.UTC).plusSeconds(delay + 1));
+				assertThat(publishPaymentEvent.publishNext()).isFalse();
+				jdbc.update("update nirvana_payment.outboxEvents set nextAttemptAt = ? where id = ?",
+					before.minusSeconds(1), pending.getId());
+			}
+		}
+
+		assertThat(jdbc.queryForObject("select status from nirvana_payment.outboxEvents where id = ?",
+			String.class, pending.getId())).isEqualTo("FAILED");
+		assertThat(publishPaymentEvent.publishNext()).isFalse();
+		verify(eventPublisher, times(10)).publish(PaymentSucceeded.EVENT_TYPE, bookingUuid, "{}");
 	}
 
 	@Test

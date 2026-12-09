@@ -24,7 +24,7 @@ public class ReceiveVirtualAccountDepositService {
 	public boolean receive(String orderId, String secret) {
 		var account = deposits.lockByOrderId(orderId).orElse(null);
 		if (account == null || account.encryptedSecret() == null
-			|| !MessageDigest.isEqual(encryption.decrypt(account.encryptedSecret()),
+			|| !MessageDigest.isEqual(encryption.decryptBytes(account.encryptedSecret()),
 				secret.getBytes(StandardCharsets.UTF_8))) {
 			return false;
 		}

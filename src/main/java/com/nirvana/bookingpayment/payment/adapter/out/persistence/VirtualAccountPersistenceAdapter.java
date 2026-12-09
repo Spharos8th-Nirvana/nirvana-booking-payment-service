@@ -8,11 +8,13 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 import com.nirvana.bookingpayment.payment.adapter.out.persistence.entity.VirtualAccountJpaEntity;
+import com.nirvana.bookingpayment.payment.adapter.out.persistence.entity.PaymentTransactionJpaEntity;
 import com.nirvana.bookingpayment.payment.adapter.out.persistence.repository.PaymentTransactionJpaRepository;
 import com.nirvana.bookingpayment.payment.adapter.out.persistence.repository.VirtualAccountJpaRepository;
 import com.nirvana.bookingpayment.payment.application.port.out.VirtualAccountPort;
 import com.nirvana.bookingpayment.payment.domain.VirtualAccountDetails;
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
+import com.nirvana.bookingpayment.payment.domain.PaymentTransaction;
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionType;
 
 import lombok.RequiredArgsConstructor;
@@ -41,5 +43,13 @@ class VirtualAccountPersistenceAdapter implements VirtualAccountPort {
 			.flatMap(payment -> accounts.findByPaymentId(payment.getId()))
 			.map(VirtualAccountJpaEntity::toDetails)
 			.filter(account -> account.dueDate().isAfter(clock.instant()));
+	}
+
+	@Override
+	public Optional<PaymentTransaction> claimDepositReminder(LocalDateTime now, LocalDateTime dueBy) {
+		return accounts.lockNextDepositReminder(now, dueBy).map(account -> {
+			account.markDepositDueNotified(now);
+			return payments.findById(account.paymentId()).map(PaymentTransactionJpaEntity::toDomain).orElseThrow();
+		});
 	}
 }

@@ -16,6 +16,10 @@ class PaymentKafkaPublisherTest {
 	@ParameterizedTest
 	@CsvSource({
 		"VirtualAccountIssued, nirvana.payment.virtual-account-issued, {}",
+		"VirtualAccountDepositDueSoon, nirvana.payment.virtual-account-deposit-due-soon, {}",
+		"RefundSucceeded, nirvana.payment.refund-succeeded, {}",
+		"RefundFailed, nirvana.payment.refund-failed, {}",
+		"RefundAccountRequested, nirvana.payment.refund-account-requested, {}",
 		"PaymentSucceeded, payment.events, {}",
 		"PaymentSucceeded, nirvana.payment.payment-succeeded, {\"schemaVersion\":1}"
 	})
