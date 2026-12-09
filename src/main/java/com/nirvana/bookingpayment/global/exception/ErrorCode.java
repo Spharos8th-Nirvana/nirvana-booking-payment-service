@@ -51,15 +51,16 @@ public enum ErrorCode {
 	BOOKING_NOT_PAYABLE(HttpStatus.CONFLICT, "지금은 결제할 수 없는 예약입니다."),
 	PAYMENT_METHOD_MISMATCH(HttpStatus.CONFLICT, "처음 선택한 결제 수단을 사용해주세요."),
 	PAYMENT_METHOD_UNAVAILABLE(HttpStatus.CONFLICT, "현재 사용할 수 없는 결제 수단입니다."),
-	REFUND_NOT_FOUND(HttpStatus.NOT_FOUND, "환불 거래를 찾을 수 없습니다."),
-	REFUND_STATUS_CONFLICT(HttpStatus.CONFLICT, "현재 상태에서는 환불 계좌를 입력할 수 없습니다."),
 	PAYMENT_ALREADY_IN_PROGRESS(HttpStatus.CONFLICT, "이미 진행 중이거나 완료된 결제가 있습니다."),
 	IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT, "같은 요청 키에 다른 결제 정보가 사용되었습니다."),
 	PAYMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "결제 거래를 찾을 수 없습니다."),
 	PAYMENT_ORDER_MISMATCH(HttpStatus.BAD_REQUEST, "결제 주문번호가 일치하지 않습니다."),
 	PAYMENT_AMOUNT_MISMATCH(HttpStatus.BAD_REQUEST, "결제 금액이 일치하지 않습니다."),
 	PAYMENT_STATUS_CONFLICT(HttpStatus.CONFLICT, "현재 상태에서 결제를 승인할 수 없습니다."),
-	PAYMENT_EXPIRED(HttpStatus.CONFLICT, "결제 기한이 지났습니다.");
+	PAYMENT_EXPIRED(HttpStatus.CONFLICT, "결제 기한이 지났습니다."),
+	REFUND_NOT_FOUND(HttpStatus.NOT_FOUND, "환불 거래를 찾을 수 없습니다."),
+	REFUND_STATUS_CONFLICT(HttpStatus.CONFLICT, "현재 상태에서 요청한 환불 작업을 처리할 수 없습니다."),
+	PG_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "결제사 조회가 지연되고 있습니다. 잠시 후 다시 시도해 주세요.");
 
 	private final HttpStatus status;
 	private final String message;
