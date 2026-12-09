@@ -80,6 +80,20 @@ class BookingTest {
 	}
 
 	@Test
+	void 결제대기는_만료_시각부터_기한이_지난_예약이고_1초_전에는_아니다() {
+		Booking booking = placeBooking(1, 0);
+
+		assertThat(booking.isPaymentOverdue(EXPIRES_AT)).isTrue();
+		assertThat(booking.isPaymentOverdue(EXPIRES_AT.minusSeconds(1))).isFalse();
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = BookingStatus.class, names = "PENDING_PAYMENT", mode = EnumSource.Mode.EXCLUDE)
+	void 결제대기가_아니면_기한이_지나도_만료_대상이_아니다(BookingStatus status) {
+		assertThat(restoreBooking(status).isPaymentOverdue(EXPIRES_AT.plusDays(1))).isFalse();
+	}
+
+	@Test
 	void 결제_금액이_예약_금액과_같은지_확인한다() {
 		Booking booking = placeBooking(1, 0);
 

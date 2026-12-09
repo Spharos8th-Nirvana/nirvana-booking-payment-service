@@ -125,6 +125,11 @@ public class Booking {
 		}
 	}
 
+	// 결제대기인데 기한이 지났는지 본다. 기한 시각부터는 결제할 수 없으므로 만료 대상이다. (BK-42)
+	public boolean isPaymentOverdue(LocalDateTime at) {
+		return status == BookingStatus.PENDING_PAYMENT && !at.isBefore(expiresAt);
+	}
+
 	// 결제 금액이 예약 금액과 같은지 본다. 다르면 확정하지 않는다. (BK-41 ②)
 	public boolean matchesTotalPrice(int paidAmount) {
 		return totalPrice == paidAmount;

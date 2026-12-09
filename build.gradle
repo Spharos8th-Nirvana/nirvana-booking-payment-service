@@ -81,4 +81,6 @@ tasks.named('test') {
 // 테스트용 시크릿은 운영 환경변수와 분리합니다.
 tasks.named('test') {
     systemProperty 'INTERNAL_TOKEN_SECRET', 'test-internal-token-secret-0123456789'
+    // 결제 기한 만료 배치는 앱이 뜨자마자 돌아 다른 테스트 데이터를 바꿀 수 있어 끈다.
+    systemProperty 'booking.expiry.enabled', 'false'
 }
