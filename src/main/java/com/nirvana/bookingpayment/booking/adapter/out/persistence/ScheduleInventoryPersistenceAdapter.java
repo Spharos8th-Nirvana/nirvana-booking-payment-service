@@ -51,12 +51,6 @@ public class ScheduleInventoryPersistenceAdapter
 	}
 
 	@Override
-	public Optional<ScheduleInventory> findForUpdate(UUID scheduleUuid) {
-		return scheduleInventoryJpaRepository.findLockedByScheduleUuid(scheduleUuid)
-			.map(scheduleInventoryMapper::toDomain);
-	}
-
-	@Override
 	public void save(ScheduleInventory inventory) {
 		scheduleInventoryJpaRepository.save(scheduleInventoryMapper.toJpaEntity(inventory));
 	}

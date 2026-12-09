@@ -41,11 +41,12 @@ class SyncScheduleInventoryService implements SyncScheduleInventoryUseCase {
 			return;
 		}
 		// 생성 이벤트보다 먼저 왔으면 롤백하고 재시도한다. 10분 안에 생성되지 않으면 DLT에서 다시 보낸다.
-		var inventory = saveInventories.findForUpdate(command.scheduleUuid())
+		var inventory = loadInventories.findByScheduleUuid(command.scheduleUuid())
 			.orElseThrow(() -> new IllegalStateException("Schedule inventory not created yet: " + command.scheduleUuid()));
 		if (!inventory.updateCapacity(command.capacity())) {
 			return;
 		}
+		// 그사이 좌석 차감이 version을 올렸으면 저장이 충돌 예외로 롤백되고 오류 처리기가 재시도한다.
 		saveInventories.save(inventory);
 		seatHoldReleaser.evictAfterCommit(command.scheduleUuid());
 	}

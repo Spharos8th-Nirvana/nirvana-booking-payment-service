@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -19,6 +20,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 
 import com.nirvana.bookingpayment.booking.application.port.in.SyncScheduleInventoryUseCase.ChangeCapacityCommand;
 import com.nirvana.bookingpayment.booking.application.port.in.SyncScheduleInventoryUseCase.CreateCommand;
@@ -85,7 +87,7 @@ class SyncScheduleInventoryServiceTest {
 	void 정원이_늘면_저장하고_커밋_뒤_좌석_키를_지운다() {
 		given(processedEvents.markProcessed(EVENT_ID, "ScheduleCapacityChanged")).willReturn(true);
 		var inventory = inventory(10);
-		given(saveInventories.findForUpdate(SCHEDULE_UUID)).willReturn(Optional.of(inventory));
+		given(loadInventories.findByScheduleUuid(SCHEDULE_UUID)).willReturn(Optional.of(inventory));
 
 		service.changeCapacity(new ChangeCapacityCommand(EVENT_ID, SCHEDULE_UUID, 15));
 
@@ -97,7 +99,7 @@ class SyncScheduleInventoryServiceTest {
 	@Test
 	void 받은_정원이_저장값_이하면_저장하지_않고_키도_지우지_않는다() {
 		given(processedEvents.markProcessed(EVENT_ID, "ScheduleCapacityChanged")).willReturn(true);
-		given(saveInventories.findForUpdate(SCHEDULE_UUID)).willReturn(Optional.of(inventory(10)));
+		given(loadInventories.findByScheduleUuid(SCHEDULE_UUID)).willReturn(Optional.of(inventory(10)));
 
 		service.changeCapacity(new ChangeCapacityCommand(EVENT_ID, SCHEDULE_UUID, 8));
 
@@ -106,9 +108,22 @@ class SyncScheduleInventoryServiceTest {
 	}
 
 	@Test
+	void 저장이_version_충돌이면_예외를_그대로_던지고_키를_지우지_않는다() {
+		given(processedEvents.markProcessed(EVENT_ID, "ScheduleCapacityChanged")).willReturn(true);
+		var inventory = inventory(10);
+		given(loadInventories.findByScheduleUuid(SCHEDULE_UUID)).willReturn(Optional.of(inventory));
+		willThrow(new ObjectOptimisticLockingFailureException(ScheduleInventory.class, 1L))
+			.given(saveInventories).save(inventory);
+
+		assertThatThrownBy(() -> service.changeCapacity(new ChangeCapacityCommand(EVENT_ID, SCHEDULE_UUID, 15)))
+			.isInstanceOf(ObjectOptimisticLockingFailureException.class);
+		verifyNoInteractions(seatHoldReleaser);
+	}
+
+	@Test
 	void 생성_전에_온_정원_변경은_예외로_재시도하게_한다() {
 		given(processedEvents.markProcessed(EVENT_ID, "ScheduleCapacityChanged")).willReturn(true);
-		given(saveInventories.findForUpdate(SCHEDULE_UUID)).willReturn(Optional.empty());
+		given(loadInventories.findByScheduleUuid(SCHEDULE_UUID)).willReturn(Optional.empty());
 
 		assertThatThrownBy(() -> service.changeCapacity(new ChangeCapacityCommand(EVENT_ID, SCHEDULE_UUID, 15)))
 			.isInstanceOf(IllegalStateException.class);
