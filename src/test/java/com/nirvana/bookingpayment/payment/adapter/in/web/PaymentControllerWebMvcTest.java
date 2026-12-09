@@ -36,10 +36,13 @@ import com.nirvana.bookingpayment.payment.application.port.in.ApproveCardPayment
 import com.nirvana.bookingpayment.payment.application.port.in.GetPaymentDetailUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.IssueVirtualAccountUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.ListBookingPaymentsUseCase;
+import com.nirvana.bookingpayment.payment.application.port.in.ListPaymentRefundsUseCase;
+import com.nirvana.bookingpayment.payment.application.port.in.ListPaymentRefundsUseCase.DisplayStatus;
 import com.nirvana.bookingpayment.payment.application.port.in.PreparePaymentUseCase;
 import com.nirvana.bookingpayment.payment.domain.PaymentTransaction;
 import com.nirvana.bookingpayment.payment.domain.VirtualAccountDetails;
 import com.nirvana.bookingpayment.payment.domain.enums.PaymentMethod;
+import com.nirvana.bookingpayment.payment.domain.enums.RefundType;
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionType;
 
@@ -72,10 +75,41 @@ class PaymentControllerWebMvcTest {
 	private ListBookingPaymentsUseCase listBookingPayments;
 
 	@MockitoBean
+	private ListPaymentRefundsUseCase listPaymentRefunds;
+
+	@MockitoBean
 	private ApproveCardPaymentUseCase approveCardPayment;
 
 	@MockitoBean
 	private IssueVirtualAccountUseCase issueVirtualAccount;
+
+	@Test
+	void refundHistoryIsLimitedToUsersAndAdministrators() throws Exception {
+		var path = "/api/v1/payments/{paymentUuid}/refunds";
+		mockMvc.perform(get(path, PAYMENT_UUID)).andExpect(status().isUnauthorized());
+		mockMvc.perform(withAccount(get(path, PAYMENT_UUID), ACCOUNT_ID, AccountType.OPERATOR))
+			.andExpect(status().isForbidden());
+		verifyNoInteractions(listPaymentRefunds);
+	}
+
+	@ParameterizedTest
+	@CsvSource({"USER, false", "ADMIN, true"})
+	void refundHistoryReturnsOnlyTheDisplayFields(AccountType accountType, boolean admin) throws Exception {
+		var refundUuid = UUID.randomUUID();
+		given(listPaymentRefunds.list(PAYMENT_UUID, ACCOUNT_ID, admin)).willReturn(new ListPaymentRefundsUseCase.Result(
+			List.of(new ListPaymentRefundsUseCase.Item(refundUuid, 2500, RefundType.USER_CANCEL,
+				DisplayStatus.NEEDS_ACCOUNT, LocalDateTime.of(2026, 12, 9, 3, 0)))));
+
+		mockMvc.perform(withAccount(get("/api/v1/payments/{paymentUuid}/refunds", PAYMENT_UUID), ACCOUNT_ID, accountType))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.data.items[0].refundUuid").value(refundUuid.toString()))
+			.andExpect(jsonPath("$.data.items[0].amount").value(2500))
+			.andExpect(jsonPath("$.data.items[0].type").value("USER_CANCEL"))
+			.andExpect(jsonPath("$.data.items[0].displayStatus").value("NEEDS_ACCOUNT"))
+			.andExpect(jsonPath("$.data.items[0].updatedAt").value("2026-12-09T03:00:00Z"))
+			.andExpect(jsonPath("$.data.items[0].status").doesNotExist())
+			.andExpect(jsonPath("$.data.items[0].accountNumber").doesNotExist());
+	}
 
 	@Test
 	void 결제_준비는_헤더가_없으면_401_UNAUTHORIZED다() throws Exception {

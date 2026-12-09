@@ -31,6 +31,7 @@ import com.nirvana.bookingpayment.payment.application.port.in.ApproveCardPayment
 import com.nirvana.bookingpayment.payment.application.port.in.GetPaymentDetailUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.IssueVirtualAccountUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.ListBookingPaymentsUseCase;
+import com.nirvana.bookingpayment.payment.application.port.in.ListPaymentRefundsUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.PreparePaymentUseCase;
 import com.nirvana.bookingpayment.payment.domain.enums.PaymentMethod;
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
@@ -47,6 +48,7 @@ class PaymentController implements PaymentApi {
 	private final PreparePaymentUseCase preparePayment;
 	private final GetPaymentDetailUseCase getPaymentDetail;
 	private final ListBookingPaymentsUseCase listBookingPayments;
+	private final ListPaymentRefundsUseCase listPaymentRefunds;
 	private final ApproveCardPaymentUseCase approveCardPayment;
 	private final IssueVirtualAccountUseCase issueVirtualAccount;
 	private final PaymentWindowProperties window;
@@ -108,6 +110,14 @@ class PaymentController implements PaymentApi {
 		@LoginAccount CurrentAccount account, Pageable pageable) {
 		return ApiResponse.success(listBookingPayments.list(bookingUuid, account.accountId(),
 			canReadAsAdmin(account), pageable.getPageNumber(), pageable.getPageSize()));
+	}
+
+	@Override
+	@GetMapping("/payments/{paymentUuid}/refunds")
+	@RequireAccountType({AccountType.USER, AccountType.ADMIN})
+	public ApiResponse<ListPaymentRefundsUseCase.Result> refunds(@PathVariable UUID paymentUuid,
+		@LoginAccount CurrentAccount account) {
+		return ApiResponse.success(listPaymentRefunds.list(paymentUuid, account.accountId(), canReadAsAdmin(account)));
 	}
 
 	private boolean canReadAsAdmin(CurrentAccount account) {
