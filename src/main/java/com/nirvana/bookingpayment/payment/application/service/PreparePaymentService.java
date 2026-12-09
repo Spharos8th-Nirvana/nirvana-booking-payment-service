@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,6 +25,9 @@ class PreparePaymentService implements PreparePaymentUseCase {
 	private final BookingPaymentTargetPort targets;
 	private final PaymentTransactionPort payments;
 	private final Clock clock;
+
+	@Value("${payment.virtual-account.enabled:false}")
+	private boolean virtualAccountEnabled;
 
 	@Override
 	@Transactional("paymentTransactionManager")
@@ -49,7 +53,7 @@ class PreparePaymentService implements PreparePaymentUseCase {
 		if (blocking.filter(attempt -> attempt.method() != method).isPresent()) {
 			throw new BusinessException(ErrorCode.PAYMENT_METHOD_MISMATCH);
 		}
-		if (method != PaymentMethod.CARD) {
+		if (method == PaymentMethod.VIRTUAL_ACCOUNT && !virtualAccountEnabled) {
 			throw new BusinessException(ErrorCode.PAYMENT_METHOD_UNAVAILABLE);
 		}
 		if (blocking.isPresent()) {

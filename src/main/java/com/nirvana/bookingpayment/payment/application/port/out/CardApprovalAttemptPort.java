@@ -26,6 +26,9 @@ public interface CardApprovalAttemptPort {
 	record Succeeded(LocalDateTime approvedAt) implements Outcome {
 	}
 
+	record WaitingDeposit() implements Outcome {
+	}
+
 	record Failed(String failureCode) implements Outcome {
 	}
 
