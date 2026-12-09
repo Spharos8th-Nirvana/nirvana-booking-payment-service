@@ -60,12 +60,14 @@ import tools.jackson.databind.json.JsonMapper;
 	"booking-payment.events.retry.max-elapsed-time=PT0.5S"
 })
 @EmbeddedKafka(partitions = 3, topics = {
-	KafkaDeadLetterIntegrationTest.PAYMENT_SUCCEEDED, KafkaDeadLetterIntegrationTest.BOOKING_LIFECYCLE,
+	KafkaDeadLetterIntegrationTest.PAYMENT_SUCCEEDED, KafkaDeadLetterIntegrationTest.PAYMENT_SUCCEEDED_LEGACY,
+	KafkaDeadLetterIntegrationTest.BOOKING_LIFECYCLE,
 	KafkaDeadLetterIntegrationTest.BOOKING_DLT, KafkaDeadLetterIntegrationTest.PAYMENT_DLT})
 @DirtiesContext
 class KafkaDeadLetterIntegrationTest {
 
 	static final String PAYMENT_SUCCEEDED = "nirvana.payment.payment-succeeded";
+	static final String PAYMENT_SUCCEEDED_LEGACY = "payment.events";
 	static final String BOOKING_LIFECYCLE = "nirvana.booking.booking-lifecycle";
 	static final String BOOKING_DLT = "nirvana.dlt.booking-payment-confirmation";
 	static final String PAYMENT_DLT = "nirvana.dlt.payment-booking-lifecycle";
@@ -97,6 +99,17 @@ class KafkaDeadLetterIntegrationTest {
 		var dead = awaitDeadLetter(BOOKING_DLT, key);
 		assertThat(dead.partition()).isEqualTo(PARTITION);
 		assertThat(dead.value()).isEqualTo("{not json");
+		verify(bookings, never()).confirm(any());
+	}
+
+	@Test
+	void 옛_토픽의_필드가_빠진_평면_메시지도_재시도_없이_같은_DLT로_간다() throws Exception {
+		var key = UUID.randomUUID().toString();
+		send(PAYMENT_SUCCEEDED_LEGACY, key, "{\"eventId\":\"" + UUID.randomUUID()
+			+ "\",\"eventType\":\"PaymentSucceeded\",\"bookingUuid\":\"" + key + "\"}");
+
+		var dead = awaitDeadLetter(BOOKING_DLT, key);
+		assertThat(dead.partition()).isEqualTo(PARTITION);
 		verify(bookings, never()).confirm(any());
 	}
 

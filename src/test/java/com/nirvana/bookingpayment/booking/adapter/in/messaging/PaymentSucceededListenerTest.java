@@ -42,6 +42,25 @@ class PaymentSucceededListenerTest {
 	}
 
 	@Test
+	void 옛_평면_형식도_같은_명령으로_예약_확정을_요청한다() {
+		listener.onPaymentEvent(record(BOOKING_UUID.toString(), legacy(payload())));
+
+		var command = ArgumentCaptor.forClass(ConfirmBookingPaymentUseCase.Command.class);
+		verify(bookings).confirm(command.capture());
+		assertThat(command.getValue()).isEqualTo(new ConfirmBookingPaymentUseCase.Command(EVENT_ID, BOOKING_UUID,
+			PAYMENT_UUID, 130_000, LocalDateTime.of(2026, 12, 5, 1, 0, 0, 123_000_000)));
+	}
+
+	@Test
+	void 옛_평면_형식도_필드가_없거나_키가_다르면_형식_오류다() {
+		var payload = payload();
+		payload.remove("paymentUuid");
+
+		assertInvalid(record(BOOKING_UUID.toString(), legacy(payload)));
+		assertInvalid(record(UUID.randomUUID().toString(), legacy(payload())));
+	}
+
+	@Test
 	void 다른_eventType은_무시한다() {
 		listener.onPaymentEvent(record(BOOKING_UUID.toString(), envelope("PaymentFailed", 9, Map.of())));
 
@@ -87,6 +106,15 @@ class PaymentSucceededListenerTest {
 		payload.put("amount", 130_000);
 		payload.put("approvedAt", "2026-12-05T01:00:00.123Z");
 		return payload;
+	}
+
+	private static String legacy(Map<String, Object> payload) {
+		var message = new LinkedHashMap<String, Object>();
+		message.put("eventId", EVENT_ID);
+		message.put("eventType", "PaymentSucceeded");
+		message.put("occurredAt", "2026-12-05T01:00:01Z");
+		message.putAll(payload);
+		return JSON.writeValueAsString(message);
 	}
 
 	private static String envelope(String eventType, int schemaVersion, Map<String, Object> payload) {
