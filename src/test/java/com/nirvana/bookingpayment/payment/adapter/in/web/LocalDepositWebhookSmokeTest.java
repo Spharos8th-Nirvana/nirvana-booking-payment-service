@@ -38,6 +38,7 @@ import com.nirvana.bookingpayment.payment.application.port.out.ConfirmCardPaymen
 import com.nirvana.bookingpayment.payment.application.port.out.CancelCardPaymentPort;
 import com.nirvana.bookingpayment.payment.application.port.out.CancelUnfundedVirtualAccountPort;
 import com.nirvana.bookingpayment.payment.application.port.out.LookupCardPaymentPort;
+import com.nirvana.bookingpayment.payment.application.port.out.LookupApprovalRecoveryPort;
 import com.nirvana.bookingpayment.payment.application.port.out.LookupVirtualAccountDepositPort;
 import com.nirvana.bookingpayment.payment.application.port.out.PaymentTransactionPort;
 import com.nirvana.bookingpayment.payment.domain.PaymentTransaction;
@@ -70,7 +71,8 @@ class LocalDepositWebhookSmokeTest {
 	@Autowired IssueVirtualAccountUseCase issuance;
 	@Autowired @Qualifier("paymentDataSource") DataSource dataSource;
 	@MockitoBean(extraInterfaces = {ConfirmCardPaymentPort.class, CancelCardPaymentPort.class,
-		LookupCardPaymentPort.class, LookupVirtualAccountDepositPort.class, CancelUnfundedVirtualAccountPort.class})
+		LookupCardPaymentPort.class, LookupVirtualAccountDepositPort.class, CancelUnfundedVirtualAccountPort.class,
+		LookupApprovalRecoveryPort.class})
 	ConfirmVirtualAccountPort confirm;
 
 	@Test

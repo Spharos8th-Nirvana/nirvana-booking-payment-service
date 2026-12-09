@@ -58,6 +58,8 @@ import com.nirvana.bookingpayment.payment.application.port.in.PublishPaymentEven
 import com.nirvana.bookingpayment.payment.application.port.out.ConfirmCardPaymentPort;
 import com.nirvana.bookingpayment.payment.application.port.out.ConfirmCardPaymentPort.CardApproval;
 import com.nirvana.bookingpayment.payment.application.port.out.ConfirmVirtualAccountPort;
+import com.nirvana.bookingpayment.payment.application.port.out.LookupApprovalRecoveryPort;
+import com.nirvana.bookingpayment.payment.application.port.out.LookupApprovalRecoveryPort.Snapshot;
 import com.nirvana.bookingpayment.payment.application.port.out.LookupVirtualAccountDepositPort;
 import com.nirvana.bookingpayment.payment.application.port.out.LookupVirtualAccountDepositPort.DepositSnapshot;
 import com.nirvana.bookingpayment.payment.application.port.out.VirtualAccountClosurePort;
@@ -87,7 +89,7 @@ import tools.jackson.databind.json.JsonMapper;
 	FinishVirtualAccountIssuanceService.class, VirtualAccountSecretEncryption.class, PublishPaymentEventService.class,
 	ReceiveVirtualAccountDepositService.class, CheckVirtualAccountDepositsService.class,
 	ApplyVirtualAccountDepositService.class, CloseUnfundedVirtualAccountsService.class,
-	HandleBookingRefundEventService.class})
+	HandleBookingRefundEventService.class, RecoverPaymentApprovalsService.class, PaymentApprovalRecoveryTransactions.class})
 class CardApprovalTransactionTest {
 
 	private static final UUID USER_UUID = UUID.randomUUID();
@@ -123,6 +125,12 @@ class CardApprovalTransactionTest {
 	private ApplyVirtualAccountDepositService depositResults;
 
 	@Autowired
+	private RecoverPaymentApprovalsService approvalRecovery;
+
+	@Autowired
+	private PaymentApprovalRecoveryTransactions recoveryTransactions;
+
+	@Autowired
 	private PaymentTransactionPort payments;
 
 	@Autowired
@@ -136,6 +144,9 @@ class CardApprovalTransactionTest {
 
 	@MockitoBean
 	private LookupVirtualAccountDepositPort depositGateway;
+
+	@MockitoBean
+	private LookupApprovalRecoveryPort recoveryGateway;
 
 	@MockitoBean
 	private CancelUnfundedVirtualAccountPort cancellationGateway;
@@ -165,6 +176,91 @@ class CardApprovalTransactionTest {
 		jdbc.update("delete from nirvana_payment.virtualAccounts");
 		jdbc.update("delete from nirvana_payment.paymentTransactions");
 		jdbc.update("delete from nirvana_payment.paymentTargets");
+	}
+
+	@Test
+	void anotherWorkerCannotClaimWhileApprovalRecoveryIsLookingUpToss() throws Exception {
+		setRecoverablePayment(TransactionStatus.UNKNOWN, LocalDateTime.now(ZoneOffset.UTC));
+		var lookupStarted = new CountDownLatch(1);
+		var releaseLookup = new CountDownLatch(1);
+		given(recoveryGateway.findForRecovery(payment.orderId(), PAYMENT_KEY)).willAnswer(invocation -> {
+			lookupStarted.countDown();
+			assertThat(releaseLookup.await(10, TimeUnit.SECONDS)).isTrue();
+			return successfulRecovery();
+		});
+
+		try (var workers = Executors.newFixedThreadPool(2)) {
+			var first = workers.submit(approvalRecovery::recoverPending);
+			try {
+				assertThat(lookupStarted.await(10, TimeUnit.SECONDS)).isTrue();
+				workers.submit(approvalRecovery::recoverPending).get(10, TimeUnit.SECONDS);
+				assertThat(outboxCount()).isZero();
+			} finally {
+				releaseLookup.countDown();
+			}
+			first.get(10, TimeUnit.SECONDS);
+		}
+		verify(recoveryGateway).findForRecovery(payment.orderId(), PAYMENT_KEY);
+		assertThat(statusOf(payment)).isEqualTo(TransactionStatus.SUCCEEDED);
+		assertThat(outboxCount()).isEqualTo(1);
+	}
+
+	@Test
+	void staleWorkerCannotApplyItsResultAfterAnotherWorkerReclaimsThePayment() {
+		setRecoverablePayment(TransactionStatus.UNKNOWN, LocalDateTime.now(ZoneOffset.UTC));
+		var first = recoveryTransactions.claimNext().orElseThrow();
+		jdbc.update("update nirvana_payment.paymentTransactions set approvalRecoveryAfter = ? where uuid = ?",
+			LocalDateTime.now(ZoneOffset.UTC).minusMinutes(1), payment.uuid().toString());
+		var second = recoveryTransactions.claimNext().orElseThrow();
+
+		recoveryTransactions.apply(first, successfulRecovery());
+		assertThat(outboxCount()).isZero();
+		recoveryTransactions.apply(second, successfulRecovery());
+		assertThat(statusOf(payment)).isEqualTo(TransactionStatus.SUCCEEDED);
+		assertThat(outboxCount()).isEqualTo(1);
+	}
+
+	@Test
+	void skipsFreshApprovalsAndDefersAnUncertainLookupWithoutChangingTheStatus() {
+		var now = LocalDateTime.now(ZoneOffset.UTC).withNano(0);
+		setRecoverablePayment(TransactionStatus.APPROVING, now);
+		approvalRecovery.recoverPending();
+		verify(recoveryGateway, never()).findForRecovery(anyString(), anyString());
+
+		var stale = now.minusMinutes(3);
+		setRecoverablePayment(TransactionStatus.APPROVING, stale);
+		given(recoveryGateway.findForRecovery(payment.orderId(), PAYMENT_KEY))
+			.willThrow(new ResourceAccessException("temporary timeout"));
+		approvalRecovery.recoverPending();
+		approvalRecovery.recoverPending();
+
+		verify(recoveryGateway).findForRecovery(payment.orderId(), PAYMENT_KEY);
+		assertThat(statusOf(payment)).isEqualTo(TransactionStatus.APPROVING);
+		assertThat(jdbc.queryForObject("select updatedAt from nirvana_payment.paymentTransactions where uuid = ?",
+			LocalDateTime.class, payment.uuid().toString())).isEqualTo(stale);
+		assertThat(outboxCount()).isZero();
+	}
+
+	@Test
+	void rollsBackRecoveredSuccessWhenTheOutboxWriteFails() {
+		setRecoverablePayment(TransactionStatus.UNKNOWN, LocalDateTime.now(ZoneOffset.UTC));
+		var claim = recoveryTransactions.claimNext().orElseThrow();
+		willThrow(new IllegalStateException("outbox down")).given(outbox).append(any(PaymentSucceeded.class));
+
+		assertThatThrownBy(() -> recoveryTransactions.apply(claim, successfulRecovery()))
+			.isInstanceOf(IllegalStateException.class);
+
+		assertThat(statusOf(payment)).isEqualTo(TransactionStatus.UNKNOWN);
+		assertThat(outboxCount()).isZero();
+	}
+
+	private void setRecoverablePayment(TransactionStatus status, LocalDateTime updatedAt) {
+		jdbc.update("update nirvana_payment.paymentTransactions set status = ?, paymentKey = ?, updatedAt = ? where uuid = ?",
+			status.name(), PAYMENT_KEY, updatedAt, payment.uuid().toString());
+	}
+
+	private Optional<Snapshot> successfulRecovery() {
+		return Optional.of(new Snapshot(PAYMENT_KEY, payment.orderId(), AMOUNT, "DONE", APPROVED_AT));
 	}
 
 	@Test
