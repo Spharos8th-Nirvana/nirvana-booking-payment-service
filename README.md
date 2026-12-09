@@ -268,6 +268,30 @@ payload 예시(봉투의 `payload` 칸):
 
 로컬에서 직접 호출할 때는 `.env`의 `INTERNAL_TOKEN_SECRET` 값을 `X-Internal-Token`에 넣습니다.
 
+## 내부 API
+
+다른 서비스가 직접 부르는 `/internal/**` API입니다. 게이트웨이 라우트에 넣지 않습니다. 공통 인증 패키지(0.1.1)는 헤더가 하나도 없으면 통과시키고, `X-Internal-Token`을 보냈는데 값이 틀리면 401 `INVALID_INTERNAL_TOKEN`으로 막습니다.
+
+| 경로 | 호출자 | 요청 | 응답 |
+| --- | --- | --- | --- |
+| `GET /internal/payments?bookingUuid=` | Booking 결제 기한 만료 배치 (PAY-10) | 예약 UUID | 200 결제 상태(`VALID_SUCCESS`·`IN_PROGRESS`·`NONE`) |
+| `POST /internal/v1/bookings/usage-checks` | Program (판매 중지·회차 삭제·가격 변경·회차 날짜 변경 전, PRG-X-010) | `{ "programUuid": "UUID" }` 또는 `{ "scheduleUuid": "UUID" }` 중 하나 | 200 `{ "hasOngoingBookings": bool, "hasBookingHistory": bool }` |
+
+예약 사용 여부 확인(`usage-checks`):
+
+- `hasOngoingBookings`: 상태가 `PENDING_PAYMENT`·`CONFIRMED`인 예약이 있음
+- `hasBookingHistory`: 상태와 관계없이(취소 포함) 예약이 있음
+- 예약·재고 행이 없으면 둘 다 `false`로 200입니다.
+- 둘 다 없거나 둘 다 보내면 400 `VALIDATION_FAILED`(`details[0].field = singleTarget`), UUID 형식이 틀리면 400 `INVALID_REQUEST`입니다.
+- 확인만 합니다. 행 잠금, 판매 차단(`bookable`), 예약 취소·환불, 이벤트 발행은 하지 않습니다. 확인 직후 새 예약이 들어올 수 있습니다.
+- 회차는 `bookings`의 `IX_bookings_schedule_status`로, 프로그램은 `scheduleInventory`의 `IX_scheduleInventory_program_date`로 회차를 찾은 뒤 같은 예약 인덱스로 EXISTS 확인합니다(`bookings.programUuid`에는 인덱스가 없음).
+
+```bash
+curl -X POST http://localhost:8083/internal/v1/bookings/usage-checks \
+  -H 'Content-Type: application/json' \
+  -d '{"scheduleUuid":"<scheduleUuid>"}'
+```
+
 ## 빌드·테스트
 
 macOS, Linux, Windows Git Bash:
