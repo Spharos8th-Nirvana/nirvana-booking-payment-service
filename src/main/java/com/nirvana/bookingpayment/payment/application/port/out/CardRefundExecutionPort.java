@@ -11,6 +11,8 @@ public interface CardRefundExecutionPort {
 
 	void markUnknown(UUID refundUuid);
 
+	void markFailed(UUID refundUuid, String failureCode);
+
 	record Work(UUID refundUuid, String paymentKey, int amount, int pgAttemptNo) {
 
 		public String idempotencyKey() {

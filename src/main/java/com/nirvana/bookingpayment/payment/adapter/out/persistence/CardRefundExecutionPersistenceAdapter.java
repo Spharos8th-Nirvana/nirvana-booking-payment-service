@@ -21,6 +21,7 @@ class CardRefundExecutionPersistenceAdapter implements CardRefundExecutionPort {
 
 	private final RefundDetailJpaRepository details;
 	private final PaymentTransactionJpaRepository transactions;
+	private final CardRefundResultPersistenceAdapter results;
 
 	@Override
 	public Optional<Work> claimNext() {
@@ -37,16 +38,17 @@ class CardRefundExecutionPersistenceAdapter implements CardRefundExecutionPort {
 
 	@Override
 	public void complete(UUID refundUuid, String transactionKey) {
-		finish(refundUuid, TransactionStatus.SUCCEEDED, transactionKey);
+		results.complete(refundUuid, transactionKey);
 	}
 
 	@Override
 	public void markUnknown(UUID refundUuid) {
-		finish(refundUuid, TransactionStatus.UNKNOWN, null);
+		transactions.findLockedByUuidAndTransactionType(refundUuid.toString(), TransactionType.REFUND)
+			.orElseThrow().finishRefund(TransactionStatus.UNKNOWN, null, null);
 	}
 
-	private void finish(UUID refundUuid, TransactionStatus outcome, String transactionKey) {
-		transactions.findLockedByUuidAndTransactionType(refundUuid.toString(), TransactionType.REFUND)
-			.orElseThrow().finishRefund(outcome, transactionKey);
+	@Override
+	public void markFailed(UUID refundUuid, String failureCode) {
+		results.fail(refundUuid, failureCode);
 	}
 }

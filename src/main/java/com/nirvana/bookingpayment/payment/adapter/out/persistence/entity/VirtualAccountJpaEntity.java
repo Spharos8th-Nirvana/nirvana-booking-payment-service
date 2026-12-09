@@ -46,6 +46,8 @@ public class VirtualAccountJpaEntity extends BaseTimeEntity {
 	@Column(length = 255)
 	private String secret;
 
+	private LocalDateTime depositDueNotifiedAt;
+
 	protected VirtualAccountJpaEntity() {
 	}
 
@@ -63,5 +65,13 @@ public class VirtualAccountJpaEntity extends BaseTimeEntity {
 
 	public VirtualAccountDetails toDetails() {
 		return new VirtualAccountDetails(bankCode, accountNumber, depositorName, dueDate.toInstant(ZoneOffset.UTC));
+	}
+
+	public Long getPaymentId() {
+		return paymentId;
+	}
+
+	public void markDepositDueNotified(LocalDateTime now) {
+		depositDueNotifiedAt = now;
 	}
 }

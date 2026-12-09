@@ -110,6 +110,12 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 - 토스 발급 결과와 예약 입금 기한이 일치하면 `WAITING_DEPOSIT`, 계좌 정보, Outbox 이벤트를 같은 트랜잭션에서 기록합니다. 예약 소유자는 승인 응답과 결제 상세에서 계좌 정보를 확인할 수 있습니다.
 - Outbox는 `VirtualAccountIssued`를 `nirvana.payment.virtual-account-issued`에 발행합니다. 메시지 키는 예약 UUID이며 본문에는 사용자·예약·결제 UUID, 금액, 입금 기한만 담습니다. 토픽 자동 생성이 꺼진 환경에서는 토픽을 미리 생성합니다.
 - 기존 결제 스키마에는 앱을 올리기 전에 `db/migrations/V003__virtual_account_secret.sql`을 적용합니다. 가상계좌 발급 테스트 환경에는 `PAYMENT_VIRTUAL_ACCOUNT_ENABLED=true`, `PAYMENT_ENCRYPTION_KEY`(Base64로 인코딩한 32바이트 키), 토스 테스트 시크릿을 설정합니다. 입금 웹훅과 미입금 취소 흐름을 연결하기 전까지 기본값은 `false`입니다.
+
+### 입금 기한과 카드 환불 알림
+
+- V003 뒤에 `V004__virtual_account_deposit_reminder.sql`을 적용합니다. 1분마다 입금 대기 거래를 검사하고, 기한이 지나지 않았으며 30분 이내인 거래에 `VirtualAccountDepositDueSoon`을 한 번 기록합니다. 거래의 알림 처리 시각과 Outbox는 함께 커밋합니다.
+- 카드 취소 실행 또는 PG 재조회가 환불 성공을 확인하면 `RefundSucceeded`를 기록합니다. 토스가 요청 오류로 취소를 확정 거절하면 `RefundFailed`를 기록하고, 결과 불명이면 `UNKNOWN`으로 남겨 재조회합니다.
+- 토픽은 각각 `nirvana.payment.virtual-account-deposit-due-soon`, `nirvana.payment.refund-succeeded`, `nirvana.payment.refund-failed`이며 키는 예약 UUID입니다. 환불 payload에 계좌 정보와 PG 오류 코드는 포함하지 않습니다.
   예약 outbox 발행기는 `OUTBOX_DISPATCH_ENABLED`로 제어합니다.
 - 카드 환불 실행과 재확인 작업은 `payment.refund.worker.enabled=true`로 활성화합니다.
 

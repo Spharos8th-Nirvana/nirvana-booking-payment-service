@@ -106,7 +106,7 @@ public class PaymentTransactionJpaEntity extends BaseTimeEntity {
         return paymentKey;
     }
 
-    public void finishRefund(TransactionStatus outcome, String cancellationKey) {
+    public void finishRefund(TransactionStatus outcome, String cancellationKey, String failureCode) {
         if (transactionType == TransactionType.REFUND && status == TransactionStatus.SUCCEEDED) {
             return;
         }
@@ -115,5 +115,6 @@ public class PaymentTransactionJpaEntity extends BaseTimeEntity {
         }
         status = outcome;
         transactionKey = cancellationKey;
+        this.failureCode = failureCode;
     }
 }
