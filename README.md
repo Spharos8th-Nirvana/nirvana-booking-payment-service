@@ -138,9 +138,7 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 ### 결제·환불 이벤트
 
 - 결제는 `BOOKING_LIFECYCLE_TOPIC`에서 예약 신청·취소·확정 실패를 수신합니다. 새 결제 성공 이벤트는 별도 설정 없이 항상 봉투 v1(K-01)로 `nirvana.payment.payment-succeeded`에 발행합니다. 기존 outbox에 남은 평면 메시지는 `payment.events`로 발행하며 예약은 전환 기간 동안 두 토픽을 모두 읽습니다.
-- 두 스키마에 팀 DDL의 `outboxEvents`, `processedEvents`를 적용합니다. 기존 환경을 전환할 때는 예약 쓰기를 일시 중지하고
-  `db/migrations/V001__booking_payment_targets.sql`과 `db/migrations/V002__payment_approving_status.sql`을 순서대로 적용합니다.
-  마이그레이션 실행 계정에는 두 스키마의 테이블 접근 권한이 필요합니다.
+- 두 스키마에는 팀 DDL의 `outboxEvents`, `processedEvents`가 필요합니다. 결제 스키마에는 `paymentTargets`와 `APPROVING`을 허용하는 결제 거래 상태 정의가 필요합니다.
 - `BOOKING_PAYMENT_EVENTS_ENABLED=false`는 결제 이벤트 발행과 예약·결제 간 이벤트 수신을 끕니다.
 
 ### 가상계좌 발급
@@ -148,7 +146,7 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 - 결제 준비에서 `VIRTUAL_ACCOUNT`를 선택한 뒤, 프론트는 준비 응답의 `paymentExpiresAt`을 토스 결제창의 `virtualAccount.dueDate`로 넘깁니다. 결제창에서 돌아온 값은 기존 `POST /api/v1/payments/{paymentUuid}/confirm`에 보냅니다.
 - 토스 발급 결과와 예약 입금 기한이 일치하면 `WAITING_DEPOSIT`, 계좌 정보, Outbox 이벤트를 같은 트랜잭션에서 기록합니다. 예약 소유자는 승인 응답과 결제 상세에서 계좌 정보를 확인할 수 있습니다.
 - Outbox는 `VirtualAccountIssued`를 `nirvana.payment.virtual-account-issued`에 발행합니다. 메시지 키는 예약 UUID이며 본문에는 사용자·예약·결제 UUID, 금액, 입금 기한만 담습니다. 토픽 자동 생성이 꺼진 환경에서는 토픽을 미리 생성합니다.
-- 기존 결제 스키마에는 앱을 올리기 전에 `db/migrations/V003__virtual_account_secret.sql`을 적용합니다. 가상계좌 발급 테스트 환경에는 `PAYMENT_VIRTUAL_ACCOUNT_ENABLED=true`, `PAYMENT_ENCRYPTION_KEY`(Base64로 인코딩한 32바이트 키), 토스 테스트 시크릿을 설정합니다. 입금 웹훅과 미입금 취소 흐름을 연결하기 전까지 기본값은 `false`입니다.
+- 가상계좌를 사용하는 결제 스키마에는 `virtualAccounts.secret`과 `depositorName VARCHAR(100) NOT NULL`이 필요합니다. 가상계좌 발급 테스트 환경에는 `PAYMENT_VIRTUAL_ACCOUNT_ENABLED=true`, `PAYMENT_ENCRYPTION_KEY`(Base64로 인코딩한 32바이트 키), 토스 테스트 시크릿을 설정합니다. 입금 웹훅과 미입금 취소 흐름을 연결하기 전까지 기본값은 `false`입니다.
   예약 outbox 발행기는 `OUTBOX_DISPATCH_ENABLED`로 제어합니다.
 - 카드 환불 실행과 재확인 작업은 `payment.refund.worker.enabled=true`로 활성화합니다.
 
@@ -221,12 +219,7 @@ payload 예시(봉투의 `payload` 칸):
 
 이용완료(BK-27)는 `endDate` 당일 KST 0시부터, 자동 이용완료(BK-43)는 `endDate` 다음 날 KST 0시 + 48시간부터 판단합니다. `endDate`가 NULL이면 `startDate` 기준입니다.
 
-`scheduleInventory.endDate` 컬럼이 없는 기존 DB에는 배포 전에 `db/migrations/V003__schedule_inventory_end_date.sql`을 적용합니다. local 프로필은 `ddl-auto: validate`라 컬럼이 없으면 앱이 뜨지 않습니다.
-
-```sql
-ALTER TABLE nirvana_booking.scheduleInventory
-    ADD COLUMN endDate DATE NULL COMMENT '회차 종료일(한국 날짜). NULL이면 시작일 기준으로 이용완료를 판단' AFTER startDate;
-```
+예약 스키마에는 `scheduleInventory.endDate`가 필요합니다. local 프로필은 `ddl-auto: validate`로 스키마를 확인합니다.
 
 ### Redis 좌석 선차감 (선택)
 
