@@ -5,27 +5,35 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
 
-import com.nirvana.bookingpayment.global.event.EventTopics;
 import com.nirvana.bookingpayment.payment.application.port.out.PublishPaymentEventPort;
+import com.nirvana.bookingpayment.payment.domain.PaymentSucceeded;
+import com.nirvana.bookingpayment.payment.domain.VirtualAccountIssued;
+
+import lombok.RequiredArgsConstructor;
+import tools.jackson.databind.json.JsonMapper;
 
 @Component
+@RequiredArgsConstructor
 class PaymentKafkaPublisher implements PublishPaymentEventPort {
-	private final KafkaTemplate<String, String> kafka;
-	private final String topic;
+	private static final JsonMapper JSON = JsonMapper.builder().build();
 
-	PaymentKafkaPublisher(KafkaTemplate<String, String> kafka, @Value(EventTopics.PAYMENT_SUCCEEDED) String topic) {
-		this.kafka = kafka;
-		this.topic = topic;
-	}
+	private final KafkaTemplate<String, String> kafka;
 
 	@Override
-	public Optional<String> publish(String bookingUuid, String payload) {
+	public Optional<String> publish(String eventType, String bookingUuid, String payload) {
+		long timeout = VirtualAccountIssued.EVENT_TYPE.equals(eventType) ? 6 : 5;
 		try {
-			kafka.send(topic, bookingUuid, payload).get(5, TimeUnit.SECONDS);
+			var topic = switch (eventType) {
+				// 저장된 메시지 형식으로 라우팅해 설정을 바꿔도 기존 outbox의 목적지는 유지한다.
+				case PaymentSucceeded.EVENT_TYPE ->
+					JSON.readTree(payload).has("schemaVersion") ? PaymentSucceeded.TOPIC : "payment.events";
+				case VirtualAccountIssued.EVENT_TYPE -> VirtualAccountIssued.TOPIC;
+				default -> throw new IllegalArgumentException("Unsupported payment outbox event type");
+			};
+			kafka.send(topic, bookingUuid, payload).get(timeout, TimeUnit.SECONDS);
 			return Optional.empty();
 		} catch (InterruptedException exception) {
 			Thread.currentThread().interrupt();

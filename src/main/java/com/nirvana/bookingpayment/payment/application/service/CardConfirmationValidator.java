@@ -17,6 +17,11 @@ import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
 class CardConfirmationValidator {
 
 	void validateRequest(PaymentTransaction payment, UUID userUuid, String orderId, int amount) {
+		validateRequest(payment, userUuid, orderId, amount, PaymentMethod.CARD);
+	}
+
+	void validateRequest(PaymentTransaction payment, UUID userUuid, String orderId, int amount,
+		PaymentMethod method) {
 		// 다른 사람의 거래는 있다는 사실도 알리지 않는다.
 		if (!payment.userUuid().equals(userUuid)) {
 			throw new BusinessException(ErrorCode.PAYMENT_NOT_FOUND);
@@ -27,7 +32,7 @@ class CardConfirmationValidator {
 		if (payment.amount() != amount) {
 			throw new BusinessException(ErrorCode.PAYMENT_AMOUNT_MISMATCH);
 		}
-		if (payment.method() != PaymentMethod.CARD) {
+		if (payment.method() != method) {
 			throw new BusinessException(ErrorCode.PAYMENT_STATUS_CONFLICT);
 		}
 	}

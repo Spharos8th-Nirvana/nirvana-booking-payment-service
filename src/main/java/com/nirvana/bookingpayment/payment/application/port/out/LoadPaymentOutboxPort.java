@@ -8,8 +8,8 @@ public interface LoadPaymentOutboxPort {
 
 	void markPublished(long id, LocalDateTime now);
 
-	void scheduleRetry(long id, LocalDateTime nextAttemptAt, String error);
+	void recordFailure(PendingEvent pending, LocalDateTime now, String error);
 
-	record PendingEvent(long id, String bookingUuid, String payload) {
+	record PendingEvent(long id, String eventType, String bookingUuid, String payload) {
 	}
 }

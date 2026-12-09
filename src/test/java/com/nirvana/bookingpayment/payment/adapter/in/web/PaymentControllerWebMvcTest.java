@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -33,9 +34,11 @@ import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
 import com.nirvana.bookingpayment.payment.application.port.in.ApproveCardPaymentUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.GetPaymentDetailUseCase;
+import com.nirvana.bookingpayment.payment.application.port.in.IssueVirtualAccountUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.ListBookingPaymentsUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.PreparePaymentUseCase;
 import com.nirvana.bookingpayment.payment.domain.PaymentTransaction;
+import com.nirvana.bookingpayment.payment.domain.VirtualAccountDetails;
 import com.nirvana.bookingpayment.payment.domain.enums.PaymentMethod;
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionType;
@@ -70,6 +73,9 @@ class PaymentControllerWebMvcTest {
 
 	@MockitoBean
 	private ApproveCardPaymentUseCase approveCardPayment;
+
+	@MockitoBean
+	private IssueVirtualAccountUseCase issueVirtualAccount;
 
 	@Test
 	void 결제_준비는_헤더가_없으면_401_UNAUTHORIZED다() throws Exception {
@@ -174,6 +180,8 @@ class PaymentControllerWebMvcTest {
 
 	@Test
 	void 카드_승인은_요청자와_승인_값을_그대로_넘기고_결과_상태를_돌려준다() throws Exception {
+		given(getPaymentDetail.getPayment(PAYMENT_UUID, ACCOUNT_ID, false)).willReturn(
+			PaymentTransaction.prepare(BOOKING_UUID, ACCOUNT_ID, "key", PaymentMethod.CARD, 12500, null));
 		var command = new ApproveCardPaymentUseCase.Command(PAYMENT_UUID, ACCOUNT_ID, "test-payment-key",
 			PAYMENT_UUID.toString(), 12500);
 		given(approveCardPayment.approve(command))
@@ -185,8 +193,29 @@ class PaymentControllerWebMvcTest {
 				.content(CONFIRM_BODY))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.data.paymentUuid").value(PAYMENT_UUID.toString()))
-			.andExpect(jsonPath("$.data.status").value("SUCCEEDED"));
+			.andExpect(jsonPath("$.data.status").value("SUCCEEDED"))
+			.andExpect(jsonPath("$.data.virtualAccount").doesNotExist());
 		verify(approveCardPayment).approve(command);
+	}
+
+	@Test
+	void confirmsVirtualAccountUsingTheExistingEndpoint() throws Exception {
+		given(getPaymentDetail.getPayment(PAYMENT_UUID, ACCOUNT_ID, false)).willReturn(
+			PaymentTransaction.prepare(BOOKING_UUID, ACCOUNT_ID, "key", PaymentMethod.VIRTUAL_ACCOUNT, 12500, null));
+		var command = new IssueVirtualAccountUseCase.Command(PAYMENT_UUID, ACCOUNT_ID, "test-payment-key",
+			PAYMENT_UUID.toString(), 12500);
+		var details = new VirtualAccountDetails("20", "001234", "테스트", Instant.parse("2026-12-08T12:00:00Z"));
+		given(issueVirtualAccount.issue(command)).willReturn(
+			new IssueVirtualAccountUseCase.Result(PAYMENT_UUID, TransactionStatus.WAITING_DEPOSIT, details));
+
+		mockMvc.perform(withAccount(post("/api/v1/payments/{paymentUuid}/confirm", PAYMENT_UUID), ACCOUNT_ID,
+			AccountType.USER).contentType(MediaType.APPLICATION_JSON).content(CONFIRM_BODY))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.data.status").value("WAITING_DEPOSIT"))
+			.andExpect(jsonPath("$.data.virtualAccount.accountNumber").value("001234"))
+			.andExpect(jsonPath("$.data.virtualAccount.dueDate").value("2026-12-08T12:00:00Z"))
+			.andExpect(jsonPath("$.data.virtualAccount.secret").doesNotExist());
+		verifyNoInteractions(approveCardPayment);
 	}
 
 	@ParameterizedTest

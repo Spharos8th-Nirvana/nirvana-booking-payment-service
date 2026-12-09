@@ -2,7 +2,7 @@ package com.nirvana.bookingpayment.global.event;
 
 import java.util.UUID;
 
-// 팀 공통 메시지 형식(K-01). 예약·결제 이벤트가 모두 이 봉투로 나간다. occurredAt은 UTC ISO-8601(예: 2026-12-06T12:00:00Z)이다.
+// 팀 공통 메시지 형식(K-01). 예약 outbox 이벤트가 이 봉투로 나간다. occurredAt은 UTC ISO-8601(예: 2026-12-06T12:00:00Z)이다.
 public record EventEnvelope(UUID eventId, String eventType, int schemaVersion, String occurredAt, String producer,
 	String traceparent, Object payload) {
 

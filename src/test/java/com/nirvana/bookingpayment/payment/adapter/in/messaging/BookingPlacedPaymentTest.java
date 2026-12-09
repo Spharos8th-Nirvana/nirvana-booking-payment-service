@@ -62,7 +62,7 @@ import tools.jackson.databind.json.JsonMapper;
 	"app.datasource.payment.password=",
 	"spring.jpa.hibernate.ddl-auto=create-drop"
 })
-@EmbeddedKafka(topics = {"nirvana.booking.booking-lifecycle", "nirvana.payment.payment-succeeded"}, partitions = 1)
+@EmbeddedKafka(topics = {"nirvana.booking.booking-lifecycle", "payment.events", "nirvana.payment.payment-succeeded"}, partitions = 1)
 @DirtiesContext
 class BookingPlacedPaymentTest {
 

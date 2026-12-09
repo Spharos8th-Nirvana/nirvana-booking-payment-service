@@ -98,11 +98,18 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 
 ### 결제·환불 이벤트
 
-- 결제는 `BOOKING_LIFECYCLE_TOPIC`에서 예약 신청·취소·확정 실패를 수신합니다. 결제 성공은 `nirvana.payment.payment-succeeded`에 봉투 형식(K-01)으로 발행하고, 예약이 받아 확정합니다.
+- 결제는 `BOOKING_LIFECYCLE_TOPIC`에서 예약 신청·취소·확정 실패를 수신합니다. 결제 성공은 `PAYMENT_SUCCEEDED_V1_ENABLED`가 꺼져 있으면 옛 평면 형식으로 `payment.events`에, 켜져 있으면 봉투 v1(K-01)로 `nirvana.payment.payment-succeeded`에 발행합니다(#118). 예약은 전환 기간 동안 두 토픽을 모두 받아 확정합니다.
 - 두 스키마에 팀 DDL의 `outboxEvents`, `processedEvents`를 적용합니다. 기존 환경을 전환할 때는 예약 쓰기를 일시 중지하고
   `db/migrations/V001__booking_payment_targets.sql`과 `db/migrations/V002__payment_approving_status.sql`을 순서대로 적용합니다.
   마이그레이션 실행 계정에는 두 스키마의 테이블 접근 권한이 필요합니다.
 - `BOOKING_PAYMENT_EVENTS_ENABLED=false`는 결제 이벤트 발행과 예약·결제 간 이벤트 수신을 끕니다.
+
+### 가상계좌 발급
+
+- 결제 준비에서 `VIRTUAL_ACCOUNT`를 선택한 뒤, 프론트는 준비 응답의 `paymentExpiresAt`을 토스 결제창의 `virtualAccount.dueDate`로 넘깁니다. 결제창에서 돌아온 값은 기존 `POST /api/v1/payments/{paymentUuid}/confirm`에 보냅니다.
+- 토스 발급 결과와 예약 입금 기한이 일치하면 `WAITING_DEPOSIT`, 계좌 정보, Outbox 이벤트를 같은 트랜잭션에서 기록합니다. 예약 소유자는 승인 응답과 결제 상세에서 계좌 정보를 확인할 수 있습니다.
+- Outbox는 `VirtualAccountIssued`를 `nirvana.payment.virtual-account-issued`에 발행합니다. 메시지 키는 예약 UUID이며 본문에는 사용자·예약·결제 UUID, 금액, 입금 기한만 담습니다. 토픽 자동 생성이 꺼진 환경에서는 토픽을 미리 생성합니다.
+- 기존 결제 스키마에는 앱을 올리기 전에 `db/migrations/V003__virtual_account_secret.sql`을 적용합니다. 가상계좌 발급 테스트 환경에는 `PAYMENT_VIRTUAL_ACCOUNT_ENABLED=true`, `PAYMENT_ENCRYPTION_KEY`(Base64로 인코딩한 32바이트 키), 토스 테스트 시크릿을 설정합니다. 입금 웹훅과 미입금 취소 흐름을 연결하기 전까지 기본값은 `false`입니다.
   예약 outbox 발행기는 `OUTBOX_DISPATCH_ENABLED`로 제어합니다.
 - 카드 환불 실행과 재확인 작업은 `payment.refund.worker.enabled=true`로 활성화합니다.
 
@@ -113,7 +120,8 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 | 토픽 | 발행 | 수신 (컨슈머 그룹) |
 | --- | --- | --- |
 | `nirvana.booking.booking-lifecycle` | 예약 | 결제 (`payment-booking-lifecycle`) |
-| `nirvana.payment.payment-succeeded` | 결제 | 예약 (`booking-payment-confirmation`) |
+| `nirvana.payment.payment-succeeded` | 결제 (봉투 v1) | 예약 (`booking-payment-confirmation`) |
+| `payment.events` (전환 기간만) | 결제 (옛 평면 형식) | 예약 (`booking-payment-confirmation`) |
 | `nirvana.program.schedule-lifecycle` | Program | 예약 (`booking-schedule-inventory`) |
 | `nirvana.program.program-upserted` | Program | 예약 (`booking-program-reference`) |
 | `nirvana.temple.temple-upserted` | Temple | 예약 (`booking-temple-gate`) |
@@ -127,6 +135,12 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 - 원인을 해결한 뒤 DLT 메시지를 원본 토픽에 다시 보내면 됩니다. eventId가 같으므로 중복 처리에 안전합니다.
 - 그룹 이름은 `booking-payment.events.booking-group`, `booking-payment.events.payment-group`(환경변수 `BOOKING_PAYMENT_EVENTS_BOOKING_GROUP`, `BOOKING_PAYMENT_EVENTS_PAYMENT_GROUP`)로 바꿀 수 있습니다.
   회차·프로그램·사찰 그룹은 `booking-payment.events.schedule-inventory-group`, `program-reference-group`, `temple-gate-group`으로, 토픽은 `booking-payment.events.topics.schedule-lifecycle`, `program-upserted`, `temple-upserted`로 바꿀 수 있습니다.
+
+결제 성공 토픽 전환 순서(통합본 §8, 소비자 먼저):
+
+1. 이 서비스의 예약 수신 변경을 배포한다. 예약이 `payment.events`(평면)와 `nirvana.payment.payment-succeeded`(봉투 v1)를 둘 다 읽는다. 같은 eventId가 두 토픽으로 와도 `processedEvents`로 한 번만 처리한다.
+2. 결제 발행 변경(#118)을 배포한 뒤 `PAYMENT_SUCCEEDED_V1_ENABLED=true`로 켠다.
+3. `payment.events`의 `booking-payment-confirmation` lag이 0이고 결제 outbox에 옛 형식 `PENDING`이 0인지 확인한 뒤 옛 토픽 구독을 없앤다(후속 작업). 그 전까지는 `booking-payment.events.topics.payment-succeeded-legacy`를 빈 값으로 두면 옛 토픽 구독만 끌 수 있다.
 
 로컬 토픽 생성 예시(`apache/kafka` 이미지, 복제 수는 브로커 수에 맞춥니다):
 

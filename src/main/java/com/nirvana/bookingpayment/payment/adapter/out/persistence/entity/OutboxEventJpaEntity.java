@@ -80,6 +80,10 @@ public class OutboxEventJpaEntity extends BaseCreatedEntity {
 		return aggregateUuid;
 	}
 
+	public String getEventType() {
+		return eventType;
+	}
+
 	public String getPayload() {
 		return payload;
 	}
@@ -94,6 +98,16 @@ public class OutboxEventJpaEntity extends BaseCreatedEntity {
 		attemptCount++;
 		this.nextAttemptAt = nextAttemptAt;
 		lastError = error;
+	}
+
+	public boolean recordNotificationPublishFailure(LocalDateTime now, String error) {
+		int failureCount = attemptCount + 1;
+		scheduleRetry(now.plusSeconds(Math.min(300, 1L << Math.min(failureCount, 9))), error);
+		if (failureCount >= 10) {
+			status = OutboxStatus.FAILED;
+			return true;
+		}
+		return false;
 	}
 
 	enum OutboxStatus {

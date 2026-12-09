@@ -98,6 +98,10 @@ public class PaymentTransactionJpaEntity extends BaseTimeEntity {
             idempotencyKey, transactionType, method, amount, status, orderId, expiresAt, approvedAt, getCreatedAt());
     }
 
+    public Long getId() {
+        return id;
+    }
+
     public String getPaymentKey() {
         return paymentKey;
     }
