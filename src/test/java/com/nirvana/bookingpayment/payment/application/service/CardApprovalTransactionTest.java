@@ -53,6 +53,8 @@ import com.nirvana.bookingpayment.payment.application.port.in.PublishPaymentEven
 import com.nirvana.bookingpayment.payment.application.port.out.ConfirmCardPaymentPort;
 import com.nirvana.bookingpayment.payment.application.port.out.ConfirmCardPaymentPort.CardApproval;
 import com.nirvana.bookingpayment.payment.application.port.out.ConfirmVirtualAccountPort;
+import com.nirvana.bookingpayment.payment.application.port.out.LookupVirtualAccountDepositPort;
+import com.nirvana.bookingpayment.payment.application.port.out.LookupVirtualAccountDepositPort.DepositSnapshot;
 import com.nirvana.bookingpayment.payment.application.port.out.PaymentEventOutboxPort;
 import com.nirvana.bookingpayment.payment.application.port.out.PaymentTransactionPort;
 import com.nirvana.bookingpayment.payment.application.port.out.PublishPaymentEventPort;
@@ -76,7 +78,9 @@ import tools.jackson.databind.json.JsonMapper;
 		"com\\.nirvana\\.bookingpayment\\.payment\\.adapter\\.out\\.persistence\\.\\w+Adapter"}))
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @Import({JpaAuditingConfig.class, ClockConfig.class, SharedDataSourceConfig.class, IssueVirtualAccountService.class,
-	FinishVirtualAccountIssuanceService.class, VirtualAccountSecretEncryption.class, PublishPaymentEventService.class})
+	FinishVirtualAccountIssuanceService.class, VirtualAccountSecretEncryption.class, PublishPaymentEventService.class,
+	ReceiveVirtualAccountDepositService.class, CheckVirtualAccountDepositsService.class,
+	ApplyVirtualAccountDepositService.class})
 class CardApprovalTransactionTest {
 
 	private static final UUID USER_UUID = UUID.randomUUID();
@@ -94,6 +98,12 @@ class CardApprovalTransactionTest {
 	private PublishPaymentEventUseCase publishPaymentEvent;
 
 	@Autowired
+	private ReceiveVirtualAccountDepositService depositWebhook;
+
+	@Autowired
+	private CheckVirtualAccountDepositsService depositChecks;
+
+	@Autowired
 	private PaymentTransactionPort payments;
 
 	@Autowired
@@ -104,6 +114,9 @@ class CardApprovalTransactionTest {
 
 	@MockitoBean
 	private ConfirmVirtualAccountPort virtualGateway;
+
+	@MockitoBean
+	private LookupVirtualAccountDepositPort depositGateway;
 
 	@MockitoBean
 	private PublishPaymentEventPort eventPublisher;
@@ -126,6 +139,58 @@ class CardApprovalTransactionTest {
 		jdbc.update("delete from nirvana_payment.virtualAccounts");
 		jdbc.update("delete from nirvana_payment.paymentTransactions");
 		jdbc.update("delete from nirvana_payment.paymentTargets");
+	}
+
+	@Test
+	void confirmsOneDepositAndPreservesSuccessWhenTossReversesIt() {
+		var attempt = issueAccountForDeposit();
+		assertThat(depositWebhook.receive(attempt.orderId(), "wrong-secret")).isFalse();
+		depositChecks.checkDueDeposits();
+		verify(depositGateway, never()).findDeposit(PAYMENT_KEY);
+
+		given(depositGateway.findDeposit(PAYMENT_KEY))
+			.willReturn(Optional.of(new DepositSnapshot(PAYMENT_KEY, attempt.orderId(), AMOUNT, "DONE", APPROVED_AT)));
+		assertThat(depositWebhook.receive(attempt.orderId(), "test-webhook-secret")).isTrue();
+		assertThat(statusOf(attempt)).isEqualTo(TransactionStatus.WAITING_DEPOSIT);
+		depositChecks.checkDueDeposits();
+		assertThat(depositWebhook.receive(attempt.orderId(), "test-webhook-secret")).isTrue();
+		depositChecks.checkDueDeposits();
+		assertThat(statusOf(attempt)).isEqualTo(TransactionStatus.SUCCEEDED);
+		assertThat(outboxCount()).isEqualTo(2); // 발급 한 건과 성공 한 건
+
+		given(depositGateway.findDeposit(PAYMENT_KEY))
+			.willReturn(Optional.of(new DepositSnapshot(PAYMENT_KEY, attempt.orderId(), AMOUNT, "WAITING_FOR_DEPOSIT", null)));
+		assertThat(depositWebhook.receive(attempt.orderId(), "test-webhook-secret")).isTrue();
+		depositChecks.checkDueDeposits();
+		assertThat(statusOf(attempt)).isEqualTo(TransactionStatus.SUCCEEDED);
+		assertThat(jdbc.queryForObject("select reviewReason from nirvana_payment.paymentTransactions where uuid = ?",
+			String.class, attempt.uuid().toString())).isEqualTo("TOSS_DEPOSIT_REVERSED");
+		assertThat(outboxCount()).isEqualTo(2);
+	}
+
+	@Test
+	void rollsBackDepositAndKeepsTheCheckWhenOutboxWriteFails() {
+		var attempt = issueAccountForDeposit();
+		given(depositGateway.findDeposit(PAYMENT_KEY))
+			.willReturn(Optional.of(new DepositSnapshot(PAYMENT_KEY, attempt.orderId(), AMOUNT, "DONE", APPROVED_AT)));
+		willThrow(new IllegalStateException("outbox down")).given(outbox).append(any(PaymentSucceeded.class));
+		assertThat(depositWebhook.receive(attempt.orderId(), "test-webhook-secret")).isTrue();
+
+		assertThatThrownBy(depositChecks::checkDueDeposits).isInstanceOf(IllegalStateException.class);
+
+		assertThat(statusOf(attempt)).isEqualTo(TransactionStatus.WAITING_DEPOSIT);
+		assertThat(jdbc.queryForObject(
+			"select count(*) from nirvana_payment.virtualAccounts where depositCheckAt is not null", Integer.class))
+			.isEqualTo(1);
+		assertThat(outboxCount()).isEqualTo(1);
+	}
+
+	private PaymentTransaction issueAccountForDeposit() {
+		var attempt = readyVirtualAccount();
+		given(virtualGateway.confirmVirtualAccount(PAYMENT_KEY, attempt.orderId(), AMOUNT))
+			.willReturn(issuedAccount(attempt.expiresAt()));
+		assertThat(virtualAccounts.issue(issueCommand(attempt)).status()).isEqualTo(TransactionStatus.WAITING_DEPOSIT);
+		return attempt;
 	}
 
 	@Test
