@@ -49,28 +49,26 @@ class PaymentStatusHttpAdapter implements LoadBookingPaymentStatusPort {
 
 	@Override
 	public Optional<BookingPaymentStatus> findPaymentStatus(UUID bookingUuid) {
-		Optional<String> paymentBaseUrl = findPaymentBaseUrl();
-		if (paymentBaseUrl.isEmpty()) {
-			return Optional.empty();
-		}
-		StatusResponse response = requestStatus(paymentBaseUrl.get(), bookingUuid);
-		if (response == null || !response.success() || response.data() == null) {
-			log.warn("결제 상태 응답이 비어 있다. bookingUuid={}", bookingUuid);
-			return Optional.empty();
-		}
-		return toStatus(bookingUuid, response.data().status());
+		return findPaymentBaseUrl()
+			.flatMap(paymentBaseUrl -> requestStatus(paymentBaseUrl, bookingUuid))
+			.flatMap(status -> toStatus(bookingUuid, status));
 	}
 
-	// 호출이 실패하거나 시간이 지나면 null을 돌려 이번 실행에서 건너뛰게 한다.
-	private StatusResponse requestStatus(String paymentBaseUrl, UUID bookingUuid) {
+	// 결제에 상태 값을 묻는다. 호출이 실패하거나 시간이 지나거나 응답이 비면 비어 있다.
+	private Optional<String> requestStatus(String paymentBaseUrl, UUID bookingUuid) {
 		try {
-			return client.get()
+			StatusResponse response = client.get()
 				.uri(paymentBaseUrl + STATUS_PATH, bookingUuid)
 				.retrieve()
 				.body(StatusResponse.class);
+			if (response == null || !response.success() || response.data() == null) {
+				log.warn("결제 상태 응답이 비어 있다. bookingUuid={}", bookingUuid);
+				return Optional.empty();
+			}
+			return Optional.ofNullable(response.data().status());
 		} catch (RestClientException exception) {
 			log.warn("결제 상태 확인 실패. bookingUuid={}", bookingUuid, exception);
-			return null;
+			return Optional.empty();
 		}
 	}
 

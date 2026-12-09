@@ -3,7 +3,6 @@ package com.nirvana.bookingpayment.booking.application.service;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
@@ -64,12 +63,9 @@ class BookingExpiryService implements ExpireOverdueBookingsUseCase {
 
 	// 성공·진행 중이거나 확인할 수 없으면 취소하지 않는다. 잠금을 오래 잡지 않게 트랜잭션 밖에서 묻는다.
 	private boolean hasNoValidPayment(UUID bookingUuid) {
-		Optional<BookingPaymentStatus> status = loadBookingPaymentStatusPort.findPaymentStatus(bookingUuid);
-		if (status.isEmpty()) {
-			log.info("결제 상태를 확인하지 못해 건너뛴다. bookingUuid={}", bookingUuid);
-			return false;
-		}
-		return status.get() == BookingPaymentStatus.NONE;
+		return loadBookingPaymentStatusPort.findPaymentStatus(bookingUuid)
+			.filter(status -> status == BookingPaymentStatus.NONE)
+			.isPresent();
 	}
 
 	// 잠근 뒤 아직 기한이 지난 결제대기일 때만 취소한다. 그사이 확정·취소됐으면 건너뛴다.
