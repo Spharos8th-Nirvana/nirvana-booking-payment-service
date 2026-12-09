@@ -20,6 +20,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.nirvana.bookingpayment.booking.application.port.in.CompleteBookingByOperatorUseCase;
+import com.nirvana.bookingpayment.booking.application.port.in.MarkBookingNoShowByOperatorUseCase;
 import com.nirvana.bookingpayment.booking.domain.model.Booking;
 import com.nirvana.bookingpayment.global.config.JacksonTimeConfig;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
@@ -41,6 +42,9 @@ class OperatorBookingControllerWebMvcTest {
 
 	@MockitoBean
 	private CompleteBookingByOperatorUseCase completeBookingByOperatorUseCase;
+
+	@MockitoBean
+	private MarkBookingNoShowByOperatorUseCase markBookingNoShowByOperatorUseCase;
 
 	@Test
 	void 운영자가_이용완료하면_200이고_요청자가_처리자다() throws Exception {
