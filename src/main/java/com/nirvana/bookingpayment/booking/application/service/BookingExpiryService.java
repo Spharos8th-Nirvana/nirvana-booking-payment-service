@@ -12,6 +12,7 @@ import com.nirvana.bookingpayment.booking.application.port.in.ExpireOverdueBooki
 import com.nirvana.bookingpayment.booking.application.port.out.BookingPaymentStatus;
 import com.nirvana.bookingpayment.booking.application.port.out.LoadBookingPaymentStatusPort;
 import com.nirvana.bookingpayment.booking.application.port.out.LoadBookingPort;
+import com.nirvana.bookingpayment.booking.application.port.out.OverdueBooking;
 import com.nirvana.bookingpayment.booking.domain.model.Booking;
 
 import lombok.RequiredArgsConstructor;
@@ -23,8 +24,10 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 class BookingExpiryService implements ExpireOverdueBookingsUseCase {
 
-	// 한 번에 다룰 예약 수. 남은 예약은 다음 실행에서 이어서 본다.
+	// 한 번에 읽는 예약 수. 다음 묶음은 (기한, id) 커서로 이어 읽는다.
 	private static final int BATCH_SIZE = 100;
+	// 한 실행에서 보는 최대 예약 수. 남은 예약은 다음 실행에서 처음부터 다시 본다.
+	private static final int MAX_PER_RUN = 1_000;
 
 	private final LoadBookingPort loadBookingPort;
 	private final LoadBookingPaymentStatusPort loadBookingPaymentStatusPort;
@@ -35,15 +38,24 @@ class BookingExpiryService implements ExpireOverdueBookingsUseCase {
 	@Override
 	public int expireOverdueBookings() {
 		LocalDateTime now = LocalDateTime.now(clock);
-		List<UUID> bookingUuids = loadBookingPort.listOverduePendingBookingUuids(now, BATCH_SIZE);
+		OverdueBooking cursor = null;
+		int candidates = 0;
 		int expired = 0;
-		for (UUID bookingUuid : bookingUuids) {
-			if (expireIfUnpaid(bookingUuid, now)) {
-				expired++;
+		while (candidates < MAX_PER_RUN) {
+			List<OverdueBooking> batch = loadBookingPort.listOverduePendingBookings(now, cursor, BATCH_SIZE);
+			for (OverdueBooking booking : batch) {
+				if (expireIfUnpaid(booking.uuid(), now)) {
+					expired++;
+				}
 			}
+			candidates += batch.size();
+			if (batch.size() < BATCH_SIZE) {
+				break;
+			}
+			cursor = batch.getLast();
 		}
-		if (!bookingUuids.isEmpty()) {
-			log.info("결제 기한 만료 배치 종료. now={}, candidates={}, expired={}", now, bookingUuids.size(), expired);
+		if (candidates > 0) {
+			log.info("결제 기한 만료 배치 종료. now={}, candidates={}, expired={}", now, candidates, expired);
 		}
 		return expired;
 	}

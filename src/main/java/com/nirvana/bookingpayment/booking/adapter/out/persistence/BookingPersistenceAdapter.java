@@ -14,6 +14,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Component;
 
 import com.nirvana.bookingpayment.booking.application.port.out.LoadBookingPort;
+import com.nirvana.bookingpayment.booking.application.port.out.OverdueBooking;
 import com.nirvana.bookingpayment.booking.application.port.out.SaveBookingPort;
 import com.nirvana.bookingpayment.booking.domain.model.Booking;
 import com.nirvana.bookingpayment.booking.domain.model.BookingParticipant;
@@ -99,9 +100,12 @@ public class BookingPersistenceAdapter implements LoadBookingPort, SaveBookingPo
 	}
 
 	@Override
-	public List<UUID> listOverduePendingBookingUuids(LocalDateTime now, int limit) {
-		return bookingJpaRepository.findUuidsByStatusAndExpiresAtOnOrBefore(BookingStatus.PENDING_PAYMENT, now,
-			Limit.of(limit));
+	public List<OverdueBooking> listOverduePendingBookings(LocalDateTime now, OverdueBooking after, int limit) {
+		if (after == null) {
+			return bookingJpaRepository.findOverdueByStatus(BookingStatus.PENDING_PAYMENT, now, Limit.of(limit));
+		}
+		return bookingJpaRepository.findOverdueByStatusAfter(BookingStatus.PENDING_PAYMENT, now, after.expiresAt(),
+			after.id(), Limit.of(limit));
 	}
 
 	@Override

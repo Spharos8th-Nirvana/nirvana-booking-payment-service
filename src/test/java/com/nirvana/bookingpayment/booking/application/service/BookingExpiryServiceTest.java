@@ -31,6 +31,7 @@ import com.nirvana.bookingpayment.booking.application.port.out.BookingPaymentCon
 import com.nirvana.bookingpayment.booking.application.port.out.BookingPaymentStatus;
 import com.nirvana.bookingpayment.booking.application.port.out.LoadBookingPaymentStatusPort;
 import com.nirvana.bookingpayment.booking.application.port.out.LoadBookingPort;
+import com.nirvana.bookingpayment.booking.application.port.out.OverdueBooking;
 import com.nirvana.bookingpayment.booking.application.port.out.SaveBookingPort;
 import com.nirvana.bookingpayment.booking.application.port.out.SeatHoldPort;
 import com.nirvana.bookingpayment.booking.domain.model.Booking;
@@ -75,7 +76,7 @@ class BookingExpiryServiceTest {
 		int expired = service.expireOverdueBookings();
 
 		assertThat(expired).isEqualTo(1);
-		verify(loadBookingPort).listOverduePendingBookingUuids(NOW_UTC, 100);
+		verify(loadBookingPort).listOverduePendingBookings(NOW_UTC, null, 100);
 		assertThat(booking.getStatus()).isEqualTo(BookingStatus.CANCELED);
 		verify(saveBookingPort).save(booking);
 		ArgumentCaptor<BookingStatusHistory> history = ArgumentCaptor.forClass(BookingStatusHistory.class);
@@ -136,8 +137,8 @@ class BookingExpiryServiceTest {
 		Booking canceled = pendingBooking(1);
 		canceled.cancel();
 		UUID missingUuid = UUID.randomUUID();
-		when(loadBookingPort.listOverduePendingBookingUuids(any(), anyInt()))
-			.thenReturn(List.of(canceled.getUuid(), missingUuid));
+		when(loadBookingPort.listOverduePendingBookings(any(), any(), anyInt()))
+			.thenReturn(List.of(overdue(canceled), new OverdueBooking(2L, missingUuid, PLACED_AT.plusHours(3))));
 		when(loadBookingPort.findLockedBooking(canceled.getUuid())).thenReturn(Optional.of(canceled));
 		when(loadBookingPort.findLockedBooking(missingUuid)).thenReturn(Optional.empty());
 		when(paymentStatusPort.findPaymentStatus(any())).thenReturn(Optional.of(BookingPaymentStatus.NONE));
@@ -170,11 +171,15 @@ class BookingExpiryServiceTest {
 	}
 
 	private void givenCandidates(Booking... bookings) {
-		when(loadBookingPort.listOverduePendingBookingUuids(any(), anyInt()))
-			.thenReturn(Arrays.stream(bookings).map(Booking::getUuid).toList());
+		when(loadBookingPort.listOverduePendingBookings(any(), any(), anyInt()))
+			.thenReturn(Arrays.stream(bookings).map(BookingExpiryServiceTest::overdue).toList());
 		for (Booking booking : bookings) {
 			when(loadBookingPort.findLockedBooking(booking.getUuid())).thenReturn(Optional.of(booking));
 		}
+	}
+
+	private static OverdueBooking overdue(Booking booking) {
+		return new OverdueBooking(1L, booking.getUuid(), booking.getExpiresAt());
 	}
 
 	private void verifyNothingSaved() {
