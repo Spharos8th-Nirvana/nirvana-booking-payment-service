@@ -107,12 +107,12 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 
 ### 결제 기한 만료 자동 취소 (BookingCanceled, BK-42)
 
-1분마다(앞 실행이 끝난 뒤부터) 배치가 결제 기한(`expiresAt`, UTC)이 지난 `PENDING_PAYMENT` 예약을 기한순으로 최대 100건 고릅니다. 기한 시각부터 대상입니다.
+1분마다(앞 실행이 끝난 뒤부터) 배치가 결제 기한(`expiresAt`, UTC)이 지난 `PENDING_PAYMENT` 예약을 (기한, id)순으로 100건씩 읽습니다. 다음 묶음은 앞 묶음의 마지막 (기한, id) 뒤부터 이어 읽어 같은 실행에서 같은 예약을 두 번 보지 않고, 건너뛴 예약이 많아도 뒤쪽 예약까지 봅니다. 한 실행에서 최대 1,000건을 보고, 남으면 다음 실행에서 처음부터 다시 봅니다. 기한 시각부터 대상입니다.
 
 1. 예약마다 결제 내부 API `GET /internal/payments?bookingUuid=`(PAY-10)로 결제 상태를 묻습니다. 예약과 결제를 다른 서비스로 보고 HTTP로만 묻습니다(BP-3). 잠금을 잡기 전에 묻습니다.
-2. `VALID_SUCCESS`(성공 결제 있음)면 취소하지 않습니다. 결제 성공 이벤트로 확정되거나, 기한 뒤 승인이면 그 처리(BK-41)에서 만료됩니다.
-3. `IN_PROGRESS`(승인 중·결과 불명·입금 대기)이거나 호출 실패·타임아웃(연결 2초, 응답 3초)·모르는 값이면 이번에는 건너뛰고 다음 실행에 다시 묻습니다.
-4. `NONE`이면 예약마다 따로 트랜잭션을 열어 행을 잠그고, 아직 기한이 지난 `PENDING_PAYMENT`일 때만 `CANCELED`로 바꿉니다. 좌석 반환(`reservedCount` − 인원), 상태 이력(`SYSTEM`, "결제 기한 만료"), `BookingCanceled` 아웃박스 이벤트를 함께 저장하고, 커밋 뒤 Redis 남은 좌석에도 돌려줍니다. 늦은 승인 만료(BK-41)와 같은 코드를 씁니다.
+2. `VALID_SUCCESS`(성공 결제 있음)면 기한이 얼마나 지났든 취소하지 않습니다. 결제 성공 이벤트로 확정되거나, 기한 뒤 승인이면 그 처리(BK-41)에서 만료됩니다.
+3. `IN_PROGRESS`(승인 중·결과 불명·입금 대기)이거나 호출 실패·타임아웃(연결 2초, 응답 3초)·모르는 값이면 기한 + 30분(`BOOKING_EXPIRY_UNCERTAIN_GRACE`) 전까지는 건너뛰고 다음 실행에 다시 묻습니다. 그 시각이 지나면 취소합니다. 이후 결제 성공이 밝혀지면 늦은 결제(BK-41 NOT_PAYABLE → LATE 환불)로 처리됩니다.
+4. `NONE`이거나 3번의 유예가 지났으면 예약마다 따로 트랜잭션을 열어 행을 잠그고, 아직 기한이 지난 `PENDING_PAYMENT`일 때만 `CANCELED`로 바꿉니다. 좌석 반환(`reservedCount` − 인원), 상태 이력(`SYSTEM`, "결제 기한 만료"), `BookingCanceled` 아웃박스 이벤트를 함께 저장하고, 커밋 뒤 Redis 남은 좌석에도 돌려줍니다. 늦은 승인 만료(BK-41)와 같은 코드를 씁니다.
 5. 그사이 확정·취소됐으면 아무것도 하지 않습니다. 한 건이 실패하면 그 예약만 롤백되고 다음 실행에 다시 봅니다.
 
 `BookingCanceled` payload: `bookingUuid`, `userUuid`, `cancelType`(`EXPIRED`), `paymentUuid`(null), `refundAmount`(0), `refundRate`(0), `cancelRequestKey`(null). 결제는 이 이벤트로 결제 대상을 닫고 남은 `READY` 거래를 만료합니다.
@@ -121,6 +121,7 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 | --- | --- | --- |
 | `BOOKING_EXPIRY_ENABLED` | `true` | `false`면 배치를 만들지 않습니다. 테스트(`./gradlew test`)에서는 끕니다 |
 | `BOOKING_EXPIRY_FIXED_DELAY` | `PT1M` | 실행 간격(ISO-8601). 앞 실행이 끝난 뒤부터 잽니다 |
+| `BOOKING_EXPIRY_UNCERTAIN_GRACE` | `PT30M` | 결제 진행 중이거나 결제 상태를 확인할 수 없어도 기한 + 이 시간이 지나면 취소합니다 |
 | `PAYMENT_SERVICE_URL` | local: `http://localhost:${server.port}`, 그 외: 없음 | 결제 내부 API 주소. 비우면 Eureka에서 `booking-payment-service`를 찾습니다. 요청에는 `X-Internal-Token`(`INTERNAL_TOKEN_SECRET`)을 붙입니다 |
 
 ### 운영자 이용완료 (BK-27)
