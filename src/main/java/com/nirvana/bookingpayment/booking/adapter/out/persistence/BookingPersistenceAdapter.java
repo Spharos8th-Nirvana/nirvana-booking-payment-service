@@ -1,5 +1,6 @@
 package com.nirvana.bookingpayment.booking.adapter.out.persistence;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -69,6 +70,20 @@ public class BookingPersistenceAdapter implements LoadBookingPort, SaveBookingPo
 		return bookingStatusHistoryJpaRepository.findAllByBookingIdOrderByCreatedAtAscIdAsc(bookingId).stream()
 			.map(bookingStatusHistoryMapper::toDomain)
 			.toList();
+	}
+
+	@Override
+	public List<UUID> listConfirmedBookingUuidsEndedOnOrBefore(LocalDate endDate) {
+		return bookingJpaRepository.findUuidsByStatusAndScheduleEndDateOnOrBefore(BookingStatus.CONFIRMED.name(),
+				endDate)
+			.stream()
+			.map(UUID::fromString)
+			.toList();
+	}
+
+	@Override
+	public Optional<Booking> findLockedBooking(UUID bookingUuid) {
+		return bookingJpaRepository.findLockedByUuid(bookingUuid).map(bookingMapper::toDomain);
 	}
 
 	@Override

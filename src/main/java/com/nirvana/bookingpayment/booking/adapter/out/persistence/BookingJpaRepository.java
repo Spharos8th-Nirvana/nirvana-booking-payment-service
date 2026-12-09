@@ -1,5 +1,7 @@
 package com.nirvana.bookingpayment.booking.adapter.out.persistence;
 
+import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -7,6 +9,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import com.nirvana.bookingpayment.booking.domain.model.BookingStatus;
 
@@ -28,6 +32,16 @@ public interface BookingJpaRepository extends JpaRepository<BookingJpaEntity, Lo
 
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	Optional<BookingJpaEntity> findLockedByUuid(UUID uuid);
+
+	// 다건 조회: 종료일(endDate, 없으면 startDate)이 기준일 이하인 해당 상태 예약의 UUID를 읽는다. 자동 이용완료 배치에서 쓴다.
+	// endDate는 Entity에 아직 없어 네이티브 쿼리로 읽는다. (BK-43)
+	@Query(value = """
+		select b.uuid from bookings b join scheduleInventory s on s.scheduleUuid = b.scheduleUuid
+		where b.status = :status and coalesce(s.endDate, s.startDate) <= :endDate
+		order by b.id
+		""", nativeQuery = true)
+	List<String> findUuidsByStatusAndScheduleEndDateOnOrBefore(@Param("status") String status,
+		@Param("endDate") LocalDate endDate);
 
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	Optional<BookingJpaEntity> findLockedByUuidAndUserUuid(UUID uuid, UUID userUuid);
