@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -19,11 +20,13 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -173,6 +176,71 @@ class BookingExpiryServiceTest {
 		verify(confirmationPort, never()).appendExpired(statusFailing);
 	}
 
+	@ParameterizedTest
+	@NullSource
+	@EnumSource(value = BookingPaymentStatus.class, names = "IN_PROGRESS")
+	void 결제_진행_중이거나_확인하지_못해도_기한_30분이_지나면_만료하고_1초_전에는_건너뛴다(BookingPaymentStatus status) {
+		Booking withinGrace = pendingBooking(1, PLACED_AT.minusMinutes(30).plusSeconds(1));
+		Booking pastGrace = pendingBooking(1, PLACED_AT.minusMinutes(30));
+		givenCandidates(withinGrace, pastGrace);
+		when(paymentStatusPort.findPaymentStatus(any())).thenReturn(Optional.ofNullable(status));
+
+		int expired = service.expireOverdueBookings();
+
+		assertThat(expired).isEqualTo(1);
+		assertThat(withinGrace.getStatus()).isEqualTo(BookingStatus.PENDING_PAYMENT);
+		assertThat(pastGrace.getStatus()).isEqualTo(BookingStatus.CANCELED);
+		verify(confirmationPort).appendExpired(pastGrace);
+		verify(confirmationPort, never()).appendExpired(withinGrace);
+	}
+
+	@Test
+	void 성공_결제가_있으면_기한_30분이_지나도_취소하지_않는다() {
+		Booking booking = pendingBooking(1, PLACED_AT.minusHours(2));
+		givenCandidates(booking);
+		when(paymentStatusPort.findPaymentStatus(booking.getUuid()))
+			.thenReturn(Optional.of(BookingPaymentStatus.VALID_SUCCESS));
+
+		int expired = service.expireOverdueBookings();
+
+		assertThat(expired).isZero();
+		assertThat(booking.getStatus()).isEqualTo(BookingStatus.PENDING_PAYMENT);
+		verifyNothingSaved();
+	}
+
+	@Test
+	void 앞_묶음_100건을_모두_건너뛰어도_마지막_예약을_커서로_넘겨_다음_묶음을_처리한다() {
+		List<OverdueBooking> firstBatch = IntStream.rangeClosed(1, 100)
+			.mapToObj(id -> new OverdueBooking((long)id, UUID.randomUUID(), NOW_UTC))
+			.toList();
+		Booking unpaid = pendingBooking(1);
+		OverdueBooking last = firstBatch.getLast();
+		when(loadBookingPort.listOverduePendingBookings(NOW_UTC, null, 100)).thenReturn(firstBatch);
+		when(loadBookingPort.listOverduePendingBookings(NOW_UTC, last, 100))
+			.thenReturn(List.of(new OverdueBooking(101L, unpaid.getUuid(), NOW_UTC)));
+		when(loadBookingPort.findLockedBooking(unpaid.getUuid())).thenReturn(Optional.of(unpaid));
+		when(paymentStatusPort.findPaymentStatus(any())).thenReturn(Optional.of(BookingPaymentStatus.IN_PROGRESS));
+		when(paymentStatusPort.findPaymentStatus(unpaid.getUuid())).thenReturn(Optional.of(BookingPaymentStatus.NONE));
+
+		int expired = service.expireOverdueBookings();
+
+		assertThat(expired).isEqualTo(1);
+		assertThat(unpaid.getStatus()).isEqualTo(BookingStatus.CANCELED);
+		verify(paymentStatusPort, times(101)).findPaymentStatus(any());
+	}
+
+	@Test
+	void 한_실행에서는_1000건까지만_본다() {
+		when(loadBookingPort.listOverduePendingBookings(any(), any(), anyInt())).thenAnswer(invocation ->
+			IntStream.range(0, 100).mapToObj(i -> new OverdueBooking((long)i, UUID.randomUUID(), NOW_UTC)).toList());
+		when(paymentStatusPort.findPaymentStatus(any())).thenReturn(Optional.of(BookingPaymentStatus.VALID_SUCCESS));
+
+		service.expireOverdueBookings();
+
+		verify(loadBookingPort, times(10)).listOverduePendingBookings(any(), any(), anyInt());
+		verify(paymentStatusPort, times(1_000)).findPaymentStatus(any());
+	}
+
 	private void givenCandidates(Booking... bookings) {
 		when(loadBookingPort.listOverduePendingBookings(any(), any(), anyInt()))
 			.thenReturn(Arrays.stream(bookings).map(BookingExpiryServiceTest::overdue).toList());
@@ -194,6 +262,10 @@ class BookingExpiryServiceTest {
 	}
 
 	private static Booking pendingBooking(int adultCount) {
+		return pendingBooking(adultCount, PLACED_AT);
+	}
+
+	private static Booking pendingBooking(int adultCount, LocalDateTime placedAt) {
 		return Booking.placeBuilder()
 			.bookingNumber("B20261209-" + UUID.randomUUID().toString().substring(0, 4))
 			.scheduleUuid(UUID.randomUUID())
@@ -209,7 +281,7 @@ class BookingExpiryServiceTest {
 			.idempotencyKey("key")
 			.policySetUuid(UUID.randomUUID())
 			.refundPolicySnapshot("[]")
-			.placedAt(PLACED_AT)
+			.placedAt(placedAt)
 			.build();
 	}
 }

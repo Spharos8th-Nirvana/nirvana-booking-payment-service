@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -13,9 +14,11 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -196,6 +199,36 @@ class BookingExpiryTransactionTest {
 			.containsExactly(unpaid.getUuid());
 		verify(seatHoldPort, never()).release(SHORT_SCHEDULE_UUID, 1);
 		verify(seatHoldPort).release(any(), anyInt());
+	}
+
+	@Test
+	void 결제_진행_중이어도_기한_30분이_지난_예약은_취소된다() {
+		Booking pastGrace = saveBooking(SCHEDULE_UUID, PLACED_AT_EXPIRES_NOW.minusMinutes(30), 1);
+		Booking withinGrace = saveBooking(SCHEDULE_UUID, PLACED_AT_EXPIRES_NOW.minusMinutes(29), 1);
+		when(paymentStatusPort.findPaymentStatus(any())).thenReturn(Optional.of(BookingPaymentStatus.IN_PROGRESS));
+
+		int expired = service.expireOverdueBookings();
+
+		assertThat(expired).isEqualTo(1);
+		assertThat(statusOf(pastGrace)).isEqualTo(BookingStatus.CANCELED);
+		assertThat(statusOf(withinGrace)).isEqualTo(BookingStatus.PENDING_PAYMENT);
+	}
+
+	@Test
+	void 앞쪽_100건_넘게_건너뛰어도_같은_기한의_뒤쪽_예약까지_한_번씩만_본다() {
+		List<Booking> skipped = IntStream.range(0, 105)
+			.mapToObj(i -> saveBooking(SCHEDULE_UUID, PLACED_AT_EXPIRES_NOW, 1))
+			.toList();
+		Booking unpaid = saveBooking(SCHEDULE_UUID, PLACED_AT_EXPIRES_NOW, 1);
+		when(paymentStatusPort.findPaymentStatus(any())).thenReturn(Optional.of(BookingPaymentStatus.IN_PROGRESS));
+		when(paymentStatusPort.findPaymentStatus(unpaid.getUuid())).thenReturn(Optional.of(BookingPaymentStatus.NONE));
+
+		int expired = service.expireOverdueBookings();
+
+		assertThat(expired).isEqualTo(1);
+		assertThat(statusOf(unpaid)).isEqualTo(BookingStatus.CANCELED);
+		assertThat(statusOf(skipped.getLast())).isEqualTo(BookingStatus.PENDING_PAYMENT);
+		verify(paymentStatusPort, times(106)).findPaymentStatus(any());
 	}
 
 	private BookingStatus statusOf(Booking booking) {
