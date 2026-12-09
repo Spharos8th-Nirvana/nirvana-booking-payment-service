@@ -105,7 +105,20 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 | `BOOKING_AUTO_COMPLETE_ENABLED` | `true` | `false`면 배치를 만들지 않습니다 |
 | `BOOKING_AUTO_COMPLETE_CRON` | `0 10 0 * * *` | 실행 시각. 한국 시간 기준 cron(기본 매일 00:10) |
 
-이벤트 계약 (받는 곳: Community `reviewEligibilities`, Passport)
+### 운영자 이용완료 (BK-27)
+
+`POST /api/v1/bookings/{bookingUuid}/complete` (운영자 계정만). 요청 본문은 없습니다.
+
+1. 예약을 UUID로 읽습니다. 없으면 404 `BOOKING_NOT_FOUND`.
+2. Member `POST /internal/operator-authorizations/check`에 운영자 UUID, 예약의 사찰 UUID, `bookingAttendance`를 보내 권한을 묻습니다(MEM-INT-07). 다른 사찰 소속이거나 권한이 꺼져 있으면 403 `BOOKING_ACCESS_DENIED`. Member가 응답하지 않으면 허용하지 않고 503 `OPERATOR_PERMISSION_UNAVAILABLE`.
+3. 오늘(한국 날짜)이 회차 종료일보다 이전이면 409 `SCHEDULE_NOT_ENDED`. 종료일은 `scheduleInventory.endDate`(한국 날짜)이고, 없으면 시작일(`startDate`)입니다. 종료일 당일부터 처리합니다.
+4. 트랜잭션 안에서 예약 행을 잠그고 `CONFIRMED`일 때만 `COMPLETED`로 바꿉니다. 아니면 409 `BOOKING_NOT_CONFIRMED`. 상태 이력(`OPERATOR`, `updateBy`=운영자 UUID)과 `BookingCompleted` 아웃박스 이벤트를 자동 이용완료와 같은 방법으로 함께 저장합니다.
+
+| 환경변수 | 기본값 | 설명 |
+| --- | --- | --- |
+| `MEMBER_SERVICE_URL` | local: `http://localhost:8082`, 그 외: 없음 | Member 주소. 비우면 Eureka에서 `member-service`를 찾습니다. 요청에는 `X-Internal-Token`(`INTERNAL_TOKEN_SECRET`)을 붙입니다 |
+
+이벤트 계약 (자동·운영자 이용완료 공통, 받는 곳: Community `reviewEligibilities`, Passport)
 
 - 토픽 `BOOKING_LIFECYCLE_TOPIC`(기본 `nirvana.booking.booking-lifecycle`), 메시지 키 = 예약 UUID
 - 봉투: `eventId`, `eventType`(`BookingCompleted`), `schemaVersion`(1), `occurredAt`, `producer`(`booking-payment-service`), `traceparent`(null), `payload`
