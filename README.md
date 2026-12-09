@@ -146,8 +146,8 @@ done
 
 | eventType | 반영 |
 | --- | --- |
-| `ScheduleCreated` | `scheduleInventory` 행이 없을 때만 만듭니다(예약 좌석 0). 이미 있으면 그대로 둡니다. `endsAt`(UTC, 선택)은 회차 종료 시각으로 저장합니다 |
-| `ScheduleCapacityChanged` | 정원 = max(저장값, 받은 값). 늘었으면 커밋 뒤 Redis 남은 좌석 키를 지웁니다. 재고 행이 아직 없으면 일시 오류로 재시도하고, 10분 뒤 DLT로 갑니다(생성 뒤 DLT에서 다시 보냅니다) |
+| `ScheduleCreated` | `scheduleInventory` 행이 없을 때만 만듭니다(예약 좌석 0). 이미 있으면 그대로 둡니다. `endDate`(한국 날짜, 선택, Program `operationEndDate`)는 회차 종료일로 저장합니다 |
+| `ScheduleCapacityChanged` | 정원 = max(저장값, 받은 값). `version` 낙관적 잠금으로 저장하고, 그사이 예약 좌석 변경과 충돌하면 롤백 후 재시도합니다. 늘었으면 커밋 뒤 Redis 남은 좌석 키를 지웁니다. 재고 행이 아직 없으면 일시 오류로 재시도하고, 10분 뒤 DLT로 갑니다(생성 뒤 DLT에서 다시 보냅니다) |
 | `ScheduleSaleStatusChanged`, 그 밖 | 무시합니다(`bookable`·`saleVersion` 미사용, D-16) |
 | `ProgramUpserted` | `programReferences`를 없으면 만들고, 받은 `sourceVersion`이 저장값보다 클 때만 덮어씁니다(K-17). `updatedAt`은 봉투 `occurredAt` |
 | `TempleUpserted` | `templeGates`를 같은 규칙으로 갱신합니다. `TempleStatusChanged`는 구독하지 않습니다(D-15) |
@@ -157,7 +157,7 @@ payload 예시(봉투의 `payload` 칸):
 ```json
 {"scheduleUuid": "44444444-0000-0000-0000-000000000001", "programUuid": "22222222-0000-0000-0000-000000000001",
  "templeUuid": "11111111-0000-0000-0000-000000000001", "startDate": "2027-01-05", "capacity": 20,
- "bookable": true, "saleVersion": 1, "endsAt": "2027-01-06T03:00:00Z"}
+ "bookable": true, "saleVersion": 1, "endDate": "2027-01-06"}
 {"scheduleUuid": "44444444-0000-0000-0000-000000000001", "capacity": 30}
 {"programUuid": "22222222-0000-0000-0000-000000000001", "templeUuid": "11111111-0000-0000-0000-000000000001",
  "templeName": "봉은사", "name": "산사의 하루", "category": "DAY", "adultPrice": 30000, "youthPrice": 20000,
@@ -166,11 +166,13 @@ payload 예시(봉투의 `payload` 칸):
  "status": "ACTIVE", "statusChanging": false, "maxConcurrentCapacity": 40, "sourceVersion": 5}
 ```
 
-`scheduleInventory.endsAt` 컬럼이 없는 기존 DB에는 배포 전에 `db/migrations/V003__schedule_inventory_ends_at.sql`을 적용합니다. local 프로필은 `ddl-auto: validate`라 컬럼이 없으면 앱이 뜨지 않습니다.
+이용완료(BK-27)는 `endDate` 당일 KST 0시부터, 자동 이용완료(BK-43)는 `endDate` 다음 날 KST 0시 + 48시간부터 판단합니다. `endDate`가 NULL이면 `startDate` 기준입니다.
+
+`scheduleInventory.endDate` 컬럼이 없는 기존 DB에는 배포 전에 `db/migrations/V003__schedule_inventory_end_date.sql`을 적용합니다. local 프로필은 `ddl-auto: validate`라 컬럼이 없으면 앱이 뜨지 않습니다.
 
 ```sql
 ALTER TABLE nirvana_booking.scheduleInventory
-    ADD COLUMN endsAt DATETIME NULL COMMENT '회차 종료 시각(UTC). NULL이면 시작일 기준으로 이용완료를 판단' AFTER startDate;
+    ADD COLUMN endDate DATE NULL COMMENT '회차 종료일(한국 날짜). NULL이면 시작일 기준으로 이용완료를 판단' AFTER startDate;
 ```
 
 ### Redis 좌석 선차감 (선택)
