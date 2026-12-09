@@ -45,7 +45,7 @@ class IssueVirtualAccountService implements IssueVirtualAccountUseCase {
 			command.orderId(), command.amount());
 		var status = start.claimed() ? confirm(command) : start.status();
 		var details = status == TransactionStatus.WAITING_DEPOSIT
-			? accounts.find(paymentUuid, command.userUuid()).orElseThrow()
+			? accounts.find(paymentUuid, command.userUuid()).orElse(null)
 			: null;
 		return new Result(paymentUuid, status, details);
 	}
