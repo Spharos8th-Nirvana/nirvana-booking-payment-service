@@ -8,6 +8,7 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import com.nirvana.bookingpayment.global.exception.BusinessException;
@@ -177,6 +178,21 @@ class BookingTest {
 			ErrorCode.BOOKING_IDEMPOTENCY_KEY_REUSED);
 		assertErrorCode(() -> booking.validateSameRequest(booking.getScheduleUuid(), 2, 0),
 			ErrorCode.BOOKING_IDEMPOTENCY_KEY_REUSED);
+	}
+
+	@ParameterizedTest
+	@CsvSource({"33333, 100, 33333", "33333, 50, 16666", "33333, 30, 9999", "33333, 0, 0"})
+	void 환불_금액은_예약_금액에_환불률을_곱하고_원_미만은_버린다(int totalPrice, int refundRate, int refundAmount) {
+		Booking booking = Booking.builder().totalPrice(totalPrice).status(BookingStatus.CONFIRMED).build();
+
+		assertThat(booking.calculateRefundAmount(refundRate)).isEqualTo(refundAmount);
+	}
+
+	@Test
+	void 큰_금액도_넘치지_않게_계산한다() {
+		Booking booking = Booking.builder().totalPrice(Integer.MAX_VALUE).status(BookingStatus.CONFIRMED).build();
+
+		assertThat(booking.calculateRefundAmount(100)).isEqualTo(Integer.MAX_VALUE);
 	}
 
 	private void assertErrorCode(Runnable action, ErrorCode errorCode) {

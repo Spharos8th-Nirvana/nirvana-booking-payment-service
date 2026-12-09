@@ -124,6 +124,31 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 | `BOOKING_EXPIRY_UNCERTAIN_GRACE` | `PT30M` | 결제 진행 중이거나 결제 상태를 확인할 수 없어도 기한 + 이 시간이 지나면 취소합니다 |
 | `PAYMENT_SERVICE_URL` | local: `http://localhost:${server.port}`, 그 외: 없음 | 결제 내부 API 주소. 비우면 Eureka에서 `booking-payment-service`를 찾습니다. 요청에는 `X-Internal-Token`(`INTERNAL_TOKEN_SECRET`)을 붙입니다 |
 
+### 이용자 예약 취소 (BookingCanceled, BK-13)
+
+`POST /api/v1/bookings/{bookingUuid}/cancel` (일반 회원만, 운영자·관리자는 403). 요청 본문은 `{"cancelReason": "일정 변경"}`이고 사유는 필수, 255자 이하(`bookingStatusHistories.changeReason`)입니다. 어기면 400 `VALIDATION_FAILED`와 `error.details`.
+
+1. 트랜잭션 안에서 예약 행을 잠가 읽습니다. 없거나 남의 예약이면 존재 여부를 숨기려고 같은 404 `BOOKING_NOT_FOUND`(예약 결과·상세 조회와 같은 규칙).
+2. 환불률을 정합니다. `CONFIRMED`면 예약 때 저장한 환불 규정(`refundPolicySnapshot`)에서 체험일(`scheduleInventory.startDate`)까지 남은 일수(오늘 한국 날짜 기준)에 맞는 구간을 고릅니다. 구간을 고르는 규칙은 예약 상세(BK-11)의 환불 안내와 같습니다. 환불 불가 기간(당일·체험 시작 후 포함)이면 0입니다. `PENDING_PAYMENT`는 결제가 없으므로 0입니다.
+3. 환불 금액 = 예약 금액(`totalPrice`, 확정 결제 금액과 같음) × 환불률 / 100. 원 미만은 버립니다(결제 금액보다 많이 돌려주지 않게).
+4. `PENDING_PAYMENT`·`CONFIRMED`일 때만 `CANCELED`로 바꿉니다. 아니면(이미 취소, 이용완료, 노쇼) 409 `BOOKING_NOT_CANCELABLE`. 좌석 반환(`reservedCount` − 인원), 상태 이력(`USER`, `updateBy`=사용자 UUID, 사유), `BookingCanceled` 아웃박스 이벤트를 한 트랜잭션에 저장하고, 커밋 뒤 Redis 남은 좌석에도 돌려줍니다. 기한 만료(BK-42)와 같은 취소 코드(`BookingCanceler`)를 씁니다.
+5. 응답: `bookingUuid`, `status`(`CANCELED`), `refundRate`, `refundAmount`. 실제 환불·가상계좌 정리는 결제가 이벤트를 받아 처리합니다(K-20).
+
+같은 요청이 다시 오면(더블 클릭) 이미 `CANCELED`라 409 `BOOKING_NOT_CANCELABLE`이고 좌석·이력·이벤트는 한 번만 남습니다. 예약 하나는 한 번만 취소되므로 `Idempotency-Key` 헤더는 받지 않습니다. 화면은 409를 받으면 예약 상세를 다시 읽어 취소 결과를 보여 주면 됩니다.
+
+`BookingCanceled` payload (이용자 취소)
+
+| 필드 | 결제대기 취소 | 확정 취소 |
+| --- | --- | --- |
+| `bookingUuid`, `userUuid` | 예약 값 | 예약 값 |
+| `cancelType` | `USER` | `USER` |
+| `paymentUuid` | null | 확정 결제(`confirmedPaymentUuid`) |
+| `refundAmount` | 0 | 위 3번 값(0 이상) |
+| `refundRate` | 0 | 위 2번 값(0~100, null 아님) |
+| `cancelRequestKey` | null | 환불이 있으면 `CANCEL:{bookingUuid}`, 0원이면 null |
+
+결제는 `refundAmount > 0`일 때만 `USER_CANCEL` 환불을 접수하고 `cancelRequestKey`(UNIQUE)로 같은 환불을 한 번만 받습니다. 결제대기 중 취소했는데 승인 중이던 결제가 나중에 성공하면 결제 확정 처리(BK-41)에서 `NOT_PAYABLE`로 전액 환불됩니다.
+
 ### 운영자 이용완료 (BK-27)
 
 `POST /api/v1/bookings/{bookingUuid}/complete` (운영자 계정만). 요청 본문은 없습니다.

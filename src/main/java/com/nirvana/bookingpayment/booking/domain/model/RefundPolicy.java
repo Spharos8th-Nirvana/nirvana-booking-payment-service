@@ -13,6 +13,7 @@ import java.util.Optional;
 public record RefundPolicy(List<RefundRule> rules) {
 
 	private static final ZoneId KOREA = ZoneId.of("Asia/Seoul");
+	private static final int NO_REFUND_RATE = 0;
 
 	public RefundPolicy {
 		rules = List.copyOf(rules);
@@ -29,5 +30,10 @@ public record RefundPolicy(List<RefundRule> rules) {
 		return rules.stream()
 			.filter(rule -> rule.appliesTo(daysBeforeStart))
 			.max(Comparator.comparingInt(RefundRule::deadlineDaysBefore));
+	}
+
+	// 남은 일수에 적용되는 환불률(%)이다. 환불 불가 기간이면 0이다. (BK-13)
+	public int findRefundRate(long daysBeforeStart) {
+		return findRuleFor(daysBeforeStart).map(RefundRule::refundRate).orElse(NO_REFUND_RATE);
 	}
 }

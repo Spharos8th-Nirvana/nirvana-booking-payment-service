@@ -58,18 +58,6 @@ class BookingPaymentConfirmationPersistenceAdapter implements BookingPaymentConf
 		append(bookingUuid, "BookingConfirmFailed", Map.of("paymentUuid", paymentUuid, "reason", reason.name()));
 	}
 
-	@Override
-	public void appendExpired(Booking booking) {
-		var details = new LinkedHashMap<String, Object>();
-		details.put("userUuid", booking.getUserUuid());
-		details.put("cancelType", "EXPIRED");
-		details.put("paymentUuid", null);
-		details.put("refundAmount", 0);
-		details.put("refundRate", 0);
-		details.put("cancelRequestKey", null);
-		append(booking.getUuid(), "BookingCanceled", details);
-	}
-
 	private void append(UUID bookingUuid, String eventType, Map<String, Object> details) {
 		var payload = new LinkedHashMap<String, Object>();
 		payload.put("bookingUuid", bookingUuid);
