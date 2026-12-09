@@ -13,7 +13,7 @@ import com.nirvana.bookingpayment.global.outbox.OutboxEventRecorder;
 
 import lombok.RequiredArgsConstructor;
 
-// 예약을 취소하고 좌석 반환·상태 이력·BookingCanceled를 함께 남긴다. 기한 만료와 이용자 취소가 같이 쓴다. (BK-13, BK-42)
+// 예약을 취소하고 좌석 반환·상태 이력·BookingCanceled를 함께 남긴다. 기한 만료·이용자 취소·사찰 취소가 같이 쓴다. (BK-13, BK-25, BK-42)
 @Component
 @RequiredArgsConstructor
 class BookingCanceler {
