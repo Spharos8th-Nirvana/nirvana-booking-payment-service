@@ -13,4 +13,7 @@ public interface SeatHoldPort {
 
 	// 잡았던 좌석을 되돌린다. 값이 없으면 아무것도 하지 않는다.
 	void release(UUID scheduleUuid, int headcount);
+
+	// 남은 좌석 값을 지운다. 다음 신청이 DB 값으로 다시 채운다. 실패해도 예외를 내지 않는다.
+	void evictRemainingSeats(UUID scheduleUuid);
 }

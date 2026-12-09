@@ -10,7 +10,7 @@ import com.nirvana.bookingpayment.booking.application.port.out.SeatHoldPort;
 
 import lombok.RequiredArgsConstructor;
 
-// DB에서 돌려준 좌석을 커밋 뒤 Redis 남은 좌석에도 되돌린다. 만료·취소처럼 좌석을 반환하는 곳에서 쓴다. (BK-07)
+// DB 좌석 변경을 커밋 뒤 Redis 남은 좌석에도 반영한다. 좌석 반환(만료·취소)과 정원 증가에서 쓴다. (BK-07, BK-48)
 @Component
 @RequiredArgsConstructor
 public class SeatHoldReleaser {
@@ -19,14 +19,24 @@ public class SeatHoldReleaser {
 
 	// 트랜잭션이 커밋된 뒤 Redis 남은 좌석에 인원만큼 더한다. 롤백되면 더하지 않고, 트랜잭션이 없으면 바로 더한다.
 	public void releaseAfterCommit(UUID scheduleUuid, int headcount) {
+		runAfterCommit(() -> seatHoldPort.release(scheduleUuid, headcount));
+	}
+
+	// 트랜잭션이 커밋된 뒤 Redis 남은 좌석 키를 지운다. 늘어난 정원이 다음 신청에서 DB 값으로 다시 채워진다.
+	public void evictAfterCommit(UUID scheduleUuid) {
+		runAfterCommit(() -> seatHoldPort.evictRemainingSeats(scheduleUuid));
+	}
+
+	// 롤백되면 실행하지 않고, 트랜잭션이 없으면 바로 실행한다.
+	private void runAfterCommit(Runnable action) {
 		if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-			seatHoldPort.release(scheduleUuid, headcount);
+			action.run();
 			return;
 		}
 		TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
 			@Override
 			public void afterCommit() {
-				seatHoldPort.release(scheduleUuid, headcount);
+				action.run();
 			}
 		});
 	}

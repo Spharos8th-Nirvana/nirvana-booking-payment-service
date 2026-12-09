@@ -125,6 +125,28 @@ public class RedisSeatHoldAdapter implements SeatHoldPort {
 		}
 	}
 
+	@Override
+	public void evictRemainingSeats(UUID scheduleUuid) {
+		if (!usable()) {
+			return;
+		}
+		try {
+			redisTemplate.delete(keyOf(scheduleUuid));
+			consecutiveTimeouts.set(0);
+		} catch (QueryTimeoutException exception) {
+			log.warn("남은 좌석 지우기 응답 시간 초과, 키 만료 뒤 DB 값으로 다시 채운다. scheduleUuid={}", scheduleUuid);
+			countTimeout();
+		} catch (RedisConnectionFailureException exception) {
+			pauseAfterConnectionFailure(exception);
+		} catch (DataAccessException exception) {
+			// 지우기 실패가 정원 반영을 되돌리지 않게 삼킨다. 키는 TTL이 지나면 DB 값으로 다시 채워진다.
+			log.warn("남은 좌석 지우기 실패, 키 만료 뒤 DB 값으로 다시 채운다. scheduleUuid={}, cause={}", scheduleUuid,
+				exception.toString());
+		} catch (RuntimeException exception) {
+			pauseAfterUnexpectedError("남은 좌석 지우기", scheduleUuid, exception);
+		}
+	}
+
 	// 켜져 있고 쉬는 시간이 지났으면 true.
 	private boolean usable() {
 		return enabled && clock.millis() >= skipUntil;

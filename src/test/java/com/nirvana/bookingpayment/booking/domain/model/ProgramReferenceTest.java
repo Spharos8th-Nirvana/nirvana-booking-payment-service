@@ -75,6 +75,24 @@ class ProgramReferenceTest {
 		programReference(ProgramReferenceCategory.DAY).validateParticipantGender(null);
 	}
 
+	@Test
+	void 받은_sourceVersion이_더_크면_저장된_사본이_오래된_것이다() {
+		assertThat(programReference(3L).isOlderThan(programReference(4L))).isTrue();
+	}
+
+	@Test
+	void 받은_sourceVersion이_같거나_작으면_저장된_사본을_유지한다() {
+		assertThat(programReference(3L).isOlderThan(programReference(3L))).isFalse();
+		assertThat(programReference(3L).isOlderThan(programReference(2L))).isFalse();
+	}
+
+	private ProgramReference programReference(long sourceVersion) {
+		return ProgramReference.builder()
+			.programUuid(UUID.randomUUID())
+			.sourceVersion(sourceVersion)
+			.build();
+	}
+
 	private ProgramReference programReference(ProgramReferenceStatus status, boolean adminSuspended) {
 		return ProgramReference.builder()
 			.programUuid(UUID.randomUUID())

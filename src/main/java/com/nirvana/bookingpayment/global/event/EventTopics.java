@@ -12,6 +12,18 @@ public final class EventTopics {
 	public static final String PAYMENT_SUCCEEDED_LEGACY =
 		"${booking-payment.events.topics.payment-succeeded-legacy:payment.events}";
 
+	// 회차 생성·정원 변경(ScheduleCreated, ScheduleCapacityChanged). Program이 발행하고 예약이 받는다. (K-08 예외 ②)
+	public static final String SCHEDULE_LIFECYCLE =
+		"${booking-payment.events.topics.schedule-lifecycle:nirvana.program.schedule-lifecycle}";
+
+	// 프로그램 사본(ProgramUpserted). Program이 발행하고 예약이 받는다.
+	public static final String PROGRAM_UPSERTED =
+		"${booking-payment.events.topics.program-upserted:nirvana.program.program-upserted}";
+
+	// 사찰 사본(TempleUpserted). Temple이 발행하고 예약이 받는다. TempleStatusChanged는 받지 않는다. (D-15)
+	public static final String TEMPLE_UPSERTED =
+		"${booking-payment.events.topics.temple-upserted:nirvana.temple.temple-upserted}";
+
 	private EventTopics() {
 	}
 
