@@ -96,6 +96,32 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 | `BOOKING_LIFECYCLE_TOPIC` | `nirvana.booking.booking-lifecycle` | 예약 상태 이벤트 토픽. 메시지 키는 예약 UUID(`aggregateUuid`) |
 | `OUTBOX_DISPATCH_ENABLED` | `true` | `false`면 발행기를 만들지 않아 Kafka에 접속하지 않습니다. 이벤트는 `PENDING`으로 쌓입니다 |
 
+### 자동 이용완료 (BookingCompleted)
+
+하루 한 번 배치가 회차 종료일 다음 날 0시(한국 시간)부터 48시간이 지난 `CONFIRMED` 예약을 `COMPLETED`로 바꿉니다. 종료일은 `scheduleInventory.endDate`(한국 날짜)이고, 없으면 시작일(`startDate`)입니다. 정확히 48시간이 된 예약부터 대상이라, 매일 00:10 배치에서는 종료일 3일 뒤에 처리됩니다(예: 12월 6일 종료 → 12월 9일 00:10). 예약마다 따로 트랜잭션을 열어 행을 잠그고, 아직 `CONFIRMED`일 때만 상태 이력(`SYSTEM`)과 `BookingCompleted` 아웃박스 이벤트를 함께 저장합니다. 서버가 여러 대이거나 다시 돌려도 예약 하나는 한 번만 완료됩니다. 한 건이 실패하면 그 예약만 롤백되고 다음 실행에 다시 처리합니다. (BK-43, 발행 이벤트 3)
+
+| 환경변수 | 기본값 | 설명 |
+| --- | --- | --- |
+| `BOOKING_AUTO_COMPLETE_ENABLED` | `true` | `false`면 배치를 만들지 않습니다 |
+| `BOOKING_AUTO_COMPLETE_CRON` | `0 10 0 * * *` | 실행 시각. 한국 시간 기준 cron(기본 매일 00:10) |
+
+이벤트 계약 (받는 곳: Community `reviewEligibilities`, Passport)
+
+- 토픽 `BOOKING_LIFECYCLE_TOPIC`(기본 `nirvana.booking.booking-lifecycle`), 메시지 키 = 예약 UUID
+- 봉투: `eventId`, `eventType`(`BookingCompleted`), `schemaVersion`(1), `occurredAt`, `producer`(`booking-payment-service`), `traceparent`(null), `payload`
+- 같은 이벤트가 두 번 올 수 있으므로 받는 쪽은 `eventId`로 중복을 거릅니다.
+
+| payload 필드 | JSON 타입 | 설명 |
+| --- | --- | --- |
+| `bookingUuid` | string (UUID) | 예약 UUID |
+| `userUuid` | string (UUID) | 예약한 사용자 UUID |
+| `templeUuid` | string (UUID) | 사찰 UUID |
+| `templeName` | string | 완료 시점의 사찰 이름(`templeGates.templeName`) |
+| `programUuid` | string (UUID) | 프로그램 UUID |
+| `programTitle` | string | 예약할 때 저장한 프로그램 이름 |
+| `scheduleUuid` | string (UUID) | 회차 UUID |
+| `completedAt` | string | 이용완료 시각, UTC ISO 8601 초 단위(예: `2026-12-08T15:10:00Z`) |
+
 ### 결제·환불 이벤트
 
 - 결제는 `BOOKING_LIFECYCLE_TOPIC`에서 예약 신청·취소·확정 실패를 수신합니다. 결제 성공은 `PAYMENT_SUCCEEDED_V1_ENABLED`가 꺼져 있으면 옛 평면 형식으로 `payment.events`에, 켜져 있으면 봉투 v1(K-01)로 `nirvana.payment.payment-succeeded`에 발행합니다(#118). 예약은 전환 기간 동안 두 토픽을 모두 받아 확정합니다.
