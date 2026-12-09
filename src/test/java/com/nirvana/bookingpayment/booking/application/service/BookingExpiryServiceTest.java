@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -47,6 +48,8 @@ class BookingExpiryServiceTest {
 	// 신청 3시간 뒤가 기한이므로 이 시각에 신청한 예약은 지금 막 기한이 지났다.
 	private static final LocalDateTime PLACED_AT = NOW_UTC.minusHours(3);
 
+	private static final Duration UNCERTAIN_GRACE = Duration.ofMinutes(30);
+
 	private final LoadBookingPort loadBookingPort = mock(LoadBookingPort.class);
 	private final LoadBookingPaymentStatusPort paymentStatusPort = mock(LoadBookingPaymentStatusPort.class);
 	private final BookingPaymentConfirmationPort confirmationPort = mock(BookingPaymentConfirmationPort.class);
@@ -64,7 +67,7 @@ class BookingExpiryServiceTest {
 		BookingExpirer bookingExpirer = new BookingExpirer(confirmationPort, saveBookingPort,
 			new SeatHoldReleaser(seatHoldPort));
 		service = new BookingExpiryService(loadBookingPort, paymentStatusPort, bookingExpirer, transactionTemplate,
-			Clock.fixed(NOW, ZoneOffset.UTC));
+			Clock.fixed(NOW, ZoneOffset.UTC), UNCERTAIN_GRACE);
 	}
 
 	@Test

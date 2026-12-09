@@ -99,6 +99,8 @@ booking:
     enabled: ${BOOKING_EXPIRY_ENABLED:true}
     # 배치 실행 간격. 앞 실행이 끝난 뒤부터 잰다.
     fixed-delay: ${BOOKING_EXPIRY_FIXED_DELAY:PT1M}
+    # 결제 진행 중이거나 결제 상태를 확인할 수 없어도 기한 + 이 시간이 지나면 취소한다.
+    uncertain-grace: ${BOOKING_EXPIRY_UNCERTAIN_GRACE:PT30M}
   auto-complete:
     # 회차 종료일 다음 날부터 48시간이 지난 확정 예약을 이용완료로 바꾸는 배치를 켠다. (BK-43)
     enabled: ${BOOKING_AUTO_COMPLETE_ENABLED:true}
