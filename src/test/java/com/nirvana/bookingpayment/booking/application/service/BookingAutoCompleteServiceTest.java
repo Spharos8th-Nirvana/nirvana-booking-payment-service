@@ -57,8 +57,10 @@ class BookingAutoCompleteServiceTest {
 	void setUp() {
 		when(transactionTemplate.execute(any())).thenAnswer(
 			invocation -> ((TransactionCallback<Object>)invocation.getArgument(0)).doInTransaction(null));
-		service = new BookingAutoCompleteService(loadBookingPort, saveBookingPort, loadSaleReferencePort,
-			outboxEventRecorder, transactionTemplate, Clock.fixed(NOW, ZoneOffset.UTC));
+		Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+		BookingCompleter bookingCompleter = new BookingCompleter(saveBookingPort, loadSaleReferencePort,
+			outboxEventRecorder, clock);
+		service = new BookingAutoCompleteService(loadBookingPort, bookingCompleter, transactionTemplate, clock);
 	}
 
 	@Test
@@ -136,9 +138,10 @@ class BookingAutoCompleteServiceTest {
 
 	// 그 시각에 배치를 돌렸을 때 조회에 넘긴 기준 종료일을 돌려준다.
 	private LocalDate lastEndDateAt(String now) {
-		BookingAutoCompleteService serviceAt = new BookingAutoCompleteService(loadBookingPort, saveBookingPort,
-			loadSaleReferencePort, outboxEventRecorder, transactionTemplate,
-			Clock.fixed(Instant.parse(now), ZoneOffset.UTC));
+		Clock clock = Clock.fixed(Instant.parse(now), ZoneOffset.UTC);
+		BookingAutoCompleteService serviceAt = new BookingAutoCompleteService(loadBookingPort,
+			new BookingCompleter(saveBookingPort, loadSaleReferencePort, outboxEventRecorder, clock),
+			transactionTemplate, clock);
 		serviceAt.completeEndedBookings();
 		ArgumentCaptor<LocalDate> endDate = ArgumentCaptor.forClass(LocalDate.class);
 		verify(loadBookingPort, atLeastOnce()).listConfirmedBookingUuidsEndedOnOrBefore(endDate.capture());

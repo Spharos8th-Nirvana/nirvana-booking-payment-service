@@ -13,14 +13,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import com.nirvana.bookingpayment.booking.application.port.in.CompleteEndedBookingsUseCase;
 import com.nirvana.bookingpayment.booking.application.port.out.LoadBookingPort;
-import com.nirvana.bookingpayment.booking.application.port.out.LoadSaleReferencePort;
-import com.nirvana.bookingpayment.booking.application.port.out.SaveBookingPort;
 import com.nirvana.bookingpayment.booking.domain.model.Booking;
 import com.nirvana.bookingpayment.booking.domain.model.BookingStatus;
-import com.nirvana.bookingpayment.booking.domain.model.BookingStatusHistory;
-import com.nirvana.bookingpayment.booking.domain.model.TempleGate;
 import com.nirvana.bookingpayment.booking.domain.model.UpdateByType;
-import com.nirvana.bookingpayment.global.outbox.OutboxEventRecorder;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -36,9 +31,7 @@ class BookingAutoCompleteService implements CompleteEndedBookingsUseCase {
 	private static final String CHANGE_REASON = "회차 종료일 다음 날부터 48시간 경과 자동 이용완료";
 
 	private final LoadBookingPort loadBookingPort;
-	private final SaveBookingPort saveBookingPort;
-	private final LoadSaleReferencePort loadSaleReferencePort;
-	private final OutboxEventRecorder outboxEventRecorder;
+	private final BookingCompleter bookingCompleter;
 	private final TransactionTemplate transactionTemplate;
 	private final Clock clock;
 
@@ -78,20 +71,7 @@ class BookingAutoCompleteService implements CompleteEndedBookingsUseCase {
 		if (booking == null || booking.getStatus() != BookingStatus.CONFIRMED) {
 			return false;
 		}
-		booking.complete();
-		saveBookingPort.save(booking);
-		saveBookingPort.saveStatusHistory(BookingStatusHistory.record(booking.getId(), booking.getStatus(),
-			UpdateByType.SYSTEM, null, CHANGE_REASON));
-		outboxEventRecorder.record(BookingCompletedPayload.AGGREGATE_TYPE, booking.getUuid(),
-			BookingCompletedPayload.EVENT_TYPE,
-			BookingCompletedPayload.of(booking, getTempleName(booking.getTempleUuid()), Instant.now(clock)));
+		bookingCompleter.complete(booking, UpdateByType.SYSTEM, null, CHANGE_REASON);
 		return true;
-	}
-
-	// 예약은 사찰 사본이 있을 때만 만들어지므로 없으면 오류로 보고 이 예약을 롤백한다.
-	private String getTempleName(UUID templeUuid) {
-		return loadSaleReferencePort.findTempleGate(templeUuid)
-			.map(TempleGate::getTempleName)
-			.orElseThrow(() -> new IllegalStateException("Temple gate not found: " + templeUuid));
 	}
 }

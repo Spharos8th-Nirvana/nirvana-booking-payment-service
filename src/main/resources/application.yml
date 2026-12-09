@@ -88,6 +88,9 @@ booking:
     topics:
       # 예약 상태 이벤트를 보내는 토픽. (K-08, D-1)
       booking-lifecycle: ${BOOKING_LIFECYCLE_TOPIC:nirvana.booking.booking-lifecycle}
+  member:
+    # 운영자 권한을 묻는 Member 내부 API 주소. 비우면 Eureka에서 member-service를 찾는다. (MEM-INT-07)
+    base-url: ${MEMBER_SERVICE_URL:}
   auto-complete:
     # 회차 종료일 다음 날부터 48시간이 지난 확정 예약을 이용완료로 바꾸는 배치를 켠다. (BK-43)
     enabled: ${BOOKING_AUTO_COMPLETE_ENABLED:true}
@@ -134,6 +137,11 @@ spring:
     properties:
       hibernate:
         format_sql: true
+
+# 로컬에는 Eureka가 없어 Member 주소를 직접 쓴다.
+booking:
+  member:
+    base-url: ${MEMBER_SERVICE_URL:http://localhost:8082}
 
 management:
   endpoint:

@@ -52,10 +52,11 @@ import tools.jackson.databind.json.JsonMapper;
 // 실제 트랜잭션과 H2로 종료일 다음 날 0시부터 48시간 지난 확정 예약만 이용완료가 되고, 다시 돌려도 BookingCompleted가 한 번만 쌓이는지 본다. (BK-43, BK-44)
 @DataJpaTest(properties = "spring.jpa.hibernate.ddl-auto=create-drop")
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
-@Import({JpaAuditingConfig.class, BookingAutoCompleteService.class, BookingPersistenceAdapter.class,
-	SaleReferencePersistenceAdapter.class, BookingMapper.class, BookingParticipantMapper.class,
-	BookingTermsAgreementMapper.class, BookingStatusHistoryMapper.class, ScheduleInventoryMapper.class,
-	TempleGateMapper.class, ProgramReferenceMapper.class, PolicyReferenceMapper.class, OutboxEventRecorder.class,
+@Import({JpaAuditingConfig.class, BookingAutoCompleteService.class, BookingCompleter.class,
+	BookingPersistenceAdapter.class, SaleReferencePersistenceAdapter.class, BookingMapper.class,
+	BookingParticipantMapper.class, BookingTermsAgreementMapper.class, BookingStatusHistoryMapper.class,
+	ScheduleInventoryMapper.class, TempleGateMapper.class, ProgramReferenceMapper.class, PolicyReferenceMapper.class,
+	OutboxEventRecorder.class,
 	BookingAutoCompleteTransactionTest.TestConfig.class})
 class BookingAutoCompleteTransactionTest {
 
