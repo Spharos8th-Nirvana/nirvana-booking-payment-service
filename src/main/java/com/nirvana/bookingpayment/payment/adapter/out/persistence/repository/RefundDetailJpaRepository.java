@@ -83,4 +83,15 @@ public interface RefundDetailJpaRepository extends JpaRepository<RefundDetailJpa
 		""")
 	List<RefundDetailJpaEntity> findReconciliationCandidates(long afterId,
 		TransactionStatus unknown, TransactionStatus processing, LocalDateTime staleBefore, Pageable page);
+
+	// 계좌가 남은 성공 환불 중 completedBefore 이전에 끝난 것을 잠근다. 성공 뒤에는 거래가 바뀌지 않아 updatedAt을 완료 시각으로 쓴다.
+	// 여러 인스턴스가 동시에 돌아도 같은 행을 나눠 갖지 않도록 SKIP LOCKED로 잠근다. (결제 결정 D7)
+	@Query(value = """
+		SELECT d.* FROM nirvana_payment.refundDetails d
+		JOIN nirvana_payment.paymentTransactions r ON r.id = d.refundTransactionId
+		WHERE d.accountNumber IS NOT NULL AND r.transactionType = 'REFUND' AND r.status = 'SUCCEEDED'
+		  AND r.updatedAt <= :completedBefore
+		ORDER BY d.id LIMIT :limit FOR UPDATE SKIP LOCKED
+		""", nativeQuery = true)
+	List<RefundDetailJpaEntity> lockAccountPurgeTargets(LocalDateTime completedBefore, int limit);
 }
