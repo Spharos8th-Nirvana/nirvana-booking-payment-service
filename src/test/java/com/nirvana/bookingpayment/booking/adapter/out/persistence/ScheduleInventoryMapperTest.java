@@ -3,7 +3,6 @@ package com.nirvana.bookingpayment.booking.adapter.out.persistence;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -23,7 +22,7 @@ class ScheduleInventoryMapperTest {
 			.programUuid(UUID.randomUUID())
 			.templeUuid(UUID.randomUUID())
 			.startDate(LocalDate.of(2027, 1, 5))
-			.endsAt(LocalDateTime.of(2027, 1, 6, 3, 0))
+			.endDate(LocalDate.of(2027, 1, 6))
 			.capacity(20)
 			.saleVersion(3)
 			.reservedCount(12)

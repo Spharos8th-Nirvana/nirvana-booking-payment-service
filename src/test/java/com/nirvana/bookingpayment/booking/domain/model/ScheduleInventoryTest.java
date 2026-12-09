@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -120,13 +119,13 @@ class ScheduleInventoryTest {
 	}
 
 	@Test
-	void 새_재고는_회차_종료_시각을_그대로_가진다() {
-		LocalDateTime endsAt = LocalDateTime.of(2027, 1, 6, 3, 0);
+	void 새_재고는_회차_종료일을_그대로_가진다() {
+		LocalDate endDate = LocalDate.of(2027, 1, 6);
 
 		ScheduleInventory inventory = ScheduleInventory.create(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
-			START_DATE, endsAt, CAPACITY);
+			START_DATE, endDate, CAPACITY);
 
-		assertThat(inventory.getEndsAt()).isEqualTo(endsAt);
+		assertThat(inventory.getEndDate()).isEqualTo(endDate);
 	}
 
 	private ScheduleInventory createInventory(int capacity) {

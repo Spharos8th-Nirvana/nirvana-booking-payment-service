@@ -1,10 +1,6 @@
 package com.nirvana.bookingpayment.booking.adapter.in.messaging;
 
-import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
-import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -48,7 +44,7 @@ class ScheduleEventListener {
 		var payload = event.payload(CreatedPayload.class);
 		event.requireKeyMatches(payload.scheduleUuid());
 		schedules.create(new CreateCommand(event.eventId(), payload.scheduleUuid(), payload.programUuid(),
-			payload.templeUuid(), payload.startDate(), toUtc(payload.endsAt()), payload.capacity()));
+			payload.templeUuid(), payload.startDate(), payload.endDate(), payload.capacity()));
 	}
 
 	private void changeCapacity(ReceivedEvent event) {
@@ -57,21 +53,16 @@ class ScheduleEventListener {
 		schedules.changeCapacity(new ChangeCapacityCommand(event.eventId(), payload.scheduleUuid(), payload.capacity()));
 	}
 
-	// DB 컬럼이 초 단위 DATETIME이라 반올림되지 않게 초 아래를 버린다.
-	private static LocalDateTime toUtc(Instant instant) {
-		return instant == null ? null : LocalDateTime.ofInstant(instant.truncatedTo(ChronoUnit.SECONDS), ZoneOffset.UTC);
-	}
-
 	private static void requireCapacity(Integer capacity) {
 		if (capacity == null || capacity < MIN_CAPACITY) {
 			throw new IllegalArgumentException("capacity must be at least " + MIN_CAPACITY);
 		}
 	}
 
-	// ScheduleCreated payload. endsAt만 선택이고, bookable·saleVersion은 쓰지 않아 읽지 않는다.
+	// ScheduleCreated payload. endDate(한국 날짜, Program operationEndDate)만 선택이고, bookable·saleVersion은 쓰지 않아 읽지 않는다.
 	@JsonIgnoreProperties(ignoreUnknown = true)
 	record CreatedPayload(UUID scheduleUuid, UUID programUuid, UUID templeUuid, LocalDate startDate, Integer capacity,
-		Instant endsAt) {
+		LocalDate endDate) {
 		CreatedPayload {
 			if (scheduleUuid == null || programUuid == null || templeUuid == null || startDate == null) {
 				throw new IllegalArgumentException("ScheduleCreated payload has a missing field");

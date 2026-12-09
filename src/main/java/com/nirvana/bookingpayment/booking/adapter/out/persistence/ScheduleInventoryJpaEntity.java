@@ -1,7 +1,6 @@
 package com.nirvana.bookingpayment.booking.adapter.out.persistence;
 
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.UUID;
 
 import org.hibernate.annotations.JdbcTypeCode;
@@ -47,9 +46,9 @@ public class ScheduleInventoryJpaEntity extends BaseTimeEntity {
 	@Column(nullable = false, updatable = false)
 	private LocalDate startDate;
 
-	// 회차 종료 시각(UTC). 회차 생성 이벤트에만 들어오고 바꾸지 않는다.
+	// 회차 종료일(한국 날짜). 회차 생성 이벤트에만 들어오고 바꾸지 않는다.
 	@Column(updatable = false)
-	private LocalDateTime endsAt;
+	private LocalDate endDate;
 
 	@Column(nullable = false)
 	private int capacity;
@@ -74,14 +73,14 @@ public class ScheduleInventoryJpaEntity extends BaseTimeEntity {
 
 	@Builder(access = AccessLevel.PACKAGE)
 	private ScheduleInventoryJpaEntity(Long id, UUID scheduleUuid, UUID programUuid, UUID templeUuid,
-		LocalDate startDate, LocalDateTime endsAt, int capacity, int saleVersion, int reservedCount, boolean bookable,
+		LocalDate startDate, LocalDate endDate, int capacity, int saleVersion, int reservedCount, boolean bookable,
 		Integer version, UUID updatedBy) {
 		this.id = id;
 		this.scheduleUuid = scheduleUuid;
 		this.programUuid = programUuid;
 		this.templeUuid = templeUuid;
 		this.startDate = startDate;
-		this.endsAt = endsAt;
+		this.endDate = endDate;
 		this.capacity = capacity;
 		this.saleVersion = saleVersion;
 		this.reservedCount = reservedCount;

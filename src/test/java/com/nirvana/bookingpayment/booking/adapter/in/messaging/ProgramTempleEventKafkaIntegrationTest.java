@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
-import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -73,8 +73,8 @@ class ProgramTempleEventKafkaIntegrationTest {
 		var scheduleUuid = UUID.randomUUID();
 		send(SCHEDULE_LIFECYCLE, scheduleUuid, envelope(UUID.randomUUID(), "ScheduleCreated", created(scheduleUuid, 10)));
 		await().atMost(WAIT).until(() -> capacity(scheduleUuid) != null);
-		assertThat(jdbc.queryForObject("SELECT endsAt FROM scheduleInventory WHERE scheduleUuid = ?",
-			LocalDateTime.class, scheduleUuid.toString())).isEqualTo(LocalDateTime.of(2027, 1, 6, 3, 0));
+		assertThat(jdbc.queryForObject("SELECT endDate FROM scheduleInventory WHERE scheduleUuid = ?",
+			LocalDate.class, scheduleUuid.toString())).isEqualTo(LocalDate.of(2027, 1, 6));
 
 		send(SCHEDULE_LIFECYCLE, scheduleUuid, envelope(UUID.randomUUID(), "ScheduleCreated", created(scheduleUuid, 99)));
 		send(SCHEDULE_LIFECYCLE, scheduleUuid, envelope(UUID.randomUUID(), "ScheduleSaleStatusChanged",
@@ -210,7 +210,7 @@ class ProgramTempleEventKafkaIntegrationTest {
 		payload.put("capacity", capacity);
 		payload.put("bookable", true);
 		payload.put("saleVersion", 1);
-		payload.put("endsAt", "2027-01-06T03:00:00Z");
+		payload.put("endDate", "2027-01-06");
 		return payload;
 	}
 

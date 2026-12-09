@@ -10,7 +10,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -36,7 +35,7 @@ class SyncScheduleInventoryServiceTest {
 	private static final UUID EVENT_ID = UUID.randomUUID();
 	private static final UUID SCHEDULE_UUID = UUID.randomUUID();
 	private static final LocalDate START_DATE = LocalDate.of(2027, 1, 5);
-	private static final LocalDateTime ENDS_AT = LocalDateTime.of(2027, 1, 6, 3, 0);
+	private static final LocalDate END_DATE = LocalDate.of(2027, 1, 6);
 
 	@Mock
 	private ProcessedEventPort processedEvents;
@@ -50,7 +49,7 @@ class SyncScheduleInventoryServiceTest {
 	private SyncScheduleInventoryService service;
 
 	@Test
-	void 재고가_없으면_예약_좌석_0과_회차_종료_시각으로_만든다() {
+	void 재고가_없으면_예약_좌석_0과_회차_종료일로_만든다() {
 		given(processedEvents.markProcessed(EVENT_ID, "ScheduleCreated")).willReturn(true);
 		given(loadInventories.findByScheduleUuid(SCHEDULE_UUID)).willReturn(Optional.empty());
 
@@ -61,7 +60,7 @@ class SyncScheduleInventoryServiceTest {
 		assertThat(saved.getValue().getScheduleUuid()).isEqualTo(SCHEDULE_UUID);
 		assertThat(saved.getValue().getCapacity()).isEqualTo(20);
 		assertThat(saved.getValue().getReservedCount()).isZero();
-		assertThat(saved.getValue().getEndsAt()).isEqualTo(ENDS_AT);
+		assertThat(saved.getValue().getEndDate()).isEqualTo(END_DATE);
 	}
 
 	@Test
@@ -140,7 +139,7 @@ class SyncScheduleInventoryServiceTest {
 	}
 
 	private static CreateCommand createCommand(int capacity) {
-		return new CreateCommand(EVENT_ID, SCHEDULE_UUID, UUID.randomUUID(), UUID.randomUUID(), START_DATE, ENDS_AT,
+		return new CreateCommand(EVENT_ID, SCHEDULE_UUID, UUID.randomUUID(), UUID.randomUUID(), START_DATE, END_DATE,
 			capacity);
 	}
 

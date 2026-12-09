@@ -31,7 +31,7 @@ class SyncScheduleInventoryService implements SyncScheduleInventoryUseCase {
 			return;
 		}
 		saveInventories.save(ScheduleInventory.create(command.scheduleUuid(), command.programUuid(),
-			command.templeUuid(), command.startDate(), command.endsAt(), command.capacity()));
+			command.templeUuid(), command.startDate(), command.endDate(), command.capacity()));
 	}
 
 	@Override

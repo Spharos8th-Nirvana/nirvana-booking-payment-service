@@ -9,7 +9,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -33,25 +32,25 @@ class ScheduleEventListenerTest {
 	private final ScheduleEventListener listener = new ScheduleEventListener(schedules);
 
 	@Test
-	void 회차_생성_봉투로_재고_생성을_요청하고_endsAt은_UTC_초_단위로_넘긴다() {
+	void 회차_생성_봉투로_재고_생성을_요청하고_endDate를_한국_날짜로_넘긴다() {
 		listener.onScheduleEvent(record(SCHEDULE_UUID, envelope("ScheduleCreated", 1, created())));
 
 		var command = ArgumentCaptor.forClass(CreateCommand.class);
 		verify(schedules).create(command.capture());
 		assertThat(command.getValue()).isEqualTo(new CreateCommand(EVENT_ID, SCHEDULE_UUID, PROGRAM_UUID, TEMPLE_UUID,
-			LocalDate.of(2027, 1, 5), LocalDateTime.of(2027, 1, 6, 3, 0, 59), 20));
+			LocalDate.of(2027, 1, 5), LocalDate.of(2027, 1, 6), 20));
 	}
 
 	@Test
-	void endsAt이_없으면_null로_넘긴다() {
+	void endDate가_없으면_null로_넘긴다() {
 		var payload = created();
-		payload.put("endsAt", null);
+		payload.put("endDate", null);
 
 		listener.onScheduleEvent(record(SCHEDULE_UUID, envelope("ScheduleCreated", 1, payload)));
 
 		var command = ArgumentCaptor.forClass(CreateCommand.class);
 		verify(schedules).create(command.capture());
-		assertThat(command.getValue().endsAt()).isNull();
+		assertThat(command.getValue().endDate()).isNull();
 	}
 
 	@Test
@@ -118,7 +117,7 @@ class ScheduleEventListenerTest {
 		payload.put("capacity", 20);
 		payload.put("bookable", true);
 		payload.put("saleVersion", 1);
-		payload.put("endsAt", "2027-01-06T03:00:59.900Z");
+		payload.put("endDate", "2027-01-06");
 		return payload;
 	}
 }
