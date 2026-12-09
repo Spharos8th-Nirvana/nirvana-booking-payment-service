@@ -11,6 +11,7 @@ import com.nirvana.bookingpayment.payment.adapter.in.web.dto.PaymentDetail;
 import com.nirvana.bookingpayment.payment.adapter.in.web.dto.PrepareRequest;
 import com.nirvana.bookingpayment.payment.adapter.in.web.dto.PreparedResponse;
 import com.nirvana.bookingpayment.payment.application.port.in.ListBookingPaymentsUseCase;
+import com.nirvana.bookingpayment.payment.application.port.in.ListPaymentRefundsUseCase;
 import com.nirvana.internalauth.CurrentAccount;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -103,4 +104,17 @@ public interface PaymentApi {
 		@Parameter(description = "예약 UUID") UUID bookingUuid,
 		@Parameter(hidden = true) CurrentAccount account,
 		Pageable pageable);
+
+	@Operation(summary = "결제별 환불 내역 조회",
+		description = "원결제의 환불 금액과 사용자 화면용 상태를 준다. 예약 소유 USER 또는 ADMIN이 조회한다. (REF-10, ERR-09)")
+	@ApiResponses({
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "조회 성공"),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "UNAUTHORIZED"),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "FORBIDDEN"),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404",
+			description = "PAYMENT_NOT_FOUND: 원결제가 없거나 본인 거래가 아님")
+	})
+	ApiResponse<ListPaymentRefundsUseCase.Result> refunds(
+		@Parameter(description = "원결제 UUID") UUID paymentUuid,
+		@Parameter(hidden = true) CurrentAccount account);
 }

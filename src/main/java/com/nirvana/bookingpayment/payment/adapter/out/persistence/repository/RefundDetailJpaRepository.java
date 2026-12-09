@@ -11,11 +11,32 @@ import org.springframework.data.jpa.repository.Query;
 
 import com.nirvana.bookingpayment.payment.adapter.out.persistence.entity.RefundDetailJpaEntity;
 import com.nirvana.bookingpayment.payment.domain.enums.PaymentMethod;
+import com.nirvana.bookingpayment.payment.domain.enums.RefundType;
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
 
 import jakarta.persistence.LockModeType;
 
 public interface RefundDetailJpaRepository extends JpaRepository<RefundDetailJpaEntity, Long> {
+	@Query("""
+		select r.uuid as refundUuid, r.amount as amount, d.type as type, r.status as status, r.updatedAt as updatedAt
+		from RefundDetailJpaEntity d join d.refund r
+		where d.original.uuid = :paymentUuid
+		order by r.updatedAt desc, d.id desc
+		""")
+	List<RefundHistoryRow> findHistory(String paymentUuid);
+
+	interface RefundHistoryRow {
+		String getRefundUuid();
+
+		int getAmount();
+
+		RefundType getType();
+
+		TransactionStatus getStatus();
+
+		LocalDateTime getUpdatedAt();
+	}
+
 
 	@Lock(LockModeType.PESSIMISTIC_READ)
 	@Query("select d from RefundDetailJpaEntity d join fetch d.original join fetch d.refund where d.cancelRequestKey = :key")
