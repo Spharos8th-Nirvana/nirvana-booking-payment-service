@@ -9,4 +9,14 @@ public interface CancelCardPaymentPort {
 
 	record CardCancellation(String transactionKey, int canceledAmount, OffsetDateTime canceledAt) {
 	}
+
+	class CardCancellationRejectedException extends RuntimeException {
+		public CardCancellationRejectedException(String code) {
+			super(code);
+		}
+
+		public String code() {
+			return getMessage();
+		}
+	}
 }

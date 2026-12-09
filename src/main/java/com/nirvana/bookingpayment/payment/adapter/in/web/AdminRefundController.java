@@ -7,12 +7,16 @@ import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.nirvana.bookingpayment.global.response.ApiResponse;
 import com.nirvana.bookingpayment.payment.adapter.in.web.dto.AdminRefundSearchRequest;
 import com.nirvana.bookingpayment.payment.application.port.in.AdminRefundQueryUseCase;
+import com.nirvana.bookingpayment.payment.application.port.in.AdminRefundRecoveryUseCase;
+import com.nirvana.bookingpayment.payment.application.port.in.AdminRefundRecoveryUseCase.Reconciliation;
+import com.nirvana.bookingpayment.payment.application.port.in.AdminRefundRecoveryUseCase.RetryReceipt;
 import com.nirvana.bookingpayment.payment.domain.enums.RefundType;
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
 import com.nirvana.internalauth.AccountType;
@@ -27,6 +31,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 class AdminRefundController {
 	private final AdminRefundQueryUseCase refunds;
+	private final AdminRefundRecoveryUseCase recovery;
 
 	@GetMapping
 	ApiResponse<PageResponse> list(@Valid @ModelAttribute AdminRefundSearchRequest request) {
@@ -41,6 +46,16 @@ class AdminRefundController {
 		var refund = refunds.detail(refundUuid);
 		return ApiResponse.success(new DetailResponse(refund.refundUuid(), refund.paymentUuid(), refund.bookingUuid(),
 			refund.amount(), refund.type(), refund.status(), refund.failureCode(), refund.updatedAt()));
+	}
+
+	@PostMapping("/{refundUuid}/reconcile")
+	ApiResponse<Reconciliation> reconcile(@PathVariable UUID refundUuid) {
+		return ApiResponse.success(recovery.reconcile(refundUuid));
+	}
+
+	@PostMapping("/{refundUuid}/retry")
+	ApiResponse<RetryReceipt> retry(@PathVariable UUID refundUuid) {
+		return ApiResponse.success(recovery.retry(refundUuid));
 	}
 
 	private record PageResponse(List<SummaryResponse> items, int page, int size, long totalElements) {

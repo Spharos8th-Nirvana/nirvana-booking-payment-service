@@ -35,6 +35,8 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 
 	private static final Set<String> UNCERTAIN_APPROVAL_CODES = Set.of("ALREADY_PROCESSED_PAYMENT", "PROVIDER_ERROR",
 		"FAILED_INTERNAL_SYSTEM_PROCESSING", "FAILED_PAYMENT_INTERNAL_SYSTEM_PROCESSING", "UNKNOWN_PAYMENT_ERROR");
+	private static final Set<String> DEFINITE_CARD_CANCELLATION_REJECTIONS =
+		Set.of("INVALID_REQUEST", "EXCEED_CANCEL_AMOUNT_DISCOUNT_AMOUNT");
 
 	private final RestClient client;
 	private final RestClient recoveryClient;
@@ -136,13 +138,7 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 		if (idempotencyKey == null || idempotencyKey.isBlank()) {
 			throw new IllegalArgumentException("Card cancellation requires an idempotency key");
 		}
-		var response = client.post()
-			.uri("/v1/payments/{paymentKey}/cancel", paymentKey)
-			.headers(headers -> headers.setBasicAuth(secretKey, ""))
-			.header("Idempotency-Key", idempotencyKey)
-			.body(new CancelRequest(reason, amount))
-			.retrieve()
-			.body(CancelResponse.class);
+		var response = cancelCard(paymentKey, reason, amount, idempotencyKey);
 		if (response == null || !paymentKey.equals(response.paymentKey()) || response.lastTransactionKey() == null
 			|| response.cancels() == null) {
 			throw new IllegalStateException("Toss Payments cancellation response could not be verified");
@@ -154,6 +150,24 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 			.findFirst()
 			.map(cancel -> new CardCancellation(cancel.transactionKey(), cancel.cancelAmount(), cancel.canceledAt()))
 			.orElseThrow(() -> new IllegalStateException("Toss Payments did not return the completed cancellation"));
+	}
+
+	private CancelResponse cancelCard(String paymentKey, String reason, Integer amount, String idempotencyKey) {
+		try {
+			return client.post()
+				.uri("/v1/payments/{paymentKey}/cancel", paymentKey)
+				.headers(headers -> headers.setBasicAuth(secretKey, ""))
+				.header("Idempotency-Key", idempotencyKey)
+				.body(new CancelRequest(reason, amount))
+				.retrieve()
+				.body(CancelResponse.class);
+		} catch (HttpClientErrorException.BadRequest exception) {
+			var error = exception.getResponseBodyAs(ErrorResponse.class);
+			if (error != null && error.code() != null && DEFINITE_CARD_CANCELLATION_REJECTIONS.contains(error.code())) {
+				throw new CardCancellationRejectedException(error.code());
+			}
+			throw exception;
+		}
 	}
 
 	@Override
@@ -174,7 +188,7 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 
 	private Optional<CardPaymentSnapshot> lookup(String uri, String identifier,
 		Function<PaymentResponse, String> responseIdentifier) {
-		return fetchPayment(client, uri, identifier, responseIdentifier).map(response -> {
+		return fetchPayment(recoveryClient, uri, identifier, responseIdentifier).map(response -> {
 			var cancellations = response.cancels() == null ? List.<Cancellation>of() : response.cancels().stream()
 				.filter(entry -> "DONE".equals(entry.cancelStatus()) && entry.transactionKey() != null
 					&& !entry.transactionKey().isBlank() && entry.canceledAt() != null && entry.cancelAmount() > 0)

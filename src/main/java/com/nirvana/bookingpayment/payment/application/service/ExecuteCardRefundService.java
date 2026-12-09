@@ -11,6 +11,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import com.nirvana.bookingpayment.payment.application.port.in.ExecuteCardRefundUseCase;
 import com.nirvana.bookingpayment.payment.application.port.out.CancelCardPaymentPort;
+import com.nirvana.bookingpayment.payment.application.port.out.CancelCardPaymentPort.CardCancellationRejectedException;
 import com.nirvana.bookingpayment.payment.application.port.out.CardRefundExecutionPort;
 import com.nirvana.bookingpayment.payment.application.port.out.CardRefundExecutionPort.Work;
 
@@ -44,6 +45,9 @@ class ExecuteCardRefundService implements ExecuteCardRefundUseCase {
 		CancelCardPaymentPort.CardCancellation result;
 		try {
 			result = gateway.cancel(work.paymentKey(), work.cancellationReason(), work.amount(), work.idempotencyKey());
+		} catch (CardCancellationRejectedException exception) {
+			transaction.executeWithoutResult(status -> refunds.markFailed(work.refundUuid(), exception.code()));
+			return;
 		} catch (RuntimeException exception) {
 			log.warn("Card refund outcome needs reconciliation: refundUuid={}, errorType={}",
 				work.refundUuid(), exception.getClass().getSimpleName());
