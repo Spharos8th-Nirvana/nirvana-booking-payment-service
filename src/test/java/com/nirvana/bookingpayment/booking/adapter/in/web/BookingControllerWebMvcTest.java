@@ -36,6 +36,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import com.nirvana.bookingpayment.booking.application.port.in.BookingDetail;
 import com.nirvana.bookingpayment.booking.application.port.in.BookingResult;
 import com.nirvana.bookingpayment.booking.application.port.in.BookingSummary;
+import com.nirvana.bookingpayment.booking.application.port.in.CancelBookingUseCase;
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingCommand;
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingUseCase;
 import com.nirvana.bookingpayment.booking.application.port.in.GetBookingDetailUseCase;
@@ -95,6 +96,9 @@ class BookingControllerWebMvcTest {
 
 	@MockitoBean
 	private GetBookingDetailUseCase getBookingDetailUseCase;
+
+	@MockitoBean
+	private CancelBookingUseCase cancelBookingUseCase;
 
 	@Test
 	void 사용자가_예약을_신청하면_201이고_예약번호_상태_금액_결제_만료_시각을_준다() throws Exception {
