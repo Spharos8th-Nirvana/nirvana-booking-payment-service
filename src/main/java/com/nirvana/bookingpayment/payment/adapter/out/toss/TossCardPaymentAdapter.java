@@ -21,11 +21,12 @@ import com.nirvana.bookingpayment.payment.application.port.out.ConfirmCardPaymen
 import com.nirvana.bookingpayment.payment.application.port.out.ConfirmCardPaymentPort.CardApprovalRejectedException;
 import com.nirvana.bookingpayment.payment.application.port.out.ConfirmVirtualAccountPort;
 import com.nirvana.bookingpayment.payment.application.port.out.LookupCardPaymentPort;
+import com.nirvana.bookingpayment.payment.application.port.out.LookupVirtualAccountDepositPort;
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
 
 @Component
 class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymentPort, CancelCardPaymentPort,
-	ConfirmVirtualAccountPort {
+	ConfirmVirtualAccountPort, LookupVirtualAccountDepositPort {
 
 	private static final Set<String> UNCERTAIN_APPROVAL_CODES = Set.of("ALREADY_PROCESSED_PAYMENT", "PROVIDER_ERROR",
 		"FAILED_INTERNAL_SYSTEM_PROCESSING", "FAILED_PAYMENT_INTERNAL_SYSTEM_PROCESSING", "UNKNOWN_PAYMENT_ERROR");
@@ -155,6 +156,29 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 
 	private Optional<CardPaymentSnapshot> lookup(String uri, String identifier,
 		Function<PaymentResponse, String> responseIdentifier) {
+		return fetchPayment(uri, identifier, responseIdentifier).map(response -> {
+			var cancellations = response.cancels() == null ? List.<Cancellation>of() : response.cancels().stream()
+				.filter(entry -> "DONE".equals(entry.cancelStatus()) && entry.transactionKey() != null
+					&& !entry.transactionKey().isBlank() && entry.canceledAt() != null && entry.cancelAmount() > 0)
+				.map(entry -> new Cancellation(entry.transactionKey(), entry.cancelReason(), entry.cancelAmount()))
+				.toList();
+			return new CardPaymentSnapshot(response.paymentKey(), response.orderId(), response.totalAmount(),
+				toLookupStatus(response), response.approvedAt(), cancellations);
+		});
+	}
+
+	@Override
+	public Optional<DepositSnapshot> findDeposit(String paymentKey) {
+		if (!secretKey.startsWith("test_")) {
+			throw new IllegalStateException("Toss deposit lookup requires a test secret key");
+		}
+		return fetchPayment("/v1/payments/{paymentKey}", paymentKey, PaymentResponse::paymentKey)
+			.map(response -> new DepositSnapshot(response.paymentKey(), response.orderId(), response.totalAmount(),
+				response.status(), response.approvedAt()));
+	}
+
+	private Optional<PaymentResponse> fetchPayment(String uri, String identifier,
+		Function<PaymentResponse, String> responseIdentifier) {
 		try {
 			var response = client.get()
 				.uri(uri, identifier)
@@ -164,13 +188,7 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 			if (response == null || !identifier.equals(responseIdentifier.apply(response)) || response.status() == null) {
 				throw new IllegalStateException("Toss Payments lookup response does not match the requested identifier");
 			}
-			var cancellations = response.cancels() == null ? List.<Cancellation>of() : response.cancels().stream()
-				.filter(entry -> "DONE".equals(entry.cancelStatus()) && entry.transactionKey() != null
-					&& !entry.transactionKey().isBlank() && entry.canceledAt() != null && entry.cancelAmount() > 0)
-				.map(entry -> new Cancellation(entry.transactionKey(), entry.cancelReason(), entry.cancelAmount()))
-				.toList();
-			return Optional.of(new CardPaymentSnapshot(response.paymentKey(), response.orderId(), response.totalAmount(),
-				toLookupStatus(response), response.approvedAt(), cancellations));
+			return Optional.of(response);
 		} catch (HttpClientErrorException.NotFound exception) {
 			var error = exception.getResponseBodyAs(ErrorResponse.class);
 			if (error != null && "NOT_FOUND_PAYMENT".equals(error.code())) {

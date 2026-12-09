@@ -46,6 +46,11 @@ public class VirtualAccountJpaEntity extends BaseTimeEntity {
 	@Column(length = 255)
 	private String secret;
 
+	@Column(length = 36, columnDefinition = "CHAR(36)")
+	private String depositCheckToken;
+
+	private LocalDateTime depositCheckAt;
+
 	protected VirtualAccountJpaEntity() {
 	}
 
@@ -63,5 +68,22 @@ public class VirtualAccountJpaEntity extends BaseTimeEntity {
 
 	public VirtualAccountDetails toDetails() {
 		return new VirtualAccountDetails(bankCode, accountNumber, depositorName, dueDate.toInstant(ZoneOffset.UTC));
+	}
+
+	public String encryptedSecret() {
+		return secret;
+	}
+
+	public Long paymentId() {
+		return paymentId;
+	}
+
+	public String depositCheckToken() {
+		return depositCheckToken;
+	}
+
+	public void scheduleDepositCheck(String token, LocalDateTime nextCheckAt) {
+		depositCheckToken = token;
+		depositCheckAt = nextCheckAt;
 	}
 }

@@ -49,4 +49,19 @@ class VirtualAccountSecretEncryption {
 			throw new IllegalStateException("Virtual account webhook secret encryption failed", exception);
 		}
 	}
+
+	byte[] decrypt(String encryptedSecret) {
+		var parts = encryptedSecret.split(":", -1);
+		if (parts.length != 3 || !"v1".equals(parts[0])) {
+			throw new IllegalStateException("Unsupported virtual account webhook secret format");
+		}
+		try {
+			var decoder = Base64.getDecoder();
+			var cipher = Cipher.getInstance("AES/GCM/NoPadding");
+			cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, decoder.decode(parts[1])));
+			return cipher.doFinal(decoder.decode(parts[2]));
+		} catch (GeneralSecurityException | IllegalArgumentException exception) {
+			throw new IllegalStateException("Virtual account webhook secret decryption failed", exception);
+		}
+	}
 }
