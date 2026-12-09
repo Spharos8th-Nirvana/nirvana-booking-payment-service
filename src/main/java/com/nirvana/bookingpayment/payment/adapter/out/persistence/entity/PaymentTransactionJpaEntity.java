@@ -72,6 +72,7 @@ public class PaymentTransactionJpaEntity extends BaseTimeEntity {
     private LocalDateTime expiresAt;
 
     private LocalDateTime approvedAt;
+    private LocalDateTime cancelRequestedAt;
 
     @Column(nullable = false)
     private boolean needsReview;
@@ -110,6 +111,14 @@ public class PaymentTransactionJpaEntity extends BaseTimeEntity {
 
     public String getPaymentKey() {
         return paymentKey;
+    }
+
+    public boolean isCancellationRequested() {
+        return cancelRequestedAt != null;
+    }
+
+    public void closeUnfundedDeposit(TransactionStatus outcome) {
+        status = outcome;
     }
 
     public void completeDeposit(LocalDateTime approvedAt) {
