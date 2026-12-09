@@ -82,6 +82,16 @@ public class BookingPersistenceAdapter implements LoadBookingPort, SaveBookingPo
 	}
 
 	@Override
+	public Optional<Booking> findBooking(UUID bookingUuid) {
+		return bookingJpaRepository.findByUuid(bookingUuid).map(bookingMapper::toDomain);
+	}
+
+	@Override
+	public Optional<LocalDate> findScheduleEndDate(UUID scheduleUuid) {
+		return bookingJpaRepository.findScheduleEndDate(scheduleUuid.toString());
+	}
+
+	@Override
 	public Optional<Booking> findLockedBooking(UUID bookingUuid) {
 		return bookingJpaRepository.findLockedByUuid(bookingUuid).map(bookingMapper::toDomain);
 	}

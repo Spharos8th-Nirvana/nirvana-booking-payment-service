@@ -30,6 +30,15 @@ public interface BookingJpaRepository extends JpaRepository<BookingJpaEntity, Lo
 	// 다건 조회: 본인 예약을 상태로 걸러 페이지로 읽는다. 내 예약 내역 상태 필터에서 쓴다. (BK-10)
 	Page<BookingJpaEntity> findAllByUserUuidAndStatus(UUID userUuid, BookingStatus status, Pageable pageable);
 
+	// 단건 조회: UK_bookings_uuid로 예약을 읽는다. 운영자 이용완료의 권한 확인에서 쓴다. (BK-27)
+	Optional<BookingJpaEntity> findByUuid(UUID uuid);
+
+	// 단건 조회: 회차 종료일(endDate, 없으면 startDate)을 읽는다. 운영자 이용완료에서 쓴다. (BK-27)
+	@Query(value = """
+		select coalesce(s.endDate, s.startDate) from scheduleInventory s where s.scheduleUuid = :scheduleUuid
+		""", nativeQuery = true)
+	Optional<LocalDate> findScheduleEndDate(@Param("scheduleUuid") String scheduleUuid);
+
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	Optional<BookingJpaEntity> findLockedByUuid(UUID uuid);
 
