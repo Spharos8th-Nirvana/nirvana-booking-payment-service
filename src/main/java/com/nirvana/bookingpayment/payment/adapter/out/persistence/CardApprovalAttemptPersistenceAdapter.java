@@ -43,6 +43,7 @@ class CardApprovalAttemptPersistenceAdapter implements CardApprovalAttemptPort {
 	public boolean finish(UUID paymentUuid, Outcome outcome) {
 		var updated = switch (outcome) {
 			case Succeeded succeeded -> update(paymentUuid, TransactionStatus.SUCCEEDED, succeeded.approvedAt(), null);
+			case WaitingDeposit ignored -> update(paymentUuid, TransactionStatus.WAITING_DEPOSIT, null, null);
 			case Failed failed -> update(paymentUuid, TransactionStatus.FAILED, null, failed.failureCode());
 			case Unknown ignored -> update(paymentUuid, TransactionStatus.UNKNOWN, null, null);
 		};

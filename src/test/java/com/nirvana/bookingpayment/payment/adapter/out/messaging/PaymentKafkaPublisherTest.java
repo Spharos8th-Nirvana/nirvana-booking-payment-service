@@ -1,0 +1,29 @@
+package com.nirvana.bookingpayment.payment.adapter.out.messaging;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.util.concurrent.CompletableFuture;
+
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.kafka.core.KafkaTemplate;
+
+class PaymentKafkaPublisherTest {
+
+	@ParameterizedTest
+	@CsvSource({
+		"VirtualAccountIssued, nirvana.payment.virtual-account-issued",
+		"PaymentSucceeded, payment.events"
+	})
+	void publishesOnTheEventTopicWithTheBookingKey(String eventType, String topic) {
+		@SuppressWarnings("unchecked")
+		KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
+		when(kafka.send(topic, "booking-uuid", "{}")).thenReturn(CompletableFuture.completedFuture(null));
+
+		assertThat(new PaymentKafkaPublisher(kafka).publish(eventType, "booking-uuid", "{}")).isEmpty();
+		verify(kafka).send(topic, "booking-uuid", "{}");
+	}
+}

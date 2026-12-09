@@ -103,6 +103,13 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
   `db/migrations/V001__booking_payment_targets.sql`과 `db/migrations/V002__payment_approving_status.sql`을 순서대로 적용합니다.
   마이그레이션 실행 계정에는 두 스키마의 테이블 접근 권한이 필요합니다.
 - `BOOKING_PAYMENT_EVENTS_ENABLED=false`는 결제 이벤트 발행과 예약·결제 간 이벤트 수신을 끕니다.
+
+### 가상계좌 발급
+
+- 결제 준비에서 `VIRTUAL_ACCOUNT`를 선택한 뒤, 프론트는 준비 응답의 `paymentExpiresAt`을 토스 결제창의 `virtualAccount.dueDate`로 넘깁니다. 결제창에서 돌아온 값은 기존 `POST /api/v1/payments/{paymentUuid}/confirm`에 보냅니다.
+- 토스 발급 결과와 예약 입금 기한이 일치하면 `WAITING_DEPOSIT`, 계좌 정보, Outbox 이벤트를 같은 트랜잭션에서 기록합니다. 예약 소유자는 승인 응답과 결제 상세에서 계좌 정보를 확인할 수 있습니다.
+- Outbox는 `VirtualAccountIssued`를 `nirvana.payment.virtual-account-issued`에 발행합니다. 메시지 키는 예약 UUID이며 본문에는 사용자·예약·결제 UUID, 금액, 입금 기한만 담습니다. 토픽 자동 생성이 꺼진 환경에서는 토픽을 미리 생성합니다.
+- 기존 결제 스키마에는 앱을 올리기 전에 `db/migrations/V003__virtual_account_secret.sql`을 적용합니다. 가상계좌 발급 테스트 환경에는 `PAYMENT_VIRTUAL_ACCOUNT_ENABLED=true`, `PAYMENT_ENCRYPTION_KEY`(Base64로 인코딩한 32바이트 키), 토스 테스트 시크릿을 설정합니다. 입금 웹훅과 미입금 취소 흐름을 연결하기 전까지 기본값은 `false`입니다.
   예약 outbox 발행기는 `OUTBOX_DISPATCH_ENABLED`로 제어합니다.
 - 카드 환불 실행과 재확인 작업은 `payment.refund.worker.enabled=true`로 활성화합니다.
 

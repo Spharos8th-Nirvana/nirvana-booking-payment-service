@@ -2,7 +2,9 @@ package com.nirvana.bookingpayment.payment.adapter.out.persistence;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
+import java.util.UUID;
 
 import org.springframework.stereotype.Component;
 
@@ -10,6 +12,7 @@ import com.nirvana.bookingpayment.payment.adapter.out.persistence.entity.OutboxE
 import com.nirvana.bookingpayment.payment.adapter.out.persistence.repository.OutboxEventJpaRepository;
 import com.nirvana.bookingpayment.payment.application.port.out.PaymentEventOutboxPort;
 import com.nirvana.bookingpayment.payment.domain.PaymentSucceeded;
+import com.nirvana.bookingpayment.payment.domain.VirtualAccountIssued;
 
 import lombok.RequiredArgsConstructor;
 import tools.jackson.databind.json.JsonMapper;
@@ -34,6 +37,18 @@ class PaymentEventOutboxPersistenceAdapter implements PaymentEventOutboxPort {
 		payload.put("approvedAt", utc(event.approvedAt()));
 		events.save(new OutboxEventJpaEntity(event.eventId().toString(), PaymentSucceeded.EVENT_TYPE,
 			event.bookingUuid().toString(), JSON.writeValueAsString(payload), event.occurredAt()));
+	}
+
+	@Override
+	public void appendVirtualAccountIssued(VirtualAccountIssued event) {
+		var envelope = new IssuanceEnvelope(event.eventId(), VirtualAccountIssued.EVENT_TYPE, 1,
+			utc(event.occurredAt().truncatedTo(ChronoUnit.MICROS)), "booking-payment-service", null, event.payload());
+		events.save(new OutboxEventJpaEntity(event.eventId().toString(), VirtualAccountIssued.EVENT_TYPE,
+			event.payload().bookingUuid().toString(), JSON.writeValueAsString(envelope), event.occurredAt()));
+	}
+
+	private record IssuanceEnvelope(UUID eventId, String eventType, int schemaVersion, String occurredAt,
+		String producer, String traceparent, VirtualAccountIssued.Payload payload) {
 	}
 
 	// 팀 시간 규칙대로 DATETIME은 오프셋을 붙인 ISO 8601(예: 2026-12-05T01:00:00Z)로 보낸다.
