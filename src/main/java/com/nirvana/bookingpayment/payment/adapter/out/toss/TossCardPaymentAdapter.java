@@ -1,6 +1,7 @@
 package com.nirvana.bookingpayment.payment.adapter.out.toss;
 
 import java.time.LocalDateTime;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -11,6 +12,7 @@ import java.util.function.Function;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
@@ -22,27 +24,44 @@ import com.nirvana.bookingpayment.payment.application.port.out.ConfirmCardPaymen
 import com.nirvana.bookingpayment.payment.application.port.out.ConfirmCardPaymentPort.CardApprovalRejectedException;
 import com.nirvana.bookingpayment.payment.application.port.out.ConfirmVirtualAccountPort;
 import com.nirvana.bookingpayment.payment.application.port.out.LookupCardPaymentPort;
+import com.nirvana.bookingpayment.payment.application.port.out.LookupApprovalRecoveryPort;
 import com.nirvana.bookingpayment.payment.application.port.out.LookupVirtualAccountDepositPort;
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
 
 @Component
 class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymentPort, CancelCardPaymentPort,
-	ConfirmVirtualAccountPort, LookupVirtualAccountDepositPort, CancelUnfundedVirtualAccountPort {
+	ConfirmVirtualAccountPort, LookupVirtualAccountDepositPort, CancelUnfundedVirtualAccountPort,
+	LookupApprovalRecoveryPort {
 
 	private static final Set<String> UNCERTAIN_APPROVAL_CODES = Set.of("ALREADY_PROCESSED_PAYMENT", "PROVIDER_ERROR",
 		"FAILED_INTERNAL_SYSTEM_PROCESSING", "FAILED_PAYMENT_INTERNAL_SYSTEM_PROCESSING", "UNKNOWN_PAYMENT_ERROR");
+	private static final Set<String> DEFINITE_CARD_CANCELLATION_REJECTIONS =
+		Set.of("INVALID_REQUEST", "EXCEED_CANCEL_AMOUNT_DISCOUNT_AMOUNT");
 
 	private final RestClient client;
+	private final RestClient recoveryClient;
 	private final String secretKey;
 
 	@Autowired
 	TossCardPaymentAdapter(@Value("${payment.toss.secret-key:}") String secretKey) {
-		this(RestClient.builder(), secretKey);
+		this(RestClient.builder(), recoveryBuilder(), secretKey);
 	}
 
 	TossCardPaymentAdapter(RestClient.Builder builder, String secretKey) {
+		this(builder, builder, secretKey);
+	}
+
+	private TossCardPaymentAdapter(RestClient.Builder builder, RestClient.Builder recoveryBuilder, String secretKey) {
 		this.client = builder.baseUrl("https://api.tosspayments.com").build();
+		this.recoveryClient = recoveryBuilder.baseUrl("https://api.tosspayments.com").build();
 		this.secretKey = secretKey;
+	}
+
+	private static RestClient.Builder recoveryBuilder() {
+		var factory = new SimpleClientHttpRequestFactory();
+		factory.setConnectTimeout(Duration.ofSeconds(3));
+		factory.setReadTimeout(Duration.ofSeconds(5));
+		return RestClient.builder().requestFactory(factory);
 	}
 
 	@Override
@@ -119,13 +138,7 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 		if (idempotencyKey == null || idempotencyKey.isBlank()) {
 			throw new IllegalArgumentException("Card cancellation requires an idempotency key");
 		}
-		var response = client.post()
-			.uri("/v1/payments/{paymentKey}/cancel", paymentKey)
-			.headers(headers -> headers.setBasicAuth(secretKey, ""))
-			.header("Idempotency-Key", idempotencyKey)
-			.body(new CancelRequest(reason, amount))
-			.retrieve()
-			.body(CancelResponse.class);
+		var response = cancelCard(paymentKey, reason, amount, idempotencyKey);
 		if (response == null || !paymentKey.equals(response.paymentKey()) || response.lastTransactionKey() == null
 			|| response.cancels() == null) {
 			throw new IllegalStateException("Toss Payments cancellation response could not be verified");
@@ -137,6 +150,24 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 			.findFirst()
 			.map(cancel -> new CardCancellation(cancel.transactionKey(), cancel.cancelAmount(), cancel.canceledAt()))
 			.orElseThrow(() -> new IllegalStateException("Toss Payments did not return the completed cancellation"));
+	}
+
+	private CancelResponse cancelCard(String paymentKey, String reason, Integer amount, String idempotencyKey) {
+		try {
+			return client.post()
+				.uri("/v1/payments/{paymentKey}/cancel", paymentKey)
+				.headers(headers -> headers.setBasicAuth(secretKey, ""))
+				.header("Idempotency-Key", idempotencyKey)
+				.body(new CancelRequest(reason, amount))
+				.retrieve()
+				.body(CancelResponse.class);
+		} catch (HttpClientErrorException.BadRequest exception) {
+			var error = exception.getResponseBodyAs(ErrorResponse.class);
+			if (error != null && error.code() != null && DEFINITE_CARD_CANCELLATION_REJECTIONS.contains(error.code())) {
+				throw new CardCancellationRejectedException(error.code());
+			}
+			throw exception;
+		}
 	}
 
 	@Override
@@ -157,7 +188,7 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 
 	private Optional<CardPaymentSnapshot> lookup(String uri, String identifier,
 		Function<PaymentResponse, String> responseIdentifier) {
-		return fetchPayment(uri, identifier, responseIdentifier).map(response -> {
+		return fetchPayment(recoveryClient, uri, identifier, responseIdentifier).map(response -> {
 			var cancellations = response.cancels() == null ? List.<Cancellation>of() : response.cancels().stream()
 				.filter(entry -> "DONE".equals(entry.cancelStatus()) && entry.transactionKey() != null
 					&& !entry.transactionKey().isBlank() && entry.canceledAt() != null && entry.cancelAmount() > 0)
@@ -191,7 +222,7 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 		if (!secretKey.startsWith("test_")) {
 			throw new IllegalStateException("Toss deposit lookup requires a test secret key");
 		}
-		return fetchPayment("/v1/payments/{paymentKey}", paymentKey, PaymentResponse::paymentKey)
+		return fetchPayment(client, "/v1/payments/{paymentKey}", paymentKey, PaymentResponse::paymentKey)
 			.map(TossCardPaymentAdapter::toDepositSnapshot);
 	}
 
@@ -200,10 +231,32 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 			response.status(), response.approvedAt());
 	}
 
-	private Optional<PaymentResponse> fetchPayment(String uri, String identifier,
+	@Override
+	public Optional<Snapshot> findForRecovery(String orderId, String paymentKey) {
+		if (!secretKey.startsWith("test_")) {
+			throw new IllegalStateException("Toss approval recovery requires a test secret key");
+		}
+		// The payment-window secret does not support order lookup. Approval stores the payment key before calling Toss.
+		if (secretKey.startsWith("test_sk")) {
+			return fetchPayment(recoveryClient, "/v1/payments/orders/{orderId}", orderId, PaymentResponse::orderId)
+				.map(TossCardPaymentAdapter::toRecoverySnapshot);
+		}
+		if (paymentKey == null) {
+			return Optional.empty();
+		}
+		return fetchPayment(recoveryClient, "/v1/payments/{paymentKey}", paymentKey, PaymentResponse::paymentKey)
+			.map(TossCardPaymentAdapter::toRecoverySnapshot);
+	}
+
+	private static Snapshot toRecoverySnapshot(PaymentResponse payment) {
+		return new Snapshot(payment.paymentKey(), payment.orderId(), payment.totalAmount(), payment.status(),
+			payment.approvedAt());
+	}
+
+	private Optional<PaymentResponse> fetchPayment(RestClient requestClient, String uri, String identifier,
 		Function<PaymentResponse, String> responseIdentifier) {
 		try {
-			var response = client.get()
+			var response = requestClient.get()
 				.uri(uri, identifier)
 				.headers(headers -> headers.setBasicAuth(secretKey, ""))
 				.retrieve()

@@ -43,6 +43,24 @@ public interface PaymentTransactionJpaRepository extends JpaRepository<PaymentTr
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	Optional<PaymentTransactionJpaEntity> findLockedById(Long id);
 
+	@Query(value = """
+		SELECT p.* FROM nirvana_payment.paymentTransactions p
+		WHERE p.transactionType = 'PAYMENT'
+		    AND (p.status = 'UNKNOWN' OR (p.status = 'APPROVING' AND p.updatedAt <= :staleBefore))
+		    AND (p.approvalRecoveryAfter IS NULL OR p.approvalRecoveryAfter <= :now)
+		ORDER BY p.updatedAt, p.id
+		LIMIT 1 FOR UPDATE SKIP LOCKED
+		""", nativeQuery = true)
+	Optional<PaymentTransactionJpaEntity> lockNextApprovalRecovery(LocalDateTime now, LocalDateTime staleBefore);
+
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("""
+		update PaymentTransactionJpaEntity p
+		set p.approvalRecoveryAfter = :nextAttemptAt, p.version = p.version + 1, p.updatedAt = p.updatedAt
+		where p.id = :id
+		""")
+	void scheduleApprovalRecovery(long id, LocalDateTime nextAttemptAt);
+
 	@Modifying
 	@Query("""
 		update PaymentTransactionJpaEntity p

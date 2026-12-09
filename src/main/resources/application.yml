@@ -98,6 +98,8 @@ booking:
       pause-after-failure: ${SEAT_HOLD_REDIS_PAUSE_AFTER_FAILURE:PT30S}
 
 payment:
+  approval-recovery:
+    enabled: ${PAYMENT_APPROVAL_RECOVERY_ENABLED:false}
   toss:
     webhook-security-key: ${PAYMENT_TOSS_WEBHOOK_SECURITY_KEY:}
   virtual-account:
