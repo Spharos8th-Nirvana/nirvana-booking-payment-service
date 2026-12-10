@@ -102,18 +102,8 @@ public class BookingPersistenceAdapter implements LoadBookingPort, SaveBookingPo
 	}
 
 	@Override
-	public boolean existsOngoingBookingInSchedule(UUID scheduleUuid) {
-		return bookingJpaRepository.existsByScheduleUuidAndStatusIn(scheduleUuid, BookingStatus.ONGOING);
-	}
-
-	@Override
 	public boolean existsBookingInProgram(UUID programUuid) {
 		return bookingJpaRepository.existsInProgramSchedules(programUuid);
-	}
-
-	@Override
-	public boolean existsOngoingBookingInProgram(UUID programUuid) {
-		return bookingJpaRepository.existsInProgramSchedulesWithStatusIn(programUuid, BookingStatus.ONGOING);
 	}
 
 	@Override

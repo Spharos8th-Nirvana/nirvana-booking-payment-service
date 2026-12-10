@@ -1,18 +1,21 @@
 package com.nirvana.bookingpayment.booking.adapter.in.web.dto;
 
+import java.util.Objects;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import jakarta.validation.constraints.AssertTrue;
 
-// 예약 사용 여부 확인 대상. 프로그램과 회차 중 정확히 하나만 받는다. (PRG-X-010)
+// 예약 사용 여부 확인 대상. 사찰·프로그램·회차 중 정확히 하나만 받는다. (BK-47, BK-51, PRG-X-010)
 public record CheckBookingUsageRequest(
+	UUID templeUuid,
 	UUID programUuid,
 	UUID scheduleUuid
 ) {
 
-	// 프로그램과 회차 중 하나만 들어왔는지 확인한다.
-	@AssertTrue(message = "programUuid와 scheduleUuid 중 하나만 입력해주세요.")
+	// 사찰·프로그램·회차 중 하나만 들어왔는지 확인한다.
+	@AssertTrue(message = "templeUuid, programUuid, scheduleUuid 중 하나만 입력해주세요.")
 	public boolean isSingleTarget() {
-		return (programUuid == null) != (scheduleUuid == null);
+		return Stream.of(templeUuid, programUuid, scheduleUuid).filter(Objects::nonNull).count() == 1;
 	}
 }
