@@ -51,13 +51,13 @@ public interface LoadBookingPort {
 	// 단건 조회: 회차에 상태와 관계없이 예약이 있는지 본다. 예약 사용 확인에서 쓴다. (PRG-S-011)
 	boolean existsBookingInSchedule(UUID scheduleUuid);
 
-	// 단건 조회: 프로그램의 회차에 상태와 관계없이 예약이 있는지 본다. 예약 사용 확인에서 쓴다. (PRG-X-010)
+	// 단건 조회: 프로그램에 상태와 관계없이 예약이 있는지 본다. 예약 사용 확인에서 쓴다. (PRG-X-010)
 	boolean existsBookingInProgram(UUID programUuid);
 
 	// 단건 조회: 회차의 진행 중 예약(결제 대기·확정) 수를 센다. 예약 사용 확인에서 쓴다. (BK-47)
 	long countOngoingBookingsInSchedule(UUID scheduleUuid);
 
-	// 단건 조회: 프로그램 회차들의 진행 중 예약(결제 대기·확정) 수를 센다. 예약 사용 확인에서 쓴다. (PRG-X-010)
+	// 단건 조회: 프로그램의 진행 중 예약(결제 대기·확정) 수를 센다. 예약 사용 확인에서 쓴다. (PRG-X-010)
 	long countOngoingBookingsInProgram(UUID programUuid);
 
 	// 단건 조회: 사찰에 상태와 관계없이 예약이 있는지 본다. 예약 사용 확인에서 쓴다. (BK-51)

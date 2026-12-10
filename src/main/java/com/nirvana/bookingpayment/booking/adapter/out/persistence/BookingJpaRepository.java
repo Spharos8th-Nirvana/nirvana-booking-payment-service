@@ -77,24 +77,14 @@ public interface BookingJpaRepository extends JpaRepository<BookingJpaEntity, Lo
 	// 단건 조회: IX_bookings_schedule_status로 회차에 예약이 1건이라도 있는지 본다. 예약 사용 확인에서 쓴다. (PRG-X-010)
 	boolean existsByScheduleUuid(UUID scheduleUuid);
 
-	// 단건 조회: bookings.programUuid에는 인덱스가 없어 프로그램 회차(IX_scheduleInventory_program_date)를 거쳐 찾는다. (PRG-X-010)
-	@Query("""
-		select exists (
-			select 1 from ScheduleInventoryJpaEntity s join BookingJpaEntity b on b.scheduleUuid = s.scheduleUuid
-			where s.programUuid = :programUuid)
-		""")
-	boolean existsInProgramSchedules(@Param("programUuid") UUID programUuid);
+	// 단건 조회: IX_bookings_program_status로 프로그램에 예약이 1건이라도 있는지 본다. 예약 사용 확인에서 쓴다. (PRG-X-010)
+	boolean existsByProgramUuid(UUID programUuid);
 
 	// 단건 조회: IX_bookings_schedule_status로 회차의 해당 상태 예약 수를 센다. 예약 사용 확인에서 쓴다. (BK-47)
 	long countByScheduleUuidAndStatusIn(UUID scheduleUuid, Collection<BookingStatus> statuses);
 
-	// 단건 조회: 프로그램 회차(IX_scheduleInventory_program_date)를 거쳐 해당 상태 예약 수를 센다. (PRG-X-010)
-	@Query("""
-		select count(b) from ScheduleInventoryJpaEntity s join BookingJpaEntity b on b.scheduleUuid = s.scheduleUuid
-		where s.programUuid = :programUuid and b.status in :statuses
-		""")
-	long countInProgramSchedulesWithStatusIn(@Param("programUuid") UUID programUuid,
-		@Param("statuses") Collection<BookingStatus> statuses);
+	// 단건 조회: IX_bookings_program_status로 프로그램의 해당 상태 예약 수를 센다. 예약 사용 확인에서 쓴다. (PRG-X-010)
+	long countByProgramUuidAndStatusIn(UUID programUuid, Collection<BookingStatus> statuses);
 
 	// 단건 조회: IX_bookings_temple_status로 사찰에 예약이 1건이라도 있는지 본다. 예약 사용 확인에서 쓴다. (BK-51)
 	boolean existsByTempleUuid(UUID templeUuid);
