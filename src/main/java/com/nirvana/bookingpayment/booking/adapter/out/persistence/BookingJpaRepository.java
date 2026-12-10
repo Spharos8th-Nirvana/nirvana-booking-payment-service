@@ -2,6 +2,7 @@ package com.nirvana.bookingpayment.booking.adapter.out.persistence;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -20,6 +21,18 @@ import com.nirvana.bookingpayment.booking.domain.model.BookingStatus;
 import jakarta.persistence.LockModeType;
 
 public interface BookingJpaRepository extends JpaRepository<BookingJpaEntity, Long> {
+
+	@Query("select b.uuid from BookingJpaEntity b where b.bookingNumber = :number")
+	Optional<UUID> findUuidByBookingNumber(String number);
+
+	@Query("select b.uuid as uuid, b.bookingNumber as bookingNumber from BookingJpaEntity b where b.uuid in :uuids")
+	List<BookingNumberRow> findBookingNumbers(Collection<UUID> uuids);
+
+	interface BookingNumberRow {
+		UUID getUuid();
+
+		String getBookingNumber();
+	}
 
 	// 관리자 예약 목록의 목록·개수 쿼리가 함께 쓰는 조건. (BK-31)
 	String ADMIN_SEARCH_WHERE = """
