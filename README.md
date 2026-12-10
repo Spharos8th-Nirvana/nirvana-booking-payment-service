@@ -281,16 +281,19 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 | `nirvana.program.schedule-lifecycle` | Program | 예약 (`booking-schedule-inventory`) |
 | `nirvana.program.program-upserted` | Program | 예약 (`booking-program-reference`) |
 | `nirvana.temple.temple-upserted` | Temple | 예약 (`booking-temple-gate`) |
+| `nirvana.temple.cancellation-policy-activated` (임시) | Temple | 예약 (`booking-refund-policy`) |
 | `nirvana.dlt.payment-booking-lifecycle` | 결제 수신 실패 | 담당자 확인 |
 | `nirvana.dlt.booking-payment-confirmation` | 예약 수신 실패 | 담당자 확인 |
 | `nirvana.dlt.booking-schedule-inventory` | 회차 이벤트 수신 실패 | 담당자 확인 |
 | `nirvana.dlt.booking-program-reference` | 프로그램 사본 수신 실패 | 담당자 확인 |
 | `nirvana.dlt.booking-temple-gate` | 사찰 사본 수신 실패 | 담당자 확인 |
+| `nirvana.dlt.booking-refund-policy` | 환불 규정 사본 수신 실패 | 담당자 확인 |
 
 - 소비 실패(K-15·16): 형식 오류(JSON 아님, 필수 필드 누락, 키와 payload 불일치, 모르는 schemaVersion)와 환불 접수 거절은 재시도 없이 DLT로 보냅니다. 그 밖의 오류는 1초부터 2배씩, 최대 60초 간격으로 누적 10분 재시도한 뒤 DLT로 보냅니다. DLT 이름은 `nirvana.dlt.{컨슈머 그룹}`, 파티션은 원본과 같습니다.
 - 원인을 해결한 뒤 DLT 메시지를 원본 토픽에 다시 보내면 됩니다. eventId가 같으므로 중복 처리에 안전합니다.
 - 그룹 이름은 `booking-payment.events.booking-group`, `booking-payment.events.payment-group`(환경변수 `BOOKING_PAYMENT_EVENTS_BOOKING_GROUP`, `BOOKING_PAYMENT_EVENTS_PAYMENT_GROUP`)로 바꿀 수 있습니다.
   회차·프로그램·사찰 그룹은 `booking-payment.events.schedule-inventory-group`, `program-reference-group`, `temple-gate-group`으로, 토픽은 `booking-payment.events.topics.schedule-lifecycle`, `program-upserted`, `temple-upserted`로 바꿀 수 있습니다.
+  환불 규정 그룹은 `booking-payment.events.refund-policy-group`, 토픽은 `booking-payment.events.topics.refund-policy`로 바꿀 수 있습니다.
 
 결제 성공 토픽 전환 순서(통합본 §8, 소비자 먼저):
 
@@ -304,7 +307,8 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 for topic in nirvana.booking.booking-lifecycle nirvana.payment.payment-succeeded \
   nirvana.program.schedule-lifecycle nirvana.program.program-upserted nirvana.temple.temple-upserted \
   nirvana.dlt.payment-booking-lifecycle nirvana.dlt.booking-payment-confirmation \
-  nirvana.dlt.booking-schedule-inventory nirvana.dlt.booking-program-reference nirvana.dlt.booking-temple-gate; do
+  nirvana.dlt.booking-schedule-inventory nirvana.dlt.booking-program-reference nirvana.dlt.booking-temple-gate \
+  nirvana.temple.cancellation-policy-activated nirvana.dlt.booking-refund-policy; do
   docker exec msa-kafka-1 /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 \
     --create --if-not-exists --topic "$topic" --partitions 3 --replication-factor 1
 done
@@ -339,6 +343,29 @@ payload 예시(봉투의 `payload` 칸):
 이용완료(BK-27)는 `endDate` 당일 KST 0시부터, 자동 이용완료(BK-43)는 `endDate` 다음 날 KST 0시 + 48시간부터 판단합니다. `endDate`가 NULL이면 `startDate` 기준입니다.
 
 예약 스키마에는 `scheduleInventory.endDate`가 필요합니다. local 프로필은 `ddl-auto: validate`로 스키마를 확인합니다.
+
+### 환불 규정 변경 수신 (BK-32, 통합본 27번)
+
+Temple이 사찰의 취소·환불 정책을 새 버전으로 바꾸면 `policyReferences`(사찰마다 한 행)를 만들거나 갱신합니다. 예약 신청은 이 사본을 읽어 `bookings.policySetUuid`·`refundPolicySnapshot`에 복사하고, 사본이 없으면 409 `BOOKING_POLICY_UNAVAILABLE`로 막습니다.
+
+> 이벤트 이름 `CancellationPolicyActivated`와 토픽 `nirvana.temple.cancellation-policy-activated`는 통합본에 아직 없어 프로그램·사찰 develop 구현을 따른 **임시값**입니다. 확정되면 이름은 `SyncRefundPolicyUseCase.CANCELLATION_POLICY_ACTIVATED`, 토픽은 `booking-payment.events.topics.refund-policy`만 바꿉니다.
+
+| 항목 | 값 |
+| --- | --- |
+| 토픽 / 컨슈머 그룹 | `nirvana.temple.cancellation-policy-activated` / `booking-refund-policy` (DLT `nirvana.dlt.booking-refund-policy`) |
+| 레코드 키 | 정책 묶음 UUID(`policySetUuid`). 보내는 쪽 aggregate가 정책 묶음이라 사찰 UUID가 아닙니다 |
+| payload | `templeUuid`, `policySetUuid`, `versionNo`, `rules[{deadlineDaysBefore, refundRate}]` (모두 필수, `rules` 1개 이상) |
+| 반영 | 사본이 없으면 만들고, `versionNo`가 저장된 `sourceVersion`보다 클 때만 `policySetUuid`·`versionNo`·`rules`·`sourceVersion`(= `versionNo`)을 덮어씁니다. 같거나 작으면 무시합니다. `updatedAt`은 봉투 `occurredAt` |
+| 중복 | 같은 eventId는 `processedEvents`로 한 번만 반영합니다(K-14) |
+| 형식 오류 → 바로 DLT | 필수 칸 없음, `rules`가 배열이 아니거나 비어 있음, 구간 칸 없음, `refundRate`가 0~100 밖, `deadlineDaysBefore` 음수, 키 불일치, 모르는 schemaVersion |
+| 다른 eventType | 무시하고 커밋합니다 |
+
+`rules`는 예약 상세·이용자 취소가 읽는 형식(`[{"deadlineDaysBefore":7,"refundRate":100}, ...]`) 그대로 저장합니다.
+
+```json
+{"templeUuid": "11111111-0000-0000-0000-000000000001", "policySetUuid": "55555555-0000-0000-0000-000000000001",
+ "versionNo": 2, "rules": [{"deadlineDaysBefore": 7, "refundRate": 100}, {"deadlineDaysBefore": 1, "refundRate": 50}]}
+```
 
 ### Redis 좌석 선차감 (선택)
 
