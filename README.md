@@ -211,6 +211,24 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 
 좌석 반환, 환불, 이벤트 발행은 하지 않습니다. 노쇼가 된 예약은 자동 이용완료 대상이 아니므로 `BookingCompleted`가 나가지 않습니다. 노쇼 이벤트는 알림 서비스와 합의한 뒤 추가합니다.
 
+### 관리자 전체 예약 조회 (BK-31)
+
+`GET /api/v1/admin/bookings` (관리자 계정만, 조회만). 사용자·운영자 계정은 403 `FORBIDDEN`입니다.
+
+| 쿼리 파라미터 | 설명 |
+| --- | --- |
+| `bookingNumber` | 예약번호 부분 일치. 최대 30자 |
+| `templeName` | 사찰명 부분 일치. `templeGates.templeName` 기준이라 사찰 사본이 없는 예약은 걸리지 않습니다. 최대 100자 |
+| `contactName` | 예약자 이름 부분 일치. 최대 50자 |
+| `status` | `PENDING_PAYMENT`, `CONFIRMED`, `COMPLETED`, `CANCELED`, `NOSHOW` 중 하나. 다른 값은 400 `VALIDATION_FAILED` |
+| `page`, `size` | page는 0부터, size 기본 20·최대 100. 범위를 벗어나면 400 `VALIDATION_FAILED`(다른 목록 API처럼 100으로 줄이지 않습니다) |
+
+- 모두 선택입니다. 글자 조건은 앞뒤 공백을 지우고, 비어 있으면 조건 없음입니다. `%`·`_`는 글자 그대로 찾습니다. 대소문자는 DB 정렬 규칙(`utf8mb4_0900_ai_ci`)을 따라 구분하지 않습니다.
+- 정렬은 최신 신청순(`createdAt` 내림차순, 같으면 `id` 내림차순) 고정입니다.
+- 응답은 `PageResponse`이고 항목은 `bookingUuid`, `bookingNumber`, `templeName`, `contactName`, `programTitle`, `startDate`(체험 날짜, 한국 날짜 `yyyy-MM-dd`), `status`입니다. 예약자 이름은 마스킹하지 않습니다.
+- 사찰명은 `templeGates`, 체험 날짜는 `scheduleInventory.startDate`에서 한 페이지 분을 묶어 읽습니다. 사본이 없으면 `null`입니다.
+- 요청 한 번에 쿼리는 최대 4번입니다(목록, 개수, 사찰 사본, 회차 재고). `status`만 주면 `IX_bookings_status_expiresAt`을 타고, 부분 일치 조건은 인덱스를 타지 않습니다.
+
 ### 결제·환불 이벤트
 
 - 결제는 `BOOKING_LIFECYCLE_TOPIC`에서 예약 신청·취소·확정 실패를 수신합니다. 새 결제 성공 이벤트는 별도 설정 없이 항상 봉투 v1(K-01)로 `nirvana.payment.payment-succeeded`에 발행합니다. 기존 outbox에 남은 평면 메시지는 `payment.events`로 발행하며 예약은 전환 기간 동안 두 토픽을 모두 읽습니다.
