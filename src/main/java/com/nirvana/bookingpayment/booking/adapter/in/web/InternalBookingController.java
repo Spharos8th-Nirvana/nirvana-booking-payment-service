@@ -24,14 +24,22 @@ class InternalBookingController implements InternalBookingApi {
 
 	private final CheckBookingUsageUseCase checkBookingUsageUseCase;
 
-	// 회차가 오면 회차 기준, 아니면 프로그램 기준으로 예약 사용 여부를 확인한다. (PRG-X-010)
+	// 받은 기준(사찰·프로그램·회차)으로 예약 사용 여부와 진행 중 건수를 확인한다. (BK-47, BK-51, PRG-X-010)
 	@Override
 	@PublicAccess
 	@PostMapping("/v1/bookings/usage-checks")
 	public ApiResponse<BookingUsageResponse> checkBookingUsage(@Valid @RequestBody CheckBookingUsageRequest request) {
-		BookingUsage usage = request.scheduleUuid() != null
-			? checkBookingUsageUseCase.checkScheduleUsage(request.scheduleUuid())
-			: checkBookingUsageUseCase.checkProgramUsage(request.programUuid());
-		return ApiResponse.success(BookingUsageResponse.from(usage));
+		return ApiResponse.success(BookingUsageResponse.from(checkUsage(request)));
+	}
+
+	// 요청 DTO가 셋 중 하나만 들어온 것을 보장하므로 채워진 기준 하나로 확인한다.
+	private BookingUsage checkUsage(CheckBookingUsageRequest request) {
+		if (request.templeUuid() != null) {
+			return checkBookingUsageUseCase.checkTempleUsage(request.templeUuid());
+		}
+		if (request.programUuid() != null) {
+			return checkBookingUsageUseCase.checkProgramUsage(request.programUuid());
+		}
+		return checkBookingUsageUseCase.checkScheduleUsage(request.scheduleUuid());
 	}
 }

@@ -275,21 +275,25 @@ payload 예시(봉투의 `payload` 칸):
 | 경로 | 호출자 | 요청 | 응답 |
 | --- | --- | --- | --- |
 | `GET /internal/payments?bookingUuid=` | Booking 결제 기한 만료 배치 (PAY-10) | 예약 UUID | 200 결제 상태(`VALID_SUCCESS`·`IN_PROGRESS`·`NONE`) |
-| `POST /internal/v1/bookings/usage-checks` | Program (판매 중지·회차 삭제·가격 변경·회차 날짜 변경 전, PRG-X-010) | `{ "programUuid": "UUID" }` 또는 `{ "scheduleUuid": "UUID" }` 중 하나 | 200 `{ "hasOngoingBookings": bool, "hasBookingHistory": bool }` |
+| `POST /internal/v1/bookings/usage-checks` | Temple (INACTIVE·CLOSED 전환 전, BK-51·TEM-X-007), Program (판매 중지·회차 폐지·삭제·가격 변경·회차 날짜 변경 전, BK-47·PRG-X-010) | `{ "templeUuid": "UUID" }`, `{ "programUuid": "UUID" }`, `{ "scheduleUuid": "UUID" }` 중 하나 | 200 `{ "hasOngoingBookings": bool, "hasBookingHistory": bool, "ongoingBookingCount": number }` |
 
 예약 사용 여부 확인(`usage-checks`):
 
 - `hasOngoingBookings`: 상태가 `PENDING_PAYMENT`·`CONFIRMED`인 예약이 있음
-- `hasBookingHistory`: 상태와 관계없이(취소 포함) 예약이 있음
-- 예약·재고 행이 없으면 둘 다 `false`로 200입니다.
-- 둘 다 없거나 둘 다 보내면 400 `VALIDATION_FAILED`(`details[0].field = singleTarget`), UUID 형식이 틀리면 400 `INVALID_REQUEST`입니다.
-- 확인만 합니다. 행 잠금, 판매 차단(`bookable`), 예약 취소·환불, 이벤트 발행은 하지 않습니다. 확인 직후 새 예약이 들어올 수 있습니다.
-- 회차는 `bookings`의 `IX_bookings_schedule_status`로, 프로그램은 `scheduleInventory`의 `IX_scheduleInventory_program_date`로 회차를 찾은 뒤 같은 예약 인덱스로 EXISTS 확인합니다(`bookings.programUuid`에는 인덱스가 없음).
+- `ongoingBookingCount`: 그 예약 수. 회차 날짜와 상관없이 세므로 이용일이 지났는데 아직 완료·노쇼 처리가 안 된 확정 예약도 들어갑니다. 사찰 전환 불가 안내(TEM-S-011)의 "진행 중 예약 N건"에 씁니다.
+- `hasBookingHistory`: 상태와 관계없이(취소·완료·노쇼 포함) 예약이 있음
+- 예약·재고 행이 없으면 `false`·`false`·`0`으로 200입니다.
+- 셋 다 없거나 2개 이상 보내면 400 `VALIDATION_FAILED`(`details[0].field = singleTarget`), UUID 형식이 틀리면 400 `INVALID_REQUEST`입니다.
+- 확인만 합니다. 행 잠금, 판매 차단(`bookable`·`saleVersion` 변경), 예약 취소·환불, 이벤트 발행은 하지 않습니다. BK-51의 회차 목록·`saleVersion`은 받지 않습니다. 확인 직후 새 예약이 들어올 수 있으므로 사찰은 `temples.statusChanging`으로 판매를 먼저 막습니다(TEM-S-012).
+- 기준별 쿼리: 진행 중 건수 `count` 1번, 건수가 0일 때만 이력 `exists` 1번(최대 2번).
+  - 사찰: `bookings.templeUuid`의 `IX_bookings_temple_status`
+  - 회차: `bookings.scheduleUuid`의 `IX_bookings_schedule_status`
+  - 프로그램: `scheduleInventory`의 `IX_scheduleInventory_program_date`로 회차를 찾은 뒤 `IX_bookings_schedule_status`(`bookings.programUuid`에는 인덱스가 없음)
 
 ```bash
 curl -X POST http://localhost:8083/internal/v1/bookings/usage-checks \
   -H 'Content-Type: application/json' \
-  -d '{"scheduleUuid":"<scheduleUuid>"}'
+  -d '{"templeUuid":"<templeUuid>"}'
 ```
 
 ## 빌드·테스트
