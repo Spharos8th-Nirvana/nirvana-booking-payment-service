@@ -33,7 +33,7 @@ class ProgramUpsertedListenerTest {
 		listener.onProgramEvent(record(PROGRAM_UUID, envelope("ProgramUpserted", 1, payload())));
 
 		verify(programs).sync(new SyncProgramReferenceUseCase.Command(EVENT_ID, PROGRAM_UUID, TEMPLE_UUID, "봉은사",
-			"산사의 하루", ProgramReferenceCategory.OVERNIGHT, 80_000, 50_000, ProgramReferenceStatus.SUSPENDED, false,
+			"산사의 하루", ProgramReferenceCategory.TEMPLE_STAY, 80_000, 50_000, ProgramReferenceStatus.SUSPENDED, false,
 			7L, LocalDateTime.of(2026, 12, 8, 3, 0, 0, 123_000_000)));
 	}
 
@@ -93,7 +93,7 @@ class ProgramUpsertedListenerTest {
 		payload.put("templeUuid", TEMPLE_UUID);
 		payload.put("templeName", "봉은사");
 		payload.put("name", "산사의 하루");
-		payload.put("category", "OVERNIGHT");
+		payload.put("category", "TEMPLE_STAY");
 		payload.put("adultPrice", 80_000);
 		payload.put("youthPrice", 50_000);
 		payload.put("status", "SUSPENDED");

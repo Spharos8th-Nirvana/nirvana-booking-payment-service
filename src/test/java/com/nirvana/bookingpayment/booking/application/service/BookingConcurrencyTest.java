@@ -272,7 +272,7 @@ class BookingConcurrencyTest {
 			.templeUuid(TEMPLE_UUID)
 			.templeName("봉은사")
 			.name("주말 템플스테이")
-			.category(ProgramReferenceCategory.OVERNIGHT)
+			.category(ProgramReferenceCategory.TEMPLE_STAY)
 			.adultPrice(80_000)
 			.youthPrice(50_000)
 			.status(ProgramReferenceStatus.ACTIVE)

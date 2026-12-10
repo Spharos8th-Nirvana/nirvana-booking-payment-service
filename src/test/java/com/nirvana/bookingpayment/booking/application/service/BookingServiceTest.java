@@ -307,7 +307,7 @@ class BookingServiceTest {
 	}
 
 	@Test
-	void 숙박형인데_참가자_성별이_없으면_좌석을_차감하기_전에_PARTICIPANT_GENDER_REQUIRED로_거절한다() {
+	void 템플스테이인데_참가자_성별이_없으면_좌석을_차감하기_전에_PARTICIPANT_GENDER_REQUIRED로_거절한다() {
 		CreateBookingCommand noGender = command(PROGRAM_UUID, List.of(participant(true, null, ParticipantType.ADULT)),
 			List.of(REQUIRED_TERMS.getUuid()));
 
@@ -758,7 +758,7 @@ class BookingServiceTest {
 			.templeUuid(TEMPLE_UUID)
 			.templeName("봉은사")
 			.name("주말 템플스테이")
-			.category(ProgramReferenceCategory.OVERNIGHT)
+			.category(ProgramReferenceCategory.TEMPLE_STAY)
 			.adultPrice(80_000)
 			.youthPrice(50_000)
 			.status(status)

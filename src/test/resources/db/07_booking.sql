@@ -45,7 +45,7 @@ CREATE TABLE `programReferences` (
   `templeUuid` CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `templeName` VARCHAR(100) NOT NULL,
   `name` VARCHAR(150) NOT NULL,
-  `category` ENUM('OVERNIGHT', 'DAY', 'EXPERIENCE', 'REST') NOT NULL,
+  `category` ENUM('TEMPLE_STAY', 'TEMPLE_FOOD', 'MINDFULNESS', 'SEON_MUDO', 'OTHER') NOT NULL,
   `adultPrice` INT NOT NULL,
   `youthPrice` INT NOT NULL,
   `status` ENUM('ACTIVE', 'SUSPENDED') NOT NULL,
