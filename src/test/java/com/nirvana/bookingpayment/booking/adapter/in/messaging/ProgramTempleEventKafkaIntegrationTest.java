@@ -6,6 +6,7 @@ import static org.awaitility.Awaitility.await;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -28,7 +29,7 @@ import com.nirvana.bookingpayment.global.auth.InternalAuthTestHeaders;
 
 import tools.jackson.databind.json.JsonMapper;
 
-// 실제 리스너·서비스·H2로 회차·프로그램·사찰 이벤트의 반영, 중복·순서 역전 무시, 형식 오류 DLT를 확인한다. (BK-48, K-14~17)
+// 실제 리스너·서비스·H2로 회차·프로그램·사찰·환불 규정 이벤트의 반영, 중복·순서 역전 무시, 형식 오류 DLT를 확인한다. (BK-48, K-14~17)
 @SpringBootTest(properties = {
 	InternalAuthTestHeaders.SECRET_PROPERTY,
 	"spring.datasource.url=jdbc:h2:mem:program-temple-events;MODE=MySQL",
@@ -47,6 +48,7 @@ import tools.jackson.databind.json.JsonMapper;
 	ProgramTempleEventKafkaIntegrationTest.SCHEDULE_LIFECYCLE, ProgramTempleEventKafkaIntegrationTest.PROGRAM_UPSERTED,
 	ProgramTempleEventKafkaIntegrationTest.TEMPLE_UPSERTED, ProgramTempleEventKafkaIntegrationTest.SCHEDULE_DLT,
 	ProgramTempleEventKafkaIntegrationTest.PROGRAM_DLT, ProgramTempleEventKafkaIntegrationTest.TEMPLE_DLT,
+	ProgramTempleEventKafkaIntegrationTest.REFUND_POLICY, ProgramTempleEventKafkaIntegrationTest.REFUND_POLICY_DLT,
 	"nirvana.payment.payment-succeeded", "nirvana.booking.booking-lifecycle"})
 @DirtiesContext
 class ProgramTempleEventKafkaIntegrationTest {
@@ -57,6 +59,8 @@ class ProgramTempleEventKafkaIntegrationTest {
 	static final String SCHEDULE_DLT = "nirvana.dlt.booking-schedule-inventory";
 	static final String PROGRAM_DLT = "nirvana.dlt.booking-program-reference";
 	static final String TEMPLE_DLT = "nirvana.dlt.booking-temple-gate";
+	static final String REFUND_POLICY = "nirvana.temple.cancellation-policy-activated";
+	static final String REFUND_POLICY_DLT = "nirvana.dlt.booking-refund-policy";
 	private static final int PARTITION = 1;
 	private static final Duration WAIT = Duration.ofSeconds(20);
 	private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -160,6 +164,38 @@ class ProgramTempleEventKafkaIntegrationTest {
 		assertThat(dead.partition()).isEqualTo(PARTITION);
 	}
 
+	@Test
+	void 환불_규정_사본은_versionNo가_클_때만_갱신하고_같은_eventId는_한_번만_처리한다() throws Exception {
+		var templeUuid = UUID.randomUUID();
+		var firstSet = UUID.randomUUID();
+		var eventId = UUID.randomUUID();
+		send(REFUND_POLICY, firstSet, envelope(eventId, "CancellationPolicyActivated", policy(templeUuid, firstSet, 2)));
+		await().atMost(WAIT).until(() -> policyVersion(templeUuid) != null);
+
+		var oldSet = UUID.randomUUID();
+		var newSet = UUID.randomUUID();
+		send(REFUND_POLICY, firstSet, envelope(eventId, "CancellationPolicyActivated", policy(templeUuid, firstSet, 9)));
+		send(REFUND_POLICY, oldSet, envelope(UUID.randomUUID(), "CancellationPolicyActivated",
+			policy(templeUuid, oldSet, 1)));
+		send(REFUND_POLICY, newSet, envelope(UUID.randomUUID(), "CancellationPolicyActivated",
+			policy(templeUuid, newSet, 3)));
+
+		await().atMost(WAIT).until(() -> Integer.valueOf(3).equals(policyVersion(templeUuid)));
+		assertThat(processedCount(eventId)).isEqualTo(1);
+		assertThat(jdbc.queryForObject("SELECT policySetUuid FROM policyReferences WHERE templeUuid = ?",
+			String.class, templeUuid.toString())).isEqualTo(newSet.toString());
+	}
+
+	@Test
+	void 환불_규정_키가_정책_묶음과_다르면_DLT로_간다() throws Exception {
+		var templeUuid = UUID.randomUUID();
+		send(REFUND_POLICY, templeUuid, envelope(UUID.randomUUID(), "CancellationPolicyActivated",
+			policy(templeUuid, UUID.randomUUID(), 1)));
+
+		awaitDeadLetter(REFUND_POLICY_DLT, templeUuid.toString());
+		assertThat(policyVersion(templeUuid)).isNull();
+	}
+
 	private void send(String topic, UUID key, String value) throws Exception {
 		kafka.send(new ProducerRecord<>(topic, PARTITION, key.toString(), value)).get(5, TimeUnit.SECONDS);
 	}
@@ -189,6 +225,11 @@ class ProgramTempleEventKafkaIntegrationTest {
 	private String programName(UUID programUuid) {
 		return jdbc.query("SELECT name FROM programReferences WHERE programUuid = ?",
 			rs -> rs.next() ? rs.getString(1) : null, programUuid.toString());
+	}
+
+	private Integer policyVersion(UUID templeUuid) {
+		return jdbc.query("SELECT versionNo FROM policyReferences WHERE templeUuid = ?",
+			rs -> rs.next() ? rs.getInt(1) : null, templeUuid.toString());
 	}
 
 	private String templeStatus(UUID templeUuid) {
@@ -242,6 +283,16 @@ class ProgramTempleEventKafkaIntegrationTest {
 		payload.put("statusChanging", false);
 		payload.put("maxConcurrentCapacity", 40);
 		payload.put("sourceVersion", sourceVersion);
+		return payload;
+	}
+
+	private static Map<String, Object> policy(UUID templeUuid, UUID policySetUuid, int versionNo) {
+		var payload = new LinkedHashMap<String, Object>();
+		payload.put("templeUuid", templeUuid);
+		payload.put("policySetUuid", policySetUuid);
+		payload.put("versionNo", versionNo);
+		payload.put("rules", List.of(Map.of("deadlineDaysBefore", 7, "refundRate", 100),
+			Map.of("deadlineDaysBefore", 1, "refundRate", 50)));
 		return payload;
 	}
 

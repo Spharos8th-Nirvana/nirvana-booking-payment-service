@@ -73,6 +73,8 @@ import com.nirvana.bookingpayment.booking.domain.model.ScheduleInventory;
 import com.nirvana.bookingpayment.booking.domain.model.TempleGate;
 import com.nirvana.bookingpayment.booking.domain.model.TempleGateStatus;
 import com.nirvana.bookingpayment.booking.application.port.in.ConfirmBookingPaymentUseCase;
+import com.nirvana.bookingpayment.booking.application.port.in.SyncRefundPolicyUseCase;
+import com.nirvana.bookingpayment.booking.domain.model.RefundRule;
 import com.nirvana.bookingpayment.booking.domain.model.BookingStatus;
 import com.nirvana.bookingpayment.global.config.ClockConfig;
 import com.nirvana.bookingpayment.global.config.JpaAuditingConfig;
@@ -88,10 +90,10 @@ import tools.jackson.databind.json.JsonMapper;
 @DataJpaTest(properties = "spring.jpa.hibernate.ddl-auto=create-drop",
 	includeFilters = @ComponentScan.Filter(
 		type = FilterType.REGEX,
-		pattern = ".*BookingPaymentConfirmationPersistenceAdapter"))
+		pattern = ".*(BookingPaymentConfirmationPersistenceAdapter|ProcessedEventPersistenceAdapter)"))
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @Import({JpaAuditingConfig.class, ClockConfig.class, BookingService.class, BookingTermsService.class,
-	ConfirmBookingPaymentService.class, BookingCanceler.class, SeatHoldReleaser.class, BookingPersistenceAdapter.class,
+	ConfirmBookingPaymentService.class, SyncRefundPolicyService.class, BookingCanceler.class, SeatHoldReleaser.class, BookingPersistenceAdapter.class,
 	BookingTermsPersistenceAdapter.class,
 	SaleReferencePersistenceAdapter.class,
 	ScheduleInventoryPersistenceAdapter.class, BookingMapper.class, BookingParticipantMapper.class,
@@ -112,6 +114,9 @@ class BookingServiceTransactionTest {
 
 	@Autowired
 	private ConfirmBookingPaymentUseCase confirmations;
+
+	@Autowired
+	private SyncRefundPolicyUseCase refundPolicies;
 
 	@Autowired
 	private JdbcTemplate jdbc;
@@ -339,6 +344,22 @@ class BookingServiceTransactionTest {
 		assertThat(historyRepository.count()).isEqualTo(1);
 		assertThat(outboxCount()).isEqualTo(1);
 		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM processedEvents", Integer.class)).isZero();
+	}
+
+	@Test
+	void 이벤트로_받은_환불_규정_사본으로_신청하면_예약에_같은_규정이_저장된다() {
+		policyRepository.deleteAll();
+		var policySetUuid = UUID.randomUUID();
+		var rules = List.of(new RefundRule(7, 100), new RefundRule(3, 50));
+		refundPolicies.sync(new SyncRefundPolicyUseCase.Command(UUID.randomUUID(), TEMPLE_UUID, policySetUuid, 2,
+			rules, UPDATED_AT));
+
+		Booking booking = service.createBooking(command("synced-policy", List.of(requiredTermsUuid)));
+
+		assertThat(booking.getPolicySetUuid()).isEqualTo(policySetUuid);
+		var policy = RefundPolicySnapshot.read(jsonMapper, booking);
+		assertThat(policy.rules()).isEqualTo(rules);
+		assertThat(policy.findRefundRate(5)).isEqualTo(50);
 	}
 
 	private int outboxCount() {

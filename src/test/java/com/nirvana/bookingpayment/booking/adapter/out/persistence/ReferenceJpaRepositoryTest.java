@@ -2,6 +2,8 @@ package com.nirvana.bookingpayment.booking.adapter.out.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.UUID;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
@@ -14,7 +16,8 @@ import com.nirvana.bookingpayment.booking.domain.model.TempleGate;
 
 // 사본 3종을 도메인 → 매퍼 → JPA Entity로 저장·조회할 수 있는지 H2로 확인한다. 실제 DDL 일치는 로컬 MySQL validate로 본다.
 @DataJpaTest(properties = "spring.jpa.hibernate.ddl-auto=create-drop")
-@Import({ProgramReferenceMapper.class, TempleGateMapper.class, PolicyReferenceMapper.class})
+@Import({ProgramReferenceMapper.class, TempleGateMapper.class, PolicyReferenceMapper.class,
+	SaleReferencePersistenceAdapter.class})
 class ReferenceJpaRepositoryTest {
 
 	@Autowired
@@ -34,6 +37,9 @@ class ReferenceJpaRepositoryTest {
 
 	@Autowired
 	private PolicyReferenceMapper policyReferenceMapper;
+
+	@Autowired
+	private SaleReferencePersistenceAdapter saleReferenceAdapter;
 
 	@Autowired
 	private TestEntityManager entityManager;
@@ -70,5 +76,29 @@ class ReferenceJpaRepositoryTest {
 		PolicyReferenceJpaEntity found = policyReferenceRepository.findById(reference.getTempleUuid()).orElseThrow();
 
 		assertThat(policyReferenceMapper.toDomain(found)).usingRecursiveComparison().isEqualTo(reference);
+	}
+
+	@Test
+	void 환불_정책_사본을_같은_templeUuid로_다시_저장하면_모든_칸을_덮어쓴다() {
+		PolicyReference first = ReferenceFixtures.policyReference();
+		PolicyReference next = PolicyReference.builder()
+			.templeUuid(first.getTempleUuid())
+			.policySetUuid(UUID.randomUUID())
+			.versionNo(4)
+			.rules("[{\"deadlineDaysBefore\":3,\"refundRate\":70}]")
+			.sourceVersion(4L)
+			.updatedAt(ReferenceFixtures.UPDATED_AT.plusDays(1))
+			.build();
+
+		saleReferenceAdapter.savePolicyReference(first);
+		entityManager.flush();
+		entityManager.clear();
+		saleReferenceAdapter.savePolicyReference(next);
+		entityManager.flush();
+		entityManager.clear();
+
+		assertThat(policyReferenceRepository.count()).isEqualTo(1);
+		assertThat(saleReferenceAdapter.findPolicyReference(first.getTempleUuid())).get()
+			.usingRecursiveComparison().isEqualTo(next);
 	}
 }
