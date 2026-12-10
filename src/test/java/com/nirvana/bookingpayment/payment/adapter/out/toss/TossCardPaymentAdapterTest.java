@@ -23,9 +23,32 @@ import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
 import com.nirvana.bookingpayment.payment.application.port.out.ConfirmCardPaymentPort.CardApprovalRejectedException;
+import com.nirvana.bookingpayment.payment.application.port.out.CancelCardPaymentPort.RefundAccount;
+import com.nirvana.bookingpayment.payment.application.port.out.CancelCardPaymentPort.RefundAccountRejectedException;
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
 
 class TossCardPaymentAdapterTest {
+
+	@Test
+	void sendsTheRefundAccountAndRecognizesAnExplicitAccountRejection() {
+		var builder = RestClient.builder();
+		var server = MockRestServiceServer.bindTo(builder).build();
+		var adapter = new TossCardPaymentAdapter(builder, "test_sk_sample");
+		server.expect(requestTo("https://api.tosspayments.com/v1/payments/test-payment/cancel"))
+			.andExpect(method(HttpMethod.POST))
+			.andExpect(header("Idempotency-Key", "refund-uuid:0"))
+			.andExpect(content().json("""
+				{"cancelReason":"test cancellation","cancelAmount":1000,
+				 "refundReceiveAccount":{"bank":"20","accountNumber":"001234","holderName":"테스트"}}
+				""", JsonCompareMode.STRICT))
+			.andRespond(withStatus(HttpStatus.BAD_REQUEST).contentType(MediaType.APPLICATION_JSON)
+				.body("{\"code\":\"INVALID_REFUND_ACCOUNT_INFO\"}"));
+
+		assertThatThrownBy(() -> adapter.cancelVirtualAccount("test-payment", "test cancellation", 1000,
+			"refund-uuid:0", new RefundAccount("20", "001234", "테스트")))
+			.isInstanceOf(RefundAccountRejectedException.class);
+		server.verify();
+	}
 
 	@ParameterizedTest
 	@ValueSource(strings = {"2026-12-08T21:00:00", "2026-12-08T21:00:00+09:00", "2026-12-08T12:00:00Z"})
@@ -78,6 +101,48 @@ class TossCardPaymentAdapterTest {
 
 		assertThat(cancellation.transactionKey()).isEqualTo("new-cancel");
 		assertThat(cancellation.canceledAmount()).isEqualTo(5000);
+		server.verify();
+	}
+
+	@Test
+	void recoveryUsesOrderLookupWithApiKeyAndPaymentKeyLookupWithWindowKey() {
+		for (String secret : new String[] {"test_sk_sample", "test_gsk_sample"}) {
+			var builder = RestClient.builder();
+			var server = MockRestServiceServer.bindTo(builder).build();
+			var adapter = new TossCardPaymentAdapter(builder, secret);
+			var lookupPath = secret.startsWith("test_sk") ? "orders/test-order" : "test-payment";
+			server.expect(requestTo("https://api.tosspayments.com/v1/payments/" + lookupPath))
+				.andExpect(method(HttpMethod.GET))
+				.andRespond(withSuccess("""
+					{"paymentKey":"test-payment","orderId":"test-order","totalAmount":12500,
+					 "status":"DONE","approvedAt":"2026-12-03T12:00:00+09:00"}
+					""", MediaType.APPLICATION_JSON));
+
+			assertThat(adapter.findForRecovery("test-order", "test-payment").orElseThrow().status()).isEqualTo("DONE");
+			server.verify();
+		}
+	}
+
+	@Test
+	void cancelsAnUnfundedVirtualAccountWithoutARefundAccountOrPartialAmount() {
+		var builder = RestClient.builder();
+		var server = MockRestServiceServer.bindTo(builder).build();
+		var adapter = new TossCardPaymentAdapter(builder, "test_sk_sample");
+		server.expect(requestTo("https://api.tosspayments.com/v1/payments/test-payment/cancel"))
+			.andExpect(method(HttpMethod.POST))
+			.andExpect(header("Idempotency-Key", "VA-CANCEL:test-attempt"))
+			.andExpect(content().json("""
+				{"cancelReason":"Booking canceled before deposit"}
+				""", JsonCompareMode.STRICT))
+			.andRespond(withSuccess("""
+				{"paymentKey":"test-payment","orderId":"test-order","totalAmount":12500,
+				 "status":"CANCELED","approvedAt":null}
+				""", MediaType.APPLICATION_JSON));
+
+		var result = adapter.cancelUnfunded("test-payment", "VA-CANCEL:test-attempt");
+
+		assertThat(result.status()).isEqualTo("CANCELED");
+		assertThat(result.approvedAt()).isNull();
 		server.verify();
 	}
 

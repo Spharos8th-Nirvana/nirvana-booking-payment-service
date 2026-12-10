@@ -20,7 +20,7 @@ class VirtualAccountSecretEncryption {
 
 	VirtualAccountSecretEncryption(@Value("${payment.virtual-account.enabled:false}") boolean enabled,
 		@Value("${payment.virtual-account.encryption-key:}") String encodedKey) {
-		if (!enabled) {
+		if (!enabled && encodedKey.isBlank()) {
 			this.key = null;
 			return;
 		}
@@ -46,14 +46,24 @@ class VirtualAccountSecretEncryption {
 			var encoder = Base64.getEncoder();
 			return "v1:" + encoder.encodeToString(iv) + ":" + encoder.encodeToString(encrypted);
 		} catch (GeneralSecurityException exception) {
-			throw new IllegalStateException("Virtual account webhook secret encryption failed", exception);
+			throw new IllegalStateException("Payment field encryption failed", exception);
 		}
 	}
 
-	byte[] decrypt(String encryptedSecret) {
-		var parts = encryptedSecret.split(":", -1);
+	boolean isConfigured() {
+		return key != null;
+	}
+
+	// 환불 계좌번호처럼 문자열로 쓰는 값을 복호화한다.
+	String decrypt(String encoded) {
+		return new String(decryptBytes(encoded), StandardCharsets.UTF_8);
+	}
+
+	// 웹훅 secret처럼 상수 시간 비교에 쓰는 값은 바이트 그대로 돌려준다.
+	byte[] decryptBytes(String encoded) {
+		var parts = encoded.split(":", -1);
 		if (parts.length != 3 || !"v1".equals(parts[0])) {
-			throw new IllegalStateException("Unsupported virtual account webhook secret format");
+			throw new IllegalStateException("Invalid payment ciphertext format");
 		}
 		try {
 			var decoder = Base64.getDecoder();
@@ -61,7 +71,7 @@ class VirtualAccountSecretEncryption {
 			cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, decoder.decode(parts[1])));
 			return cipher.doFinal(decoder.decode(parts[2]));
 		} catch (GeneralSecurityException | IllegalArgumentException exception) {
-			throw new IllegalStateException("Virtual account webhook secret decryption failed", exception);
+			throw new IllegalStateException("Payment field decryption failed", exception);
 		}
 	}
 }

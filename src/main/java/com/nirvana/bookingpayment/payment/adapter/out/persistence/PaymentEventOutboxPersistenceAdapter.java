@@ -11,6 +11,7 @@ import com.nirvana.bookingpayment.payment.adapter.out.persistence.entity.OutboxE
 import com.nirvana.bookingpayment.payment.adapter.out.persistence.repository.OutboxEventJpaRepository;
 import com.nirvana.bookingpayment.payment.application.port.out.PaymentEventOutboxPort;
 import com.nirvana.bookingpayment.payment.domain.PaymentSucceeded;
+import com.nirvana.bookingpayment.payment.domain.PaymentNotification;
 import com.nirvana.bookingpayment.payment.domain.VirtualAccountIssued;
 
 import lombok.RequiredArgsConstructor;
@@ -40,10 +41,21 @@ class PaymentEventOutboxPersistenceAdapter implements PaymentEventOutboxPort {
 
 	@Override
 	public void appendVirtualAccountIssued(VirtualAccountIssued event) {
-		var envelope = new EventEnvelope(event.eventId(), VirtualAccountIssued.EVENT_TYPE, 1,
-			utc(event.occurredAt().truncatedTo(ChronoUnit.MICROS)), "booking-payment-service", null, event.payload());
-		events.save(new OutboxEventJpaEntity(event.eventId().toString(), VirtualAccountIssued.EVENT_TYPE,
-			event.payload().bookingUuid().toString(), JSON.writeValueAsString(envelope), event.occurredAt()));
+		appendEnvelope(event.eventId(), VirtualAccountIssued.EVENT_TYPE, event.payload().bookingUuid(),
+			event.occurredAt(), event.payload());
+	}
+
+	@Override
+	public void appendNotification(PaymentNotification event) {
+		appendEnvelope(event.eventId(), event.type().name(), event.bookingUuid(), event.occurredAt(), event.payload());
+	}
+
+	private void appendEnvelope(UUID eventId, String eventType, UUID bookingUuid, LocalDateTime occurredAt,
+		Object payload) {
+		var envelope = new EventEnvelope(eventId, eventType, 1, utc(occurredAt.truncatedTo(ChronoUnit.MICROS)),
+			"booking-payment-service", null, payload);
+		events.save(new OutboxEventJpaEntity(eventId.toString(), eventType, bookingUuid.toString(),
+			JSON.writeValueAsString(envelope), occurredAt));
 	}
 
 	private record EventEnvelope(UUID eventId, String eventType, int schemaVersion, String occurredAt,

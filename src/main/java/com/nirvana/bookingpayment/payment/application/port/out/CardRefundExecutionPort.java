@@ -11,7 +11,18 @@ public interface CardRefundExecutionPort {
 
 	void markUnknown(UUID refundUuid);
 
-	record Work(UUID refundUuid, String paymentKey, int amount, int pgAttemptNo) {
+	void markFailed(UUID refundUuid, String failureCode);
+
+	void requestAccountAgain(UUID refundUuid, String failureCode);
+
+	record EncryptedAccount(String bankCode, String encryptedNumber, String holderName) {
+	}
+
+	record Work(UUID refundUuid, String paymentKey, int amount, int pgAttemptNo, EncryptedAccount account) {
+
+		public Work(UUID refundUuid, String paymentKey, int amount, int pgAttemptNo) {
+			this(refundUuid, paymentKey, amount, pgAttemptNo, null);
+		}
 
 		public String idempotencyKey() {
 			return refundUuid + ":" + pgAttemptNo;

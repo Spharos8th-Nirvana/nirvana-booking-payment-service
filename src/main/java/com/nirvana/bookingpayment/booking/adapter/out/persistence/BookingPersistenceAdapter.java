@@ -1,10 +1,12 @@
 package com.nirvana.bookingpayment.booking.adapter.out.persistence;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -12,6 +14,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Component;
 
 import com.nirvana.bookingpayment.booking.application.port.out.LoadBookingPort;
+import com.nirvana.bookingpayment.booking.application.port.out.OverdueBooking;
 import com.nirvana.bookingpayment.booking.application.port.out.SaveBookingPort;
 import com.nirvana.bookingpayment.booking.domain.model.Booking;
 import com.nirvana.bookingpayment.booking.domain.model.BookingParticipant;
@@ -94,6 +97,15 @@ public class BookingPersistenceAdapter implements LoadBookingPort, SaveBookingPo
 	@Override
 	public Optional<Booking> findLockedBooking(UUID bookingUuid) {
 		return bookingJpaRepository.findLockedByUuid(bookingUuid).map(bookingMapper::toDomain);
+	}
+
+	@Override
+	public List<OverdueBooking> listOverduePendingBookings(LocalDateTime now, OverdueBooking after, int limit) {
+		if (after == null) {
+			return bookingJpaRepository.findOverdueByStatus(BookingStatus.PENDING_PAYMENT, now, Limit.of(limit));
+		}
+		return bookingJpaRepository.findOverdueByStatusAfter(BookingStatus.PENDING_PAYMENT, now, after.expiresAt(),
+			after.id(), Limit.of(limit));
 	}
 
 	@Override

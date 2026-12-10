@@ -4,13 +4,13 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
 import com.nirvana.bookingpayment.payment.adapter.out.persistence.entity.RefundDetailJpaEntity;
-import com.nirvana.bookingpayment.payment.domain.enums.PaymentMethod;
 import com.nirvana.bookingpayment.payment.domain.enums.RefundType;
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
 
@@ -37,6 +37,25 @@ public interface RefundDetailJpaRepository extends JpaRepository<RefundDetailJpa
 		LocalDateTime getUpdatedAt();
 	}
 
+	@Query("select d from RefundDetailJpaEntity d join fetch d.original join fetch d.refund r where r.uuid = :uuid")
+	Optional<RefundDetailJpaEntity> findByRefundUuid(String uuid);
+
+	@Query(value = """
+		select d from RefundDetailJpaEntity d join fetch d.original join fetch d.refund r
+		where r.status in :statuses and (:from is null or r.updatedAt >= :from)
+		    and (:to is null or r.updatedAt < :to)
+		order by r.updatedAt desc, d.id desc
+		""", countQuery = """
+		select count(d) from RefundDetailJpaEntity d join d.refund r
+		where r.status in :statuses and (:from is null or r.updatedAt >= :from)
+		    and (:to is null or r.updatedAt < :to)
+		""")
+	Page<RefundDetailJpaEntity> findForAdmin(List<TransactionStatus> statuses, LocalDateTime from, LocalDateTime to,
+		Pageable pageable);
+
+	@Query("select d from RefundDetailJpaEntity d join fetch d.original join fetch d.refund where d.refund.uuid = :uuid")
+	Optional<RefundDetailJpaEntity> findRefundForNotification(String uuid);
+
 
 	@Lock(LockModeType.PESSIMISTIC_READ)
 	@Query("select d from RefundDetailJpaEntity d join fetch d.original join fetch d.refund where d.cancelRequestKey = :key")
@@ -49,17 +68,19 @@ public interface RefundDetailJpaRepository extends JpaRepository<RefundDetailJpa
 
 	@Query("""
 		select d from RefundDetailJpaEntity d join fetch d.original o join fetch d.refund r
-		where r.status = :status and r.method = :method and o.paymentKey is not null
+		where r.status = :status and o.paymentKey is not null
+		  and (r.method = com.nirvana.bookingpayment.payment.domain.enums.PaymentMethod.CARD
+		    or (d.encryptedAccountNumber is not null and d.bankCode is not null and d.holderName is not null))
 		order by d.id
 		""")
-	List<RefundDetailJpaEntity> findExecutionCandidates(TransactionStatus status, PaymentMethod method, Pageable page);
+	List<RefundDetailJpaEntity> findExecutionCandidates(TransactionStatus status, Pageable page);
 
 	@Query("""
 		select d from RefundDetailJpaEntity d join fetch d.original o join fetch d.refund r
-		where d.id > :afterId and r.method = :method and o.paymentKey is not null
+		where d.id > :afterId and o.paymentKey is not null
 		  and (r.status = :unknown or (r.status = :processing and r.updatedAt <= :staleBefore))
 		order by d.id
 		""")
-	List<RefundDetailJpaEntity> findReconciliationCandidates(long afterId, PaymentMethod method,
+	List<RefundDetailJpaEntity> findReconciliationCandidates(long afterId,
 		TransactionStatus unknown, TransactionStatus processing, LocalDateTime staleBefore, Pageable page);
 }

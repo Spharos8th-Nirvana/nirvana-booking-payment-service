@@ -1,5 +1,7 @@
 package com.nirvana.bookingpayment.payment.adapter.out.persistence;
 
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -10,6 +12,8 @@ import com.nirvana.bookingpayment.payment.adapter.out.persistence.entity.RefundD
 import com.nirvana.bookingpayment.payment.adapter.out.persistence.repository.PaymentTransactionJpaRepository;
 import com.nirvana.bookingpayment.payment.adapter.out.persistence.repository.RefundDetailJpaRepository;
 import com.nirvana.bookingpayment.payment.application.port.out.CardRefundPort;
+import com.nirvana.bookingpayment.payment.application.port.out.PaymentEventOutboxPort;
+import com.nirvana.bookingpayment.payment.domain.PaymentNotification;
 import com.nirvana.bookingpayment.payment.domain.PaymentTransaction;
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionType;
@@ -22,6 +26,8 @@ class CardRefundPersistenceAdapter implements CardRefundPort {
 
 	private final PaymentTransactionJpaRepository transactions;
 	private final RefundDetailJpaRepository details;
+	private final PaymentEventOutboxPort outbox;
+	private final Clock clock;
 
 	@Override
 	public Optional<PaymentTransaction> lockOriginalPayment(UUID paymentUuid) {
@@ -52,6 +58,10 @@ class CardRefundPersistenceAdapter implements CardRefundPort {
 		var refundRow = transactions.save(new PaymentTransactionJpaEntity(refund));
 		details.save(new RefundDetailJpaEntity(original, refundRow, request.cancelRequestKey(), request.type(),
 			request.appliedRefundRate()));
+		if (refund.status() == TransactionStatus.WAITING_ACCOUNT) {
+			outbox.appendNotification(PaymentNotification.refundResult(PaymentNotification.Type.RefundAccountRequested,
+				original.toDomain(), refund, request.type(), LocalDateTime.now(clock)));
+		}
 	}
 
 	private Optional<PaymentTransactionJpaEntity> findLockedPayment(UUID uuid) {

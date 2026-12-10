@@ -31,9 +31,9 @@ class PublishPaymentEventService implements PublishPaymentEventUseCase {
 		var now = LocalDateTime.now(clock);
 		if (error.isPresent()) {
 			outbox.recordFailure(event, now, error.orElseThrow());
-			return false;
+		} else {
+			outbox.markPublished(event.id(), now);
 		}
-		outbox.markPublished(event.id(), now);
 		return true;
 	}
 }

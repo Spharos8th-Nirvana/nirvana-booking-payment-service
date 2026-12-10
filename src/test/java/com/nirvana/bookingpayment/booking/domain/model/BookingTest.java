@@ -8,6 +8,7 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import com.nirvana.bookingpayment.global.exception.BusinessException;
@@ -77,6 +78,20 @@ class BookingTest {
 		assertErrorCode(() -> booking.confirm(UUID.randomUUID(), PLACED_AT), ErrorCode.BOOKING_NOT_PENDING_PAYMENT);
 		assertErrorCode(() -> booking.validatePayable(PLACED_AT), ErrorCode.BOOKING_NOT_PENDING_PAYMENT);
 		assertThat(booking.getStatus()).isEqualTo(status);
+	}
+
+	@Test
+	void 결제대기는_만료_시각부터_기한이_지난_예약이고_1초_전에는_아니다() {
+		Booking booking = placeBooking(1, 0);
+
+		assertThat(booking.isPaymentOverdue(EXPIRES_AT)).isTrue();
+		assertThat(booking.isPaymentOverdue(EXPIRES_AT.minusSeconds(1))).isFalse();
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = BookingStatus.class, names = "PENDING_PAYMENT", mode = EnumSource.Mode.EXCLUDE)
+	void 결제대기가_아니면_기한이_지나도_만료_대상이_아니다(BookingStatus status) {
+		assertThat(restoreBooking(status).isPaymentOverdue(EXPIRES_AT.plusDays(1))).isFalse();
 	}
 
 	@Test
@@ -163,6 +178,21 @@ class BookingTest {
 			ErrorCode.BOOKING_IDEMPOTENCY_KEY_REUSED);
 		assertErrorCode(() -> booking.validateSameRequest(booking.getScheduleUuid(), 2, 0),
 			ErrorCode.BOOKING_IDEMPOTENCY_KEY_REUSED);
+	}
+
+	@ParameterizedTest
+	@CsvSource({"33333, 100, 33333", "33333, 50, 16666", "33333, 30, 9999", "33333, 0, 0"})
+	void 환불_금액은_예약_금액에_환불률을_곱하고_원_미만은_버린다(int totalPrice, int refundRate, int refundAmount) {
+		Booking booking = Booking.builder().totalPrice(totalPrice).status(BookingStatus.CONFIRMED).build();
+
+		assertThat(booking.calculateRefundAmount(refundRate)).isEqualTo(refundAmount);
+	}
+
+	@Test
+	void 큰_금액도_넘치지_않게_계산한다() {
+		Booking booking = Booking.builder().totalPrice(Integer.MAX_VALUE).status(BookingStatus.CONFIRMED).build();
+
+		assertThat(booking.calculateRefundAmount(100)).isEqualTo(Integer.MAX_VALUE);
 	}
 
 	private void assertErrorCode(Runnable action, ErrorCode errorCode) {

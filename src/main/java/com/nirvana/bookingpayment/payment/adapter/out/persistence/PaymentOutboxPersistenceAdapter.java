@@ -3,12 +3,14 @@ package com.nirvana.bookingpayment.payment.adapter.out.persistence;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 import org.springframework.stereotype.Component;
 
 import com.nirvana.bookingpayment.payment.adapter.out.persistence.repository.OutboxEventJpaRepository;
 import com.nirvana.bookingpayment.payment.application.port.out.LoadPaymentOutboxPort;
 import com.nirvana.bookingpayment.payment.domain.PaymentSucceeded;
+import com.nirvana.bookingpayment.payment.domain.PaymentNotification;
 import com.nirvana.bookingpayment.payment.domain.VirtualAccountIssued;
 
 import lombok.RequiredArgsConstructor;
@@ -18,7 +20,9 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 @Slf4j
 class PaymentOutboxPersistenceAdapter implements LoadPaymentOutboxPort {
-	private static final List<String> EVENT_TYPES = List.of(PaymentSucceeded.EVENT_TYPE, VirtualAccountIssued.EVENT_TYPE);
+	private static final List<String> EVENT_TYPES = Stream.concat(
+		Stream.of(PaymentSucceeded.EVENT_TYPE, VirtualAccountIssued.EVENT_TYPE),
+		Stream.of(PaymentNotification.Type.values()).map(Enum::name)).toList();
 	private final OutboxEventJpaRepository events;
 
 	@Override
@@ -36,13 +40,9 @@ class PaymentOutboxPersistenceAdapter implements LoadPaymentOutboxPort {
 	@Override
 	public void recordFailure(PendingEvent pending, LocalDateTime now, String error) {
 		var event = events.getReferenceById(pending.id());
-		if (VirtualAccountIssued.EVENT_TYPE.equals(pending.eventType())) {
-			if (event.recordNotificationPublishFailure(now, error)) {
-				log.error("Payment notification outbox retries exhausted: outboxId={}, eventType={}, errorType={}",
-					pending.id(), pending.eventType(), error);
-			}
-			return;
+		if (event.recordPublishFailure(now, error)) {
+			log.error("Payment outbox retries exhausted: outboxId={}, eventType={}, errorType={}",
+				pending.id(), pending.eventType(), error);
 		}
-		event.scheduleRetry(now.plusSeconds(10), error);
 	}
 }

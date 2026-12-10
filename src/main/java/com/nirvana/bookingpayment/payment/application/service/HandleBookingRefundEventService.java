@@ -1,9 +1,11 @@
 package com.nirvana.bookingpayment.payment.application.service;
 
+import java.time.Clock;
+import java.time.LocalDateTime;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.nirvana.bookingpayment.global.kafka.InvalidEventException;
 import com.nirvana.bookingpayment.global.kafka.UnprocessableEventException;
 import com.nirvana.bookingpayment.payment.application.port.in.HandleBookingRefundEventUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.RequestCardRefundUseCase;
@@ -11,6 +13,7 @@ import com.nirvana.bookingpayment.payment.application.port.in.RequestCardRefundU
 import com.nirvana.bookingpayment.payment.application.port.in.RequestCardRefundUseCase.Result;
 import com.nirvana.bookingpayment.payment.application.port.out.BookingRefundEventPort;
 import com.nirvana.bookingpayment.payment.application.port.out.PaymentTransactionPort;
+import com.nirvana.bookingpayment.payment.application.port.out.VirtualAccountClosurePort;
 import com.nirvana.bookingpayment.payment.domain.enums.RefundType;
 
 import lombok.RequiredArgsConstructor;
@@ -21,6 +24,8 @@ class HandleBookingRefundEventService implements HandleBookingRefundEventUseCase
 	private final BookingRefundEventPort events;
 	private final PaymentTransactionPort payments;
 	private final RequestCardRefundUseCase refunds;
+	private final VirtualAccountClosurePort virtualAccounts;
+	private final Clock clock;
 
 	@Override
 	@Transactional("paymentTransactionManager")
@@ -28,13 +33,11 @@ class HandleBookingRefundEventService implements HandleBookingRefundEventUseCase
 		if (!events.record(event.eventId(), "BookingCanceled")) {
 			return;
 		}
-		if (event.refundAmount() < 0) {
-			throw new InvalidEventException("BookingCanceled refundAmount must be nonnegative");
-		}
 		if (!events.closeTarget(event.bookingUuid())) {
 			throw new IllegalStateException("Payment target missing for canceled booking " + event.bookingUuid());
 		}
 		payments.expireReadyAttempts(event.bookingUuid());
+		virtualAccounts.requestCancellation(event.bookingUuid(), LocalDateTime.now(clock));
 		if (event.refundAmount() == 0) {
 			return;
 		}

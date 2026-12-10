@@ -105,6 +105,50 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 | `BOOKING_AUTO_COMPLETE_ENABLED` | `true` | `false`면 배치를 만들지 않습니다 |
 | `BOOKING_AUTO_COMPLETE_CRON` | `0 10 0 * * *` | 실행 시각. 한국 시간 기준 cron(기본 매일 00:10) |
 
+### 결제 기한 만료 자동 취소 (BookingCanceled, BK-42)
+
+1분마다(앞 실행이 끝난 뒤부터) 배치가 결제 기한(`expiresAt`, UTC)이 지난 `PENDING_PAYMENT` 예약을 (기한, id)순으로 100건씩 읽습니다. 다음 묶음은 앞 묶음의 마지막 (기한, id) 뒤부터 이어 읽어 같은 실행에서 같은 예약을 두 번 보지 않고, 건너뛴 예약이 많아도 뒤쪽 예약까지 봅니다. 한 실행에서 최대 1,000건을 보고, 남으면 다음 실행에서 처음부터 다시 봅니다. 기한 시각부터 대상입니다.
+
+1. 예약마다 결제 내부 API `GET /internal/payments?bookingUuid=`(PAY-10)로 결제 상태를 묻습니다. 예약과 결제를 다른 서비스로 보고 HTTP로만 묻습니다(BP-3). 잠금을 잡기 전에 묻습니다.
+2. `VALID_SUCCESS`(성공 결제 있음)면 기한이 얼마나 지났든 취소하지 않습니다. 결제 성공 이벤트로 확정되거나, 기한 뒤 승인이면 그 처리(BK-41)에서 만료됩니다.
+3. `IN_PROGRESS`(승인 중·결과 불명·입금 대기)이거나 호출 실패·타임아웃(연결 2초, 응답 3초)·모르는 값이면 기한 + 30분(`BOOKING_EXPIRY_UNCERTAIN_GRACE`) 전까지는 건너뛰고 다음 실행에 다시 묻습니다. 그 시각이 지나면 취소합니다. 이후 결제 성공이 밝혀지면 늦은 결제(BK-41 NOT_PAYABLE → LATE 환불)로 처리됩니다.
+4. `NONE`이거나 3번의 유예가 지났으면 예약마다 따로 트랜잭션을 열어 행을 잠그고, 아직 기한이 지난 `PENDING_PAYMENT`일 때만 `CANCELED`로 바꿉니다. 좌석 반환(`reservedCount` − 인원), 상태 이력(`SYSTEM`, "결제 기한 만료"), `BookingCanceled` 아웃박스 이벤트를 함께 저장하고, 커밋 뒤 Redis 남은 좌석에도 돌려줍니다. 늦은 승인 만료(BK-41)와 같은 코드를 씁니다.
+5. 그사이 확정·취소됐으면 아무것도 하지 않습니다. 한 건이 실패하면 그 예약만 롤백되고 다음 실행에 다시 봅니다.
+
+`BookingCanceled` payload: `bookingUuid`, `userUuid`, `cancelType`(`EXPIRED`), `paymentUuid`(null), `refundAmount`(0), `refundRate`(0), `cancelRequestKey`(null). 결제는 이 이벤트로 결제 대상을 닫고 남은 `READY` 거래를 만료합니다.
+
+| 환경변수 | 기본값 | 설명 |
+| --- | --- | --- |
+| `BOOKING_EXPIRY_ENABLED` | `true` | `false`면 배치를 만들지 않습니다. 테스트(`./gradlew test`)에서는 끕니다 |
+| `BOOKING_EXPIRY_FIXED_DELAY` | `PT1M` | 실행 간격(ISO-8601). 앞 실행이 끝난 뒤부터 잽니다 |
+| `BOOKING_EXPIRY_UNCERTAIN_GRACE` | `PT30M` | 결제 진행 중이거나 결제 상태를 확인할 수 없어도 기한 + 이 시간이 지나면 취소합니다 |
+| `PAYMENT_SERVICE_URL` | local: `http://localhost:${server.port}`, 그 외: 없음 | 결제 내부 API 주소. 비우면 Eureka에서 `booking-payment-service`를 찾습니다. 요청에는 `X-Internal-Token`(`INTERNAL_TOKEN_SECRET`)을 붙입니다 |
+
+### 이용자 예약 취소 (BookingCanceled, BK-13)
+
+`POST /api/v1/bookings/{bookingUuid}/cancel` (일반 회원만, 운영자·관리자는 403). 요청 본문은 `{"cancelReason": "일정 변경"}`이고 사유는 필수, 255자 이하(`bookingStatusHistories.changeReason`)입니다. 어기면 400 `VALIDATION_FAILED`와 `error.details`.
+
+1. 트랜잭션 안에서 예약 행을 잠가 읽습니다. 없거나 남의 예약이면 존재 여부를 숨기려고 같은 404 `BOOKING_NOT_FOUND`(예약 결과·상세 조회와 같은 규칙).
+2. 환불률을 정합니다. `CONFIRMED`면 예약 때 저장한 환불 규정(`refundPolicySnapshot`)에서 체험일(`scheduleInventory.startDate`)까지 남은 일수(오늘 한국 날짜 기준)에 맞는 구간을 고릅니다. 구간을 고르는 규칙은 예약 상세(BK-11)의 환불 안내와 같습니다. 환불 불가 기간(당일·체험 시작 후 포함)이면 0입니다. `PENDING_PAYMENT`는 결제가 없으므로 0입니다.
+3. 환불 금액 = 예약 금액(`totalPrice`, 확정 결제 금액과 같음) × 환불률 / 100. 원 미만은 버립니다(결제 금액보다 많이 돌려주지 않게).
+4. `PENDING_PAYMENT`·`CONFIRMED`일 때만 `CANCELED`로 바꿉니다. 아니면(이미 취소, 이용완료, 노쇼) 409 `BOOKING_NOT_CANCELABLE`. 좌석 반환(`reservedCount` − 인원), 상태 이력(`USER`, `updateBy`=사용자 UUID, 사유), `BookingCanceled` 아웃박스 이벤트를 한 트랜잭션에 저장하고, 커밋 뒤 Redis 남은 좌석에도 돌려줍니다. 기한 만료(BK-42)와 같은 취소 코드(`BookingCanceler`)를 씁니다.
+5. 응답: `bookingUuid`, `status`(`CANCELED`), `refundRate`, `refundAmount`. 실제 환불·가상계좌 정리는 결제가 이벤트를 받아 처리합니다(K-20).
+
+같은 요청이 다시 오면(더블 클릭) 이미 `CANCELED`라 409 `BOOKING_NOT_CANCELABLE`이고 좌석·이력·이벤트는 한 번만 남습니다. 예약 하나는 한 번만 취소되므로 `Idempotency-Key` 헤더는 받지 않습니다. 화면은 409를 받으면 예약 상세를 다시 읽어 취소 결과를 보여 주면 됩니다.
+
+`BookingCanceled` payload (이용자 취소)
+
+| 필드 | 결제대기 취소 | 확정 취소 |
+| --- | --- | --- |
+| `bookingUuid`, `userUuid` | 예약 값 | 예약 값 |
+| `cancelType` | `USER` | `USER` |
+| `paymentUuid` | null | 확정 결제(`confirmedPaymentUuid`) |
+| `refundAmount` | 0 | 위 3번 값(0 이상) |
+| `refundRate` | 0 | 위 2번 값(0~100, null 아님) |
+| `cancelRequestKey` | null | 환불이 있으면 `CANCEL:{bookingUuid}`, 0원이면 null |
+
+결제는 `refundAmount > 0`일 때만 `USER_CANCEL` 환불을 접수하고 `cancelRequestKey`(UNIQUE)로 같은 환불을 한 번만 받습니다. 결제대기 중 취소했는데 승인 중이던 결제가 나중에 성공하면 결제 확정 처리(BK-41)에서 `NOT_PAYABLE`로 전액 환불됩니다.
+
 ### 운영자 이용완료 (BK-27)
 
 `POST /api/v1/bookings/{bookingUuid}/complete` (운영자 계정만). 요청 본문은 없습니다.
@@ -138,9 +182,7 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 ### 결제·환불 이벤트
 
 - 결제는 `BOOKING_LIFECYCLE_TOPIC`에서 예약 신청·취소·확정 실패를 수신합니다. 새 결제 성공 이벤트는 별도 설정 없이 항상 봉투 v1(K-01)로 `nirvana.payment.payment-succeeded`에 발행합니다. 기존 outbox에 남은 평면 메시지는 `payment.events`로 발행하며 예약은 전환 기간 동안 두 토픽을 모두 읽습니다.
-- 두 스키마에 팀 DDL의 `outboxEvents`, `processedEvents`를 적용합니다. 기존 환경을 전환할 때는 예약 쓰기를 일시 중지하고
-  `db/migrations/V001__booking_payment_targets.sql`과 `db/migrations/V002__payment_approving_status.sql`을 순서대로 적용합니다.
-  마이그레이션 실행 계정에는 두 스키마의 테이블 접근 권한이 필요합니다.
+- 두 스키마에는 팀 DDL의 `outboxEvents`, `processedEvents`가 필요합니다. 결제 스키마에는 `paymentTargets`와 `APPROVING`을 허용하는 결제 거래 상태 정의가 필요합니다.
 - `BOOKING_PAYMENT_EVENTS_ENABLED=false`는 결제 이벤트 발행과 예약·결제 간 이벤트 수신을 끕니다.
 
 ### 가상계좌 발급
@@ -148,7 +190,20 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 - 결제 준비에서 `VIRTUAL_ACCOUNT`를 선택한 뒤, 프론트는 준비 응답의 `paymentExpiresAt`을 토스 결제창의 `virtualAccount.dueDate`로 넘깁니다. 결제창에서 돌아온 값은 기존 `POST /api/v1/payments/{paymentUuid}/confirm`에 보냅니다.
 - 토스 발급 결과와 예약 입금 기한이 일치하면 `WAITING_DEPOSIT`, 계좌 정보, Outbox 이벤트를 같은 트랜잭션에서 기록합니다. 예약 소유자는 승인 응답과 결제 상세에서 계좌 정보를 확인할 수 있습니다.
 - Outbox는 `VirtualAccountIssued`를 `nirvana.payment.virtual-account-issued`에 발행합니다. 메시지 키는 예약 UUID이며 본문에는 사용자·예약·결제 UUID, 금액, 입금 기한만 담습니다. 토픽 자동 생성이 꺼진 환경에서는 토픽을 미리 생성합니다.
-- 기존 결제 스키마에는 앱을 올리기 전에 `db/migrations/V003__virtual_account_secret.sql`을 적용합니다. 가상계좌 발급 테스트 환경에는 `PAYMENT_VIRTUAL_ACCOUNT_ENABLED=true`, `PAYMENT_ENCRYPTION_KEY`(Base64로 인코딩한 32바이트 키), 토스 테스트 시크릿을 설정합니다. 입금 웹훅과 미입금 취소 흐름을 연결하기 전까지 기본값은 `false`입니다.
+- 가상계좌를 사용하는 결제 스키마에는 `virtualAccounts.secret`과 `depositorName VARCHAR(100) NOT NULL`이 필요합니다. 가상계좌 발급 테스트 환경에는 `PAYMENT_VIRTUAL_ACCOUNT_ENABLED=true`, `PAYMENT_ENCRYPTION_KEY`(Base64로 인코딩한 32바이트 키), 토스 테스트 시크릿을 설정합니다. 입금 웹훅과 미입금 취소 흐름을 연결하기 전까지 기본값은 `false`입니다.
+
+### 입금 기한과 카드 환불 알림
+
+- 결제 스키마에는 `virtualAccounts.depositDueNotifiedAt DATETIME NULL`이 필요합니다. 1분마다 입금 대기 거래를 검사하고, 기한이 지나지 않았으며 30분 이내인 거래에 `VirtualAccountDepositDueSoon`을 한 번 기록합니다. 거래의 알림 처리 시각과 Outbox는 함께 커밋합니다.
+- 카드 취소 실행 또는 PG 재조회가 환불 성공을 확인하면 `RefundSucceeded`를 기록합니다. 토스가 요청 오류로 취소를 확정 거절하면 `RefundFailed`를 기록하고, 결과 불명이면 `UNKNOWN`으로 남겨 재조회합니다.
+- 토픽은 각각 `nirvana.payment.virtual-account-deposit-due-soon`, `nirvana.payment.refund-succeeded`, `nirvana.payment.refund-failed`이며 키는 예약 UUID입니다. 환불 payload에 계좌 정보와 PG 오류 코드는 포함하지 않습니다.
+
+### 가상계좌 환불 계좌
+
+- 결제 스키마의 `refundDetails`에는 `pgAttemptNo INT NOT NULL DEFAULT 0`이 필요하고, `accountNumber VARCHAR(255)`·`holderName VARCHAR(60)`은 NULL을 허용해야 합니다. 입금 완료된 가상계좌의 환불은 `WAITING_ACCOUNT`로 기록하고, 같은 트랜잭션에서 `RefundAccountRequested`를 Outbox에 저장합니다.
+- 예약 소유자가 `PUT /api/v1/payments/{paymentUuid}/refunds/{refundUuid}/account`로 은행 코드, 계좌번호, 예금주를 입력하면 환불이 `REQUESTED`로 바뀝니다. 계좌번호는 `PAYMENT_ENCRYPTION_KEY`로 암호화하며 API 응답·Kafka에는 계좌 정보를 포함하지 않습니다.
+- 토스가 계좌 오류를 확정하면 `WAITING_ACCOUNT`로 되돌리고 계좌 입력 이벤트를 재발행합니다. 수정된 계좌 제출 시에만 다음 PG 멱등 키를 사용합니다. 응답을 못 받은 경우 기존 키를 보존하고 토스 조회에서 기존 환불을 찾습니다.
+- `nirvana.payment.refund-account-requested` 토픽의 레코드 키는 예약 UUID입니다. 이 이벤트의 소비와 계좌번호 보관 기한 만료 처리는 후속 작업입니다.
   예약 outbox 발행기는 `OUTBOX_DISPATCH_ENABLED`로 제어합니다.
 - 카드 환불 실행과 재확인 작업은 `payment.refund.worker.enabled=true`로 활성화합니다.
 
@@ -221,12 +276,7 @@ payload 예시(봉투의 `payload` 칸):
 
 이용완료(BK-27)는 `endDate` 당일 KST 0시부터, 자동 이용완료(BK-43)는 `endDate` 다음 날 KST 0시 + 48시간부터 판단합니다. `endDate`가 NULL이면 `startDate` 기준입니다.
 
-`scheduleInventory.endDate` 컬럼이 없는 기존 DB에는 배포 전에 `db/migrations/V003__schedule_inventory_end_date.sql`을 적용합니다. local 프로필은 `ddl-auto: validate`라 컬럼이 없으면 앱이 뜨지 않습니다.
-
-```sql
-ALTER TABLE nirvana_booking.scheduleInventory
-    ADD COLUMN endDate DATE NULL COMMENT '회차 종료일(한국 날짜). NULL이면 시작일 기준으로 이용완료를 판단' AFTER startDate;
-```
+예약 스키마에는 `scheduleInventory.endDate`가 필요합니다. local 프로필은 `ddl-auto: validate`로 스키마를 확인합니다.
 
 ### Redis 좌석 선차감 (선택)
 
