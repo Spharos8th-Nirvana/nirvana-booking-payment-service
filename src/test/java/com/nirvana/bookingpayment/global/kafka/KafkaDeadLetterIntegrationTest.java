@@ -136,7 +136,7 @@ class KafkaDeadLetterIntegrationTest {
 	void 환불_접수가_거절되면_재시도_없이_결제_그룹_DLT로_가고_결제_대상은_그대로다() throws Exception {
 		var placed = bookingPlaced();
 		var bookingUuid = placed.payload().bookingUuid();
-		send(BOOKING_LIFECYCLE, bookingUuid.toString(), JSON.writeValueAsString(placed));
+		send(BOOKING_LIFECYCLE, bookingUuid.toString(), placed(placed));
 		await().atMost(Duration.ofSeconds(20)).until(() -> targetStatus(bookingUuid) != null);
 		var attempt = payments.prepare(bookingUuid, placed.payload().userUuid(), PaymentMethod.CARD, "dlt").transaction();
 
@@ -178,9 +178,16 @@ class KafkaDeadLetterIntegrationTest {
 			"amount", 80_000, "approvedAt", "2026-12-05T01:00:00Z"));
 	}
 
+	private static String placed(BookingPlaced event) {
+		var payload = event.payload();
+		return envelope(BookingPlaced.TYPE, Map.of("bookingUuid", payload.bookingUuid(), "userUuid", payload.userUuid(),
+			"amount", payload.amount(), "expiresAt", payload.expiresAt().toString(), "orderName", payload.orderName()));
+	}
+
 	private static String canceled(UUID bookingUuid, UUID paymentUuid) {
 		var payload = new LinkedHashMap<String, Object>();
 		payload.put("bookingUuid", bookingUuid);
+		payload.put("userUuid", UUID.randomUUID());
 		payload.put("cancelType", "OPERATOR");
 		payload.put("paymentUuid", paymentUuid);
 		payload.put("refundAmount", 20_000);

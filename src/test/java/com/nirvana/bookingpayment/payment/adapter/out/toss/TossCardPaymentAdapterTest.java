@@ -105,6 +105,48 @@ class TossCardPaymentAdapterTest {
 	}
 
 	@Test
+	void recoveryUsesOrderLookupWithApiKeyAndPaymentKeyLookupWithWindowKey() {
+		for (String secret : new String[] {"test_sk_sample", "test_gsk_sample"}) {
+			var builder = RestClient.builder();
+			var server = MockRestServiceServer.bindTo(builder).build();
+			var adapter = new TossCardPaymentAdapter(builder, secret);
+			var lookupPath = secret.startsWith("test_sk") ? "orders/test-order" : "test-payment";
+			server.expect(requestTo("https://api.tosspayments.com/v1/payments/" + lookupPath))
+				.andExpect(method(HttpMethod.GET))
+				.andRespond(withSuccess("""
+					{"paymentKey":"test-payment","orderId":"test-order","totalAmount":12500,
+					 "status":"DONE","approvedAt":"2026-12-03T12:00:00+09:00"}
+					""", MediaType.APPLICATION_JSON));
+
+			assertThat(adapter.findForRecovery("test-order", "test-payment").orElseThrow().status()).isEqualTo("DONE");
+			server.verify();
+		}
+	}
+
+	@Test
+	void cancelsAnUnfundedVirtualAccountWithoutARefundAccountOrPartialAmount() {
+		var builder = RestClient.builder();
+		var server = MockRestServiceServer.bindTo(builder).build();
+		var adapter = new TossCardPaymentAdapter(builder, "test_sk_sample");
+		server.expect(requestTo("https://api.tosspayments.com/v1/payments/test-payment/cancel"))
+			.andExpect(method(HttpMethod.POST))
+			.andExpect(header("Idempotency-Key", "VA-CANCEL:test-attempt"))
+			.andExpect(content().json("""
+				{"cancelReason":"Booking canceled before deposit"}
+				""", JsonCompareMode.STRICT))
+			.andRespond(withSuccess("""
+				{"paymentKey":"test-payment","orderId":"test-order","totalAmount":12500,
+				 "status":"CANCELED","approvedAt":null}
+				""", MediaType.APPLICATION_JSON));
+
+		var result = adapter.cancelUnfunded("test-payment", "VA-CANCEL:test-attempt");
+
+		assertThat(result.status()).isEqualTo("CANCELED");
+		assertThat(result.approvedAt()).isNull();
+		server.verify();
+	}
+
+	@Test
 	void findsApprovedPaymentByPaymentKeyWithPaymentWindowSecret() {
 		var builder = RestClient.builder();
 		var server = MockRestServiceServer.bindTo(builder).build();

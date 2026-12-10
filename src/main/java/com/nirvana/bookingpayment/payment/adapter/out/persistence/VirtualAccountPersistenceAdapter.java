@@ -1,5 +1,6 @@
 package com.nirvana.bookingpayment.payment.adapter.out.persistence;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
@@ -12,6 +13,7 @@ import com.nirvana.bookingpayment.payment.adapter.out.persistence.repository.Pay
 import com.nirvana.bookingpayment.payment.adapter.out.persistence.repository.VirtualAccountJpaRepository;
 import com.nirvana.bookingpayment.payment.application.port.out.VirtualAccountPort;
 import com.nirvana.bookingpayment.payment.domain.VirtualAccountDetails;
+import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
 import com.nirvana.bookingpayment.payment.domain.PaymentTransaction;
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionType;
 
@@ -23,6 +25,7 @@ class VirtualAccountPersistenceAdapter implements VirtualAccountPort {
 
 	private final PaymentTransactionJpaRepository payments;
 	private final VirtualAccountJpaRepository accounts;
+	private final Clock clock;
 
 	@Override
 	public void save(UUID paymentUuid, VirtualAccountDetails details, String encryptedSecret, LocalDateTime issuedAt) {
@@ -34,9 +37,12 @@ class VirtualAccountPersistenceAdapter implements VirtualAccountPort {
 	@Override
 	public Optional<VirtualAccountDetails> find(UUID paymentUuid, UUID userUuid) {
 		return payments.findByUuidAndTransactionType(paymentUuid.toString(), TransactionType.PAYMENT)
+			.filter(payment -> !payment.isCancellationRequested())
+			.filter(payment -> payment.toDomain().status() == TransactionStatus.WAITING_DEPOSIT)
 			.filter(payment -> payment.toDomain().userUuid().equals(userUuid))
 			.flatMap(payment -> accounts.findByPaymentId(payment.getId()))
-			.map(VirtualAccountJpaEntity::toDetails);
+			.map(VirtualAccountJpaEntity::toDetails)
+			.filter(account -> account.dueDate().isAfter(clock.instant()));
 	}
 
 	@Override

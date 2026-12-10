@@ -19,6 +19,7 @@ public class Booking {
 	private static final Duration PAYMENT_DEADLINE = Duration.ofHours(3);
 	private static final int MIN_HEADCOUNT = 1;
 	private static final String PHONE_SEPARATOR = "-";
+	private static final int PERCENT = 100;
 
 	private final Long id;
 	private final UUID uuid;
@@ -115,6 +116,11 @@ public class Booking {
 		return adultCount + youthCount;
 	}
 
+	// 예약 금액에 환불률(%)을 곱한 환불 금액이다. 원 미만은 버려 결제 금액보다 많이 돌려주지 않는다. (BK-13)
+	public int calculateRefundAmount(int refundRate) {
+		return Math.toIntExact((long)totalPrice * refundRate / PERCENT);
+	}
+
 	// 결제대기이고 기한 전이어야 결제할 수 있다. 기한은 연장하지 않는다. (BK-12)
 	public void validatePayable(LocalDateTime at) {
 		if (status != BookingStatus.PENDING_PAYMENT) {
@@ -123,6 +129,11 @@ public class Booking {
 		if (!at.isBefore(expiresAt)) {
 			throw new BusinessException(ErrorCode.BOOKING_PAYMENT_EXPIRED);
 		}
+	}
+
+	// 결제대기인데 기한이 지났는지 본다. 기한 시각부터는 결제할 수 없으므로 만료 대상이다. (BK-42)
+	public boolean isPaymentOverdue(LocalDateTime at) {
+		return status == BookingStatus.PENDING_PAYMENT && !at.isBefore(expiresAt);
 	}
 
 	// 결제 금액이 예약 금액과 같은지 본다. 다르면 확정하지 않는다. (BK-41 ②)
