@@ -73,4 +73,10 @@ public class RefundDetailJpaEntity {
 		this.encryptedAccountNumber = encryptedAccountNumber;
 		this.holderName = holderName;
 	}
+
+	// 환불 완료 30일 뒤 계좌번호와 예금주를 지운다. 은행 코드는 개인을 특정하지 않아 남긴다. (REF-08)
+	public void eraseRefundAccount() {
+		this.encryptedAccountNumber = null;
+		this.holderName = null;
+	}
 }

@@ -19,6 +19,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -63,6 +64,7 @@ import com.nirvana.bookingpayment.payment.application.port.out.CancelUnfundedVir
 import com.nirvana.bookingpayment.payment.application.port.in.IssueVirtualAccountUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.PublishPaymentEventUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.RecordDepositReminderUseCase;
+import com.nirvana.bookingpayment.payment.application.port.in.PurgeRefundAccountsUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.SubmitRefundAccountUseCase;
 import com.nirvana.bookingpayment.payment.application.port.out.CardRefundReconciliationPort;
 import com.nirvana.bookingpayment.payment.application.port.out.ConfirmCardPaymentPort;
@@ -113,7 +115,7 @@ import tools.jackson.databind.json.JsonMapper;
 	HandleBookingRefundEventService.class, RecoverPaymentApprovalsService.class, PaymentApprovalRecoveryTransactions.class,
 	AdminRefundQueryService.class, AdminRefundRecoveryService.class, ExecuteCardRefundService.class,
 	RequestCardRefundService.class, ReconcileCardRefundService.class, RecordDepositReminderService.class,
-	SubmitRefundAccountService.class})
+	SubmitRefundAccountService.class, PurgeRefundAccountsService.class})
 class CardApprovalTransactionTest {
 
 	private static final UUID USER_UUID = UUID.randomUUID();
@@ -168,6 +170,9 @@ class CardApprovalTransactionTest {
 
 	@Autowired
 	private SubmitRefundAccountUseCase refundAccounts;
+
+	@Autowired
+	private PurgeRefundAccountsUseCase refundAccountPurges;
 
 	@Autowired
 	private CardRefundReconciliationPort reconciliation;
@@ -635,6 +640,42 @@ class CardApprovalTransactionTest {
 		assertThatThrownBy(() -> refundAccounts.submit(original.uuid(), refundUuid, USER_UUID, "20", "1234", "test"))
 			.isInstanceOfSatisfying(BusinessException.class,
 				error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.REFUND_STATUS_CONFLICT));
+	}
+
+	@Test
+	void purgesOnlyTheAccountsOfRefundsSucceededThirtyDaysAgo() {
+		var original = settledVirtualAccount();
+		var expired = refundWithAccount(original, "purge-expired", "SUCCEEDED", 31);
+		var recent = refundWithAccount(original, "purge-recent", "SUCCEEDED", 29);
+		var failed = refundWithAccount(original, "purge-failed", "FAILED", 31);
+
+		assertThat(refundAccountPurges.purgeNextBatch()).isOne();
+		assertThat(refundAccountPurges.purgeNextBatch()).isZero();
+
+		assertThat(refundAccount(expired)).containsEntry("bankCode", "20").containsEntry("accountNumber", null)
+			.containsEntry("holderName", null);
+		assertThat(refundAccount(recent).get("accountNumber")).asString().startsWith("v1:");
+		assertThat(refundAccount(recent)).containsEntry("holderName", "테스트");
+		assertThat(refundAccount(failed).get("accountNumber")).asString().startsWith("v1:");
+		assertThat(refundStatus(expired)).isEqualTo("SUCCEEDED");
+	}
+
+	private UUID refundWithAccount(PaymentTransaction original, String key, String status, int completedDaysAgo) {
+		var command = new RequestCardRefundUseCase.Command(original.uuid(), 1000, RefundType.USER_CANCEL, key, 80);
+		var refundUuid = requestRefund.requestForBooking(original.bookingUuid(), command).refundUuid();
+		refundAccounts.submit(original.uuid(), refundUuid, USER_UUID, "20", "001234", "테스트");
+		jdbc.update("update nirvana_payment.paymentTransactions set status=?, updatedAt=? where uuid=?", status,
+			LocalDateTime.now(ZoneOffset.UTC).minusDays(completedDaysAgo), refundUuid.toString());
+		return refundUuid;
+	}
+
+	private Map<String, Object> refundAccount(UUID refundUuid) {
+		return jdbc.queryForMap("""
+			select d.bankCode as "bankCode", d.accountNumber as "accountNumber", d.holderName as "holderName"
+			from nirvana_payment.refundDetails d
+			join nirvana_payment.paymentTransactions r on r.id = d.refundTransactionId
+			where r.uuid = ?
+			""", refundUuid.toString());
 	}
 
 	private PaymentTransaction settledVirtualAccount() {
