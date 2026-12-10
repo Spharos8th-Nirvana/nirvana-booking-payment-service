@@ -81,6 +81,7 @@ class BookingCancelServiceTest {
 	void 결제대기_예약을_취소하면_좌석_이력을_남기고_결제가_없어_환불_0과_결제_UUID_null을_담는다() {
 		Booking booking = booking(BookingStatus.PENDING_PAYMENT, null);
 		givenLocked(booking);
+		givenStartDate(KOREA_TODAY.plusDays(30));
 
 		BookingCancellation result = service.cancelBooking(BOOKING_UUID, USER_UUID, REASON);
 
@@ -95,6 +96,20 @@ class BookingCancelServiceTest {
 		assertThat(history.getValue().getChangeReason()).isEqualTo(REASON);
 		verify(confirmationPort).releaseSeats(SCHEDULE_UUID, HEADCOUNT);
 		verify(seatHoldPort).release(SCHEDULE_UUID, HEADCOUNT);
+		verify(outboxEventRecorder).record("BOOKING", BOOKING_UUID, "BookingCanceled",
+			new BookingCanceledPayload(BOOKING_UUID, USER_UUID, CancelType.USER, null, 0, 0, null, TEMPLE_UUID,
+				PROGRAM_TITLE, KOREA_TODAY.plusDays(30)));
+	}
+
+	@Test
+	void 결제대기_예약의_회차_재고가_없으면_startDate만_null로_담고_취소한다() {
+		Booking booking = booking(BookingStatus.PENDING_PAYMENT, null);
+		givenLocked(booking);
+		when(loadScheduleInventoryPort.findByScheduleUuid(SCHEDULE_UUID)).thenReturn(Optional.empty());
+
+		service.cancelBooking(BOOKING_UUID, USER_UUID, REASON);
+
+		assertThat(booking.getStatus()).isEqualTo(BookingStatus.CANCELED);
 		verify(outboxEventRecorder).record("BOOKING", BOOKING_UUID, "BookingCanceled",
 			new BookingCanceledPayload(BOOKING_UUID, USER_UUID, CancelType.USER, null, 0, 0, null, TEMPLE_UUID,
 				PROGRAM_TITLE, null));

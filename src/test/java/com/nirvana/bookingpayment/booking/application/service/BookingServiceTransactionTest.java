@@ -297,6 +297,54 @@ class BookingServiceTransactionTest {
 	}
 
 	@Test
+	void BookingConfirmed에_기존_필드와_사찰_프로그램명_체험일을_담는다() {
+		var booking = service.createBooking(command("confirm-payload", List.of(requiredTermsUuid)));
+		var paymentUuid = UUID.randomUUID();
+
+		confirmations.confirm(new ConfirmBookingPaymentUseCase.Command(UUID.randomUUID(), booking.getUuid(),
+			paymentUuid, booking.getTotalPrice(), booking.getExpiresAt().minusSeconds(1)));
+
+		Map<String, Object> payload = payloadOf("BookingConfirmed");
+		assertThat(payload).containsOnlyKeys("bookingUuid", "paymentUuid", "userUuid", "templeUuid", "programTitle",
+			"startDate");
+		assertThat(payload.get("bookingUuid")).isEqualTo(booking.getUuid().toString());
+		assertThat(payload.get("paymentUuid")).isEqualTo(paymentUuid.toString());
+		assertThat(payload.get("userUuid")).isEqualTo(USER_UUID.toString());
+		assertThat(payload.get("templeUuid")).isEqualTo(TEMPLE_UUID.toString());
+		assertThat(payload.get("programTitle")).isEqualTo("주말 템플스테이");
+		assertThat((String)payload.get("startDate")).matches("\\d{4}-\\d{2}-\\d{2}")
+			.isEqualTo(inventoryStartDate().toString());
+	}
+
+	@Test
+	void 회차_재고가_없어도_확정하고_BookingConfirmed의_startDate만_null이다() {
+		var booking = service.createBooking(command("confirm-no-inventory", List.of(requiredTermsUuid)));
+		jdbc.update("DELETE FROM scheduleInventory WHERE scheduleUuid = ?", SCHEDULE_UUID.toString());
+
+		confirmations.confirm(new ConfirmBookingPaymentUseCase.Command(UUID.randomUUID(), booking.getUuid(),
+			UUID.randomUUID(), booking.getTotalPrice(), booking.getExpiresAt().minusSeconds(1)));
+
+		var stored = bookingRepository.findByUuidAndUserUuid(booking.getUuid(), USER_UUID).orElseThrow();
+		assertThat(stored.getStatus()).isEqualTo(BookingStatus.CONFIRMED);
+		assertThat(payloadOf("BookingConfirmed")).containsEntry("startDate", null)
+			.containsEntry("templeUuid", TEMPLE_UUID.toString()).containsEntry("programTitle", "주말 템플스테이");
+	}
+
+	@Test
+	void 늦은_승인으로_만료한_BookingCanceled에_사찰_프로그램명_체험일을_담고_환불은_0이다() {
+		var booking = service.createBooking(command("late-payload", List.of(requiredTermsUuid)));
+
+		confirmations.confirm(new ConfirmBookingPaymentUseCase.Command(UUID.randomUUID(), booking.getUuid(),
+			UUID.randomUUID(), booking.getTotalPrice(), booking.getExpiresAt()));
+
+		assertThat(payloadOf("BookingCanceled")).containsEntry("cancelType", "EXPIRED")
+			.containsEntry("paymentUuid", null).containsEntry("refundAmount", 0).containsEntry("refundRate", 0)
+			.containsEntry("cancelRequestKey", null).containsEntry("templeUuid", TEMPLE_UUID.toString())
+			.containsEntry("programTitle", "주말 템플스테이")
+			.containsEntry("startDate", inventoryStartDate().toString());
+	}
+
+	@Test
 	void 기한_만료로_좌석을_반환하면_커밋_뒤_Redis에도_한_번_되돌린다() {
 		var booking = service.createBooking(command("late-redis", List.of(requiredTermsUuid)));
 		var event = new ConfirmBookingPaymentUseCase.Command(UUID.randomUUID(), booking.getUuid(),
@@ -339,6 +387,17 @@ class BookingServiceTransactionTest {
 		assertThat(historyRepository.count()).isEqualTo(1);
 		assertThat(outboxCount()).isEqualTo(1);
 		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM processedEvents", Integer.class)).isZero();
+	}
+
+	@SuppressWarnings("unchecked")
+	private Map<String, Object> payloadOf(String eventType) {
+		String json = jdbc.queryForObject("SELECT payload FROM outboxEvents WHERE eventType = ?", String.class,
+			eventType);
+		return (Map<String, Object>)jsonMapper.readValue(json, Map.class).get("payload");
+	}
+
+	private LocalDate inventoryStartDate() {
+		return inventoryRepository.findByScheduleUuid(SCHEDULE_UUID).orElseThrow().getStartDate();
 	}
 
 	private int outboxCount() {

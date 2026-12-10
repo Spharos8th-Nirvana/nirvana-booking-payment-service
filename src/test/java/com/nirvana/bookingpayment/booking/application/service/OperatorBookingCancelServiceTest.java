@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.time.LocalDate;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -48,6 +49,7 @@ class OperatorBookingCancelServiceTest {
 	private static final UUID SCHEDULE_UUID = UUID.randomUUID();
 	private static final UUID PAYMENT_UUID = UUID.randomUUID();
 	private static final String PROGRAM_TITLE = "주말 템플스테이";
+	private static final LocalDate START_DATE = LocalDate.of(2027, 1, 5);
 	private static final int TOTAL_PRICE = 80_001;
 	private static final int HEADCOUNT = 2;
 	private static final String REASON = "사찰 사정으로 운영이 어렵습니다";
@@ -78,6 +80,7 @@ class OperatorBookingCancelServiceTest {
 		Booking booking = booking(BookingStatus.CONFIRMED, PAYMENT_UUID);
 		givenBooking(booking);
 		givenPermission(true);
+		givenStartDate();
 
 		BookingCancellation result = service.cancelBooking(BOOKING_UUID, OPERATOR_UUID, REASON);
 
@@ -94,6 +97,21 @@ class OperatorBookingCancelServiceTest {
 		verify(seatHoldPort).release(SCHEDULE_UUID, HEADCOUNT);
 		verify(outboxEventRecorder).record("BOOKING", BOOKING_UUID, "BookingCanceled",
 			new BookingCanceledPayload(BOOKING_UUID, USER_UUID, CancelType.OPERATOR, PAYMENT_UUID, TOTAL_PRICE, 100,
+				"CANCEL:" + BOOKING_UUID, TEMPLE_UUID, PROGRAM_TITLE, START_DATE));
+	}
+
+	@Test
+	void 회차_재고가_없으면_startDate만_null로_담고_취소한다() {
+		Booking booking = booking(BookingStatus.CONFIRMED, PAYMENT_UUID);
+		givenBooking(booking);
+		givenPermission(true);
+		when(loadBookingPort.findScheduleStartDate(SCHEDULE_UUID)).thenReturn(Optional.empty());
+
+		service.cancelBooking(BOOKING_UUID, OPERATOR_UUID, REASON);
+
+		assertThat(booking.getStatus()).isEqualTo(BookingStatus.CANCELED);
+		verify(outboxEventRecorder).record("BOOKING", BOOKING_UUID, "BookingCanceled",
+			new BookingCanceledPayload(BOOKING_UUID, USER_UUID, CancelType.OPERATOR, PAYMENT_UUID, TOTAL_PRICE, 100,
 				"CANCEL:" + BOOKING_UUID, TEMPLE_UUID, PROGRAM_TITLE, null));
 	}
 
@@ -102,6 +120,7 @@ class OperatorBookingCancelServiceTest {
 		Booking booking = booking(BookingStatus.PENDING_PAYMENT, null);
 		givenBooking(booking);
 		givenPermission(true);
+		givenStartDate();
 
 		BookingCancellation result = service.cancelBooking(BOOKING_UUID, OPERATOR_UUID, REASON);
 
@@ -109,7 +128,7 @@ class OperatorBookingCancelServiceTest {
 		verify(confirmationPort).releaseSeats(SCHEDULE_UUID, HEADCOUNT);
 		verify(outboxEventRecorder).record("BOOKING", BOOKING_UUID, "BookingCanceled",
 			new BookingCanceledPayload(BOOKING_UUID, USER_UUID, CancelType.OPERATOR, null, 0, 0, null, TEMPLE_UUID,
-				PROGRAM_TITLE, null));
+				PROGRAM_TITLE, START_DATE));
 	}
 
 	@Test
@@ -159,6 +178,10 @@ class OperatorBookingCancelServiceTest {
 	private void givenBooking(Booking booking) {
 		when(loadBookingPort.findBooking(BOOKING_UUID)).thenReturn(Optional.of(booking));
 		when(loadBookingPort.findLockedBooking(BOOKING_UUID)).thenReturn(Optional.of(booking));
+	}
+
+	private void givenStartDate() {
+		when(loadBookingPort.findScheduleStartDate(SCHEDULE_UUID)).thenReturn(Optional.of(START_DATE));
 	}
 
 	private void givenPermission(boolean allowed) {
