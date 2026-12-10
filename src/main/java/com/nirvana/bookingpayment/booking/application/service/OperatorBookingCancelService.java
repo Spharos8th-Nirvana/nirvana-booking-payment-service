@@ -1,5 +1,6 @@
 package com.nirvana.bookingpayment.booking.application.service;
 
+import java.time.LocalDate;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
@@ -52,7 +53,8 @@ class OperatorBookingCancelService implements CancelBookingByOperatorUseCase {
 	private BookingCancellation cancelLocked(UUID bookingUuid, UUID operatorUuid, String cancelReason) {
 		Booking booking = loadBookingPort.findLockedBooking(bookingUuid)
 			.orElseThrow(() -> new BusinessException(ErrorCode.BOOKING_NOT_FOUND));
-		BookingCanceledPayload event = BookingCanceledPayload.operatorCanceled(booking);
+		LocalDate startDate = loadBookingPort.findScheduleStartDate(booking.getScheduleUuid()).orElse(null);
+		BookingCanceledPayload event = BookingCanceledPayload.operatorCanceled(booking, startDate);
 		bookingCanceler.cancel(booking, UpdateByType.OPERATOR, operatorUuid, cancelReason, event);
 		return new BookingCancellation(booking.getUuid(), booking.getStatus(), event.refundRate(),
 			event.refundAmount());

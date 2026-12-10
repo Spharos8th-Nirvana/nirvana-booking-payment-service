@@ -134,6 +134,9 @@ class OperatorBookingCancelTransactionTest {
 		expected.put("refundAmount", 80_000);
 		expected.put("refundRate", 100);
 		expected.put("cancelRequestKey", "CANCEL:" + booking.getUuid());
+		expected.put("templeUuid", booking.getTempleUuid().toString());
+		expected.put("programTitle", "주말 템플스테이");
+		expected.put("startDate", START_DATE.toString());
 		assertThat((Map<String, Object>)envelope.get("payload")).containsExactlyInAnyOrderEntriesOf(expected);
 		verify(seatHoldPort).release(SCHEDULE_UUID, 2);
 	}

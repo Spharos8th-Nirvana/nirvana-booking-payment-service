@@ -1,10 +1,12 @@
 package com.nirvana.bookingpayment.booking.application.service;
 
+import java.time.LocalDate;
 import java.util.UUID;
 
 import org.springframework.stereotype.Component;
 
 import com.nirvana.bookingpayment.booking.application.port.out.BookingPaymentConfirmationPort;
+import com.nirvana.bookingpayment.booking.application.port.out.LoadBookingPort;
 import com.nirvana.bookingpayment.booking.application.port.out.SaveBookingPort;
 import com.nirvana.bookingpayment.booking.domain.model.Booking;
 import com.nirvana.bookingpayment.booking.domain.model.BookingStatusHistory;
@@ -21,13 +23,15 @@ class BookingCanceler {
 	private static final String EXPIRED_REASON = "결제 기한 만료";
 
 	private final BookingPaymentConfirmationPort confirmations;
+	private final LoadBookingPort loadBookingPort;
 	private final SaveBookingPort bookings;
 	private final SeatHoldReleaser seatHoldReleaser;
 	private final OutboxEventRecorder outboxEventRecorder;
 
 	// 결제대기 예약을 기한 만료로 취소한다. 늦은 승인과 만료 배치가 쓴다. (BK-41, BK-42)
 	void expire(Booking booking) {
-		cancel(booking, UpdateByType.SYSTEM, null, EXPIRED_REASON, BookingCanceledPayload.expired(booking));
+		LocalDate startDate = loadBookingPort.findScheduleStartDate(booking.getScheduleUuid()).orElse(null);
+		cancel(booking, UpdateByType.SYSTEM, null, EXPIRED_REASON, BookingCanceledPayload.expired(booking, startDate));
 	}
 
 	// 잠근 예약을 호출하는 쪽 트랜잭션 안에서 취소한다. Redis 좌석은 커밋 뒤에 돌려준다.
