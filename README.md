@@ -96,6 +96,16 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 | `BOOKING_LIFECYCLE_TOPIC` | `nirvana.booking.booking-lifecycle` | 예약 상태 이벤트 토픽. 메시지 키는 예약 UUID(`aggregateUuid`) |
 | `OUTBOX_DISPATCH_ENABLED` | `true` | `false`면 발행기를 만들지 않아 Kafka에 접속하지 않습니다. 이벤트는 `PENDING`으로 쌓입니다 |
 
+`BookingConfirmed`·`BookingCanceled` payload에는 알림 문구용 선택 필드 세 개가 붙습니다. 키는 항상 있고, 값이 없으면 `null`입니다(K-19). `schemaVersion`은 1 그대로입니다. (BK-44)
+
+| 필드 | 값 |
+| --- | --- |
+| `templeUuid` | 예약의 사찰 UUID |
+| `programTitle` | 예약할 때 저장한 프로그램 이름 |
+| `startDate` | 체험일(`scheduleInventory.startDate`, 한국 날짜 `yyyy-MM-dd`). 회차 재고가 없으면 `null`이고 이벤트는 그대로 기록합니다 |
+
+`BookingConfirmed` payload: `bookingUuid`, `paymentUuid`, `userUuid`, `templeUuid`, `programTitle`, `startDate`.
+
 ### 자동 이용완료 (BookingCompleted)
 
 하루 한 번 배치가 회차 종료일 다음 날 0시(한국 시간)부터 48시간이 지난 `CONFIRMED` 예약을 `COMPLETED`로 바꿉니다. 종료일은 `scheduleInventory.endDate`(한국 날짜)이고, 없으면 시작일(`startDate`)입니다. 정확히 48시간이 된 예약부터 대상이라, 매일 00:10 배치에서는 종료일 3일 뒤에 처리됩니다(예: 12월 6일 종료 → 12월 9일 00:10). 예약마다 따로 트랜잭션을 열어 행을 잠그고, 아직 `CONFIRMED`일 때만 상태 이력(`SYSTEM`)과 `BookingCompleted` 아웃박스 이벤트를 함께 저장합니다. 서버가 여러 대이거나 다시 돌려도 예약 하나는 한 번만 완료됩니다. 한 건이 실패하면 그 예약만 롤백되고 다음 실행에 다시 처리합니다. (BK-43, 발행 이벤트 3)
@@ -115,7 +125,7 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 4. `NONE`이거나 3번의 유예가 지났으면 예약마다 따로 트랜잭션을 열어 행을 잠그고, 아직 기한이 지난 `PENDING_PAYMENT`일 때만 `CANCELED`로 바꿉니다. 좌석 반환(`reservedCount` − 인원), 상태 이력(`SYSTEM`, "결제 기한 만료"), `BookingCanceled` 아웃박스 이벤트를 함께 저장하고, 커밋 뒤 Redis 남은 좌석에도 돌려줍니다. 늦은 승인 만료(BK-41)와 같은 코드를 씁니다.
 5. 그사이 확정·취소됐으면 아무것도 하지 않습니다. 한 건이 실패하면 그 예약만 롤백되고 다음 실행에 다시 봅니다.
 
-`BookingCanceled` payload: `bookingUuid`, `userUuid`, `cancelType`(`EXPIRED`), `paymentUuid`(null), `refundAmount`(0), `refundRate`(0), `cancelRequestKey`(null). 결제는 이 이벤트로 결제 대상을 닫고 남은 `READY` 거래를 만료합니다.
+`BookingCanceled` payload: `bookingUuid`, `userUuid`, `cancelType`(`EXPIRED`), `paymentUuid`(null), `refundAmount`(0), `refundRate`(0), `cancelRequestKey`(null), `templeUuid`, `programTitle`, `startDate`. 결제는 이 이벤트로 결제 대상을 닫고 남은 `READY` 거래를 만료합니다.
 
 | 환경변수 | 기본값 | 설명 |
 | --- | --- | --- |
@@ -146,6 +156,7 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 | `refundAmount` | 0 | 위 3번 값(0 이상) |
 | `refundRate` | 0 | 위 2번 값(0~100, null 아님) |
 | `cancelRequestKey` | null | 환불이 있으면 `CANCEL:{bookingUuid}`, 0원이면 null |
+| `templeUuid`, `programTitle`, `startDate` | 예약·회차 값 | 예약·회차 값 |
 
 결제는 `refundAmount > 0`일 때만 `USER_CANCEL` 환불을 접수하고 `cancelRequestKey`(UNIQUE)로 같은 환불을 한 번만 받습니다. 결제대기 중 취소했는데 승인 중이던 결제가 나중에 성공하면 결제 확정 처리(BK-41)에서 `NOT_PAYABLE`로 전액 환불됩니다.
 
@@ -167,6 +178,7 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 | `refundAmount` | 0 | 예약 금액(`totalPrice`) |
 | `refundRate` | 0 | 100 |
 | `cancelRequestKey` | null | `CANCEL:{bookingUuid}` |
+| `templeUuid`, `programTitle`, `startDate` | 예약·회차 값 | 예약·회차 값 |
 
 결제는 `refundAmount > 0`일 때 `OPERATOR_CANCEL` 환불을 접수합니다.
 
