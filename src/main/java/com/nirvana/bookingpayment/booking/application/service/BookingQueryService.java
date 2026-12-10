@@ -15,11 +15,14 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.nirvana.bookingpayment.booking.application.port.in.AdminBookingSearchCondition;
+import com.nirvana.bookingpayment.booking.application.port.in.AdminBookingSummary;
 import com.nirvana.bookingpayment.booking.application.port.in.BookingDetail;
 import com.nirvana.bookingpayment.booking.application.port.in.BookingResult;
 import com.nirvana.bookingpayment.booking.application.port.in.BookingSummary;
 import com.nirvana.bookingpayment.booking.application.port.in.GetBookingDetailUseCase;
 import com.nirvana.bookingpayment.booking.application.port.in.GetBookingUseCase;
+import com.nirvana.bookingpayment.booking.application.port.in.ListAdminBookingsUseCase;
 import com.nirvana.bookingpayment.booking.application.port.in.ListMyBookingsUseCase;
 import com.nirvana.bookingpayment.booking.application.port.out.LoadBookingPort;
 import com.nirvana.bookingpayment.booking.application.port.out.LoadSaleReferencePort;
@@ -37,10 +40,12 @@ import lombok.RequiredArgsConstructor;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
-// 사용자 본인 예약 조회. 남의 예약은 존재 여부를 숨기려고 없는 예약과 같은 404로 답한다. (BK-09, BK-10, BK-11)
+// 본인 예약 조회와 관리자 전체 예약 조회. 남의 예약은 존재 여부를 숨기려고 없는 예약과 같은 404로 답한다.
+// (BK-09, BK-10, BK-11, BK-31)
 @Service
 @RequiredArgsConstructor
-public class BookingQueryService implements GetBookingUseCase, ListMyBookingsUseCase, GetBookingDetailUseCase {
+public class BookingQueryService
+	implements GetBookingUseCase, ListMyBookingsUseCase, GetBookingDetailUseCase, ListAdminBookingsUseCase {
 
 	private static final TypeReference<List<RefundRule>> REFUND_RULES = new TypeReference<>() {
 	};
@@ -66,6 +71,17 @@ public class BookingQueryService implements GetBookingUseCase, ListMyBookingsUse
 		Map<UUID, String> templeNames = mapTempleNames(collect(bookings, Booking::getTempleUuid));
 		Map<UUID, LocalDate> startDates = mapStartDates(collect(bookings, Booking::getScheduleUuid));
 		return bookings.map(booking -> BookingSummary.of(booking, templeNames.get(booking.getTempleUuid()),
+			startDates.get(booking.getScheduleUuid())));
+	}
+
+	// 조건에 맞는 전체 예약을 한 페이지 읽고, 사찰명·체험 날짜는 내 예약 내역과 같이 묶어 읽어 채운다. (BK-31)
+	@Override
+	@Transactional(readOnly = true)
+	public Page<AdminBookingSummary> listBookings(AdminBookingSearchCondition condition, Pageable pageable) {
+		Page<Booking> bookings = loadBookingPort.searchBookings(condition, pageable);
+		Map<UUID, String> templeNames = mapTempleNames(collect(bookings, Booking::getTempleUuid));
+		Map<UUID, LocalDate> startDates = mapStartDates(collect(bookings, Booking::getScheduleUuid));
+		return bookings.map(booking -> AdminBookingSummary.of(booking, templeNames.get(booking.getTempleUuid()),
 			startDates.get(booking.getScheduleUuid())));
 	}
 
