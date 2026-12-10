@@ -33,11 +33,13 @@ Config Server는 쓰지 않는다(게이트웨이는 `spring.cloud.config.enable
 | `build-all.sh` | 서비스 레포를 `$LOCAL_STACK`에 받고(없을 때) 6개 jar를 만든다. GitHub Packages는 `gh` 토큰을 그때만 쓴다 |
 | `setup.sh` | 처음 한 번: 비밀값 생성 → 컨테이너 → 팀 DDL·계정 → 첫 기동(Hibernate update로 빠진 칸 보충) → `sql/schema-fixes.sql` → 시드 |
 | `start.sh` / `stop.sh` | 서비스 기동(Eureka → 인증·회원·프로그램·예약 → 게이트웨이, 헬스 확인) / 중지. `ONLY="booking"`으로 일부만, `EXTRA_BOOKING_ARGS="..."`로 설정 실험 |
-| `seed.sh`, `seed/generate-seed.py` | 시험 사용자(기본 2만 명), 사찰 20·프로그램 100·회차 500(정원 10만), 환불 규정, 공통 약관 |
+| `seed.sh`, `seed/generate-seed.py` | 시험 사용자(기본 2만 명), 사찰 20·프로그램 100·회차 500(정원 10만), 환불 규정, 공통 약관. `SEED_SCALE=large`면 조회 전용 큰 카탈로그 |
 | `reset.sh` | 측정으로 생긴 예약·결제 데이터 삭제, 좌석 0, Redis 비움 (시드는 남김) |
 | `sql/schema-fixes.sql` | 팀 DDL(11/23)에 없는 enum 값 보정(결제 거래 상태, 계정 `PENDING_REGISTRATION`) |
 | `run-night.sh` | 밤 측정 한 번에: 재기동 → 데우기 → 계단 → 2만 명 → (선택) #165 → 정리 |
+| `run-browse.sh` | 조회 전용 측정 한 번에: 재기동(느린 쿼리 로그) → 큰 카탈로그 → EXPLAIN → 데우기 → 초당 요청 수 계단 → 쿼리 요약 |
 | `../k6/full-flow.js` | k6 전체 흐름 스크립트 |
+| `../k6/browse-only.js` | k6 조회 전용 스크립트 (로그인 없음, 도착률 고정) |
 
 `$LOCAL_STACK/start.sh`, `stop.sh`, `build-all.sh`는 이 폴더의 스크립트를 부르는 얇은 래퍼다.
 
@@ -136,6 +138,95 @@ Redis 연결·초당 명령, MySQL Threads_connected/running·행 잠금 대기.
 **노트북 보호**: 여유 메모리 1GB 미만 또는 k6 메모리 4GB 초과가 30초 이어지면 k6를 멈추고 "노트북 한계로 중단"으로 적는다(서비스 한계와 구분).
 
 결과: `$LOCAL_STACK/results/night-<시각>/report.md`(단계 표, 멈춘 이유, 수 확인), `stage-*-summary.json`, `stage-*-k6.txt`, `metrics.csv`, `docker-stats.csv`, `run.log`.
+
+## 조회 전용 측정 (`run-browse.sh`)
+
+**목적**: 12/10 측정에서 홈 목록 p95 약 20ms·상세 약 40ms로 병목이 아니었지만, 데이터가 사찰 20·프로그램 100뿐이고 요청이 초당 약 7건,
+검색·필터를 안 써서 근거가 약했다. 데이터를 키우고 쉬는 시간 없이 초당 요청 수를 올려 프로그램 서비스 조회의 처리량 한계와 p95가 꺾이는 지점을 찾는다.
+
+### 데이터 (`SEED_SCALE=large seed.sh`)
+
+| 항목 | 값 |
+| --- | --- |
+| 규모 | 사찰 1,000 · 프로그램 약 1만(사찰마다 5~15개) · 회차 약 10만(프로그램마다 10개, 매주) + 환불 규정 1,000. 작은 시드(20·100·500)와 같이 있다 |
+| 섞은 것 | 지역 17개(경북·경남·전남·강원 많게), 사찰 상태 ACTIVE 80%·INACTIVE 10%·PREPARING 5%·CLOSED 5%, 유형 5개(TEMPLE_STAY 40% 등), 프로그램 SUSPENDED 15%·관리자 정지 3%·외국어 20%·종료일 지난 것 5%, 회차 ACTIVE 85%·SUSPENDED 10%·INACTIVE 5%, 입실일 오늘-30일 ~ +4개월 |
+| 이름 | "지리산 정혜사", "정혜사 가을 걷기 명상"처럼 산 이름·사찰명·계절·체험 이름을 조합 (검색어가 실제로 맞고 안 맞게) |
+| UUID | 사찰 `1a000000-`, 환불 규정 `1b000000-`, 프로그램 `1c000000-`, 회차 `1d000000-` |
+| 시간·용량 | SQL 생성 1초 미만, 넣기 약 3초. `nirvana_program` 약 42MB, `nirvana_temple` 약 1.3MB |
+| 지우기 | `SEED_SCALE=large DROP_LARGE=true perf/full-stack/seed.sh` |
+
+**outbox 이벤트는 만들지 않는다.** 이벤트 약 11만 건(회차 10만)을 보내면 프로그램 발행기(1초마다)와 예약 소비자가 수십 분 동안 바빠져
+조회 측정에 섞이고, 예약 사본은 조회 측정에 필요 없다(남은 자리 API는 사본이 없으면 빈 목록 200). 대신 이 프로그램은 **예약할 수 없다.**
+홈 목록 앞쪽(최근 등록 순)을 차지하므로 `run-night.sh`는 큰 카탈로그가 있으면 시작하지 않는다. 전체 흐름 측정 전에 지운다.
+
+### 시나리오 (`perf/k6/browse-only.js`)
+
+로그인 없이(모두 `@PublicAccess` + 게이트웨이 공개 경로) 게이트웨이로 보낸다. **반복 1번 = 요청 1개**라 도착률이 곧 초당 요청 수다.
+요청 종류는 아래 순서로 돌아가며 고른다(같은 비율). 상세에 쓸 프로그램은 setup에서 목록 5페이지(500개)를 모은다.
+
+| 순서(`step`) | 호출 | 근거 |
+| --- | --- | --- |
+| `home_programs` | `GET /api/v1/programs?size=100` | 프론트 `getPrograms()` (홈·프로그램 목록) |
+| `home_temples` | `GET /api/v1/temples?sort=NAME_ASC&size=100` | 프론트 `getTemples()` |
+| `search` | `GET /api/v1/programs?size=100&` + keyword·region·category·date·languageSupport·minPrice/maxPrice 중 1~3개 무작위 | `ProgramSearchRequest` (서버 검색) |
+| `temple_search` | `GET /api/v1/temples?sort=NAME_ASC&size=100&region=` (+40% keyword) | `TempleSearchRequest` |
+| `detail` | `GET /api/v1/programs/{id}` | 프론트 `getProgramDetail()` |
+| `temple_detail` | `GET /api/v1/temples/{id}` | 상세에서 같이 부름, 사찰 상세 화면 |
+| `schedules` | `GET /api/v1/programs/{id}/schedules?size=100` | 상세에서 같이 부름 |
+| `availability` | `GET /api/v1/bookings/availability?programUuid&from&to(89일)` | 상세에서 같이 부름 (예약 서비스) |
+| `temple_programs` | `GET /api/v1/programs?size=100&templeUuid=` | 상세 아래 같은 사찰 프로그램 |
+
+프론트(develop, 12/11 `679f091`)는 검색·필터를 **서버 파라미터로 보내지 않는다.** `programs?size=100`·`temples?size=100`·`regions`를 받아 화면에서 거르고,
+날짜·인원 필터를 쓰면 결과 프로그램마다 회차(+남은 자리)를, 외국어 필터는 프로그램마다 상세를 5개씩 동시에 부른다(검색 한 번에 최대 100~200 요청).
+이 측정은 서버 검색 API의 한계를 재고, 프론트의 이 방식은 위험으로 따로 적는다.
+
+| 환경변수 (`run-browse.sh`) | 기본값 | 뜻 |
+| --- | --- | --- |
+| `STAGE_RATES` | `50 100 200 400 800 1600` | 계단(초당 요청 수). 단계마다 k6 한 번 |
+| `STAGE_RAMP` / `STAGE_DURATION` | `20s` / `2m` | 앞 단계 값에서 올리는 시간 / 유지 시간 |
+| `WARMUP_RATE` / `WARMUP_DURATION` | `20` / `40s` | 데우기 |
+| `MAX_ERROR_RATE`, `P95_JUMP`, `P95_FLOOR_MS` | 0.05, 3, 100 | 무너짐 기준 (`run-night.sh`와 같음) |
+| `MAX_DROP_RATE` | 0.05 | VU가 모자라 목표만큼 못 보낸 비율(`dropped_iterations`)이 넘으면 무너짐 |
+| `SLOW_QUERY_SEC` | 0.1 | 느린 쿼리 기준(초) |
+| `SEED_LARGE`, `STOP_AFTER` | true, true | 큰 카탈로그가 없으면 넣기 / 끝나면 서비스 중지 |
+
+k6 쪽(`browse-only.js`)은 `RATE`, `START_RATE`, `RAMP`, `DURATION`, `PRE_VUS`(RATE/5), `MAX_VUS`(RATE×2, 최대 3000), `PAGE_SIZE`(100), `POOL_PAGES`(5)를 받는다.
+
+### 지표
+
+| 지표 | 어디서 |
+| --- | --- |
+| 요청 종류별 p95·실패율, 보낸 요청/목표, 못 보낸 반복 | k6 `step_<종류>`, `step_failed{step}`, `dropped_iterations` → `report.md` 표 |
+| 프로그램 서비스 hikari active/pending(풀 3개: 사찰·프로그램·여권), tomcat busy, heap, CPU | `metrics.csv` 2초마다. 풀 번호는 기동 순서로 정해져 실행마다 지역 목록 호출로 사찰 풀을 찾아 `report.md`에 적는다 |
+| 예약(남은 자리) tomcat busy·hikari·CPU, 게이트웨이 heap·CPU | `metrics.csv` |
+| MySQL Threads_connected/running, Questions(누적, 차이 = 초당 쿼리), Slow_queries | `metrics.csv` |
+| 쿼리 총 시간 상위 | 단계마다 performance_schema digest를 `stage-<rps>-queries.md`에 저장하고 비움 |
+| 느린 쿼리 로그 | `loadtest-mysql`에서만 `long_query_time` 0.1초, `log_output=TABLE`로 켜고(새 연결부터 적용되므로 켠 뒤 재기동) 끝나면 끈다. 묶어서 `slow-queries.md` |
+| EXPLAIN | 측정 전에 홈 목록·count·검색어·지역·날짜·사찰 목록·사찰 검색·회차 9개를 EXPLAIN + EXPLAIN ANALYZE → `explain.md` (앱과 같은 모양 SQL, 판매 중 사찰 UUID는 실제 값을 IN에) |
+
+### 실행
+
+```bash
+perf/full-stack/run-browse.sh
+STAGE_RATES="10" STAGE_DURATION=30s STAGE_RAMP=5s WARMUP_DURATION=10s perf/full-stack/run-browse.sh   # 짧게 확인
+```
+
+1. 서비스 중지 → 느린 쿼리 로그 켬 → 재기동(일반 jar, 가짜 토스 없음), 헬스 확인 (약 1분)
+2. 큰 카탈로그가 없으면 넣는다 (약 5초)
+3. EXPLAIN 저장 → 데우기(20 rps, 40초) → 풀 이름 확인 → 쿼리 통계 비움
+4. 계단: 단계마다 20초 올림 + 2분 유지, 무너지면 멈춤
+5. 느린 쿼리 요약, `report.md`, 서비스 중지(컨테이너는 남김)
+
+**예상 소요 시간**: 6단계 모두 통과하면 약 17분(기동 1분 + 데우기 1분 + 단계당 약 2분 25초 × 6 + 정리). 중간에 무너지면 더 짧다.
+결과: `$LOCAL_STACK/results/browse-<시각>/` (`report.md`, `explain.md`, `stage-*-summary.json`, `stage-*-queries.md`, `slow-queries.md`, `metrics.csv`, `docker-stats.csv`, `run.log`).
+
+동작 확인(12/11, 큰 카탈로그, 10 rps 30초): 9종 모두 실패 0%, 보낸 요청 337/338, 전체 p95 67ms(홈 프로그램 목록 80ms, 검색 85ms, 상세 53ms).
+
+### 한계
+
+- 1,600 rps면 k6도 VU 수천 개로 CPU를 많이 쓴다. 노트북 보호 장치가 걸리면 서비스 한계가 아니다. `laptopCpuPct`도 같이 본다.
+- 이미지(대표 사진) 행이 없어 썸네일 조회는 빈 결과다. 남은 자리는 큰 카탈로그 사본이 없어 빈 목록이라 예약 DB 부하는 작게 잡힌다.
+- 검색은 서버 파라미터 기준이다. 프론트가 지금처럼 화면에서 거르고 프로그램마다 회차를 부르면 요청 수가 훨씬 많다.
 
 ## 측정 전에 끌 것
 
