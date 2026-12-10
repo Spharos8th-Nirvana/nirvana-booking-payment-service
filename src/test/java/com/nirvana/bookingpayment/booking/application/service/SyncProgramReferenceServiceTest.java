@@ -89,7 +89,7 @@ class SyncProgramReferenceServiceTest {
 
 	private static Command command(long sourceVersion) {
 		return new Command(EVENT_ID, PROGRAM_UUID, UUID.randomUUID(), "봉은사", "산사의 하루",
-			ProgramReferenceCategory.DAY, 80_000, 50_000, ProgramReferenceStatus.ACTIVE, true, sourceVersion,
+			ProgramReferenceCategory.TEMPLE_FOOD, 80_000, 50_000, ProgramReferenceStatus.ACTIVE, true, sourceVersion,
 			OCCURRED_AT);
 	}
 

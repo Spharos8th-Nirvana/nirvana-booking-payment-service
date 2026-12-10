@@ -19,11 +19,11 @@ INSERT INTO programReferences (programUuid, templeUuid, templeName, name, catego
   status, adminSuspended, sourceVersion)
 VALUES
   ('22222222-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000001', '테스트사찰 하나',
-   '테스트 1박 2일 템플스테이', 'OVERNIGHT', 80000, 50000, 'ACTIVE', FALSE, 1),
+   '테스트 1박 2일 템플스테이', 'TEMPLE_STAY', 80000, 50000, 'ACTIVE', FALSE, 1),
   ('22222222-0000-0000-0000-000000000002', '11111111-0000-0000-0000-000000000001', '테스트사찰 하나',
-   '테스트 당일 체험', 'DAY', 30000, 20000, 'ACTIVE', FALSE, 1),
+   '테스트 사찰음식 체험', 'TEMPLE_FOOD', 30000, 20000, 'ACTIVE', FALSE, 1),
   ('22222222-0000-0000-0000-000000000003', '11111111-0000-0000-0000-000000000002', '테스트사찰 둘',
-   '테스트 1박 2일 휴식형', 'OVERNIGHT', 70000, 40000, 'ACTIVE', FALSE, 1)
+   '테스트 1박 2일 휴식형', 'TEMPLE_STAY', 70000, 40000, 'ACTIVE', FALSE, 1)
 AS new
 ON DUPLICATE KEY UPDATE
   templeUuid = new.templeUuid, templeName = new.templeName, name = new.name, category = new.category,

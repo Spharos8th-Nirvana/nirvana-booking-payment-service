@@ -10,7 +10,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
-// 예약 신청의 참가자 한 명. 숙박형 성별 필수는 상품 유형을 아는 서비스에서 본다. (BK-04)
+// 예약 신청의 참가자 한 명. 템플스테이 성별 필수는 상품 유형을 아는 서비스에서 본다. (BK-04)
 public record BookingParticipantRequest(
 	boolean representative,
 	@NotBlank(message = "참가자 이름을 입력해주세요.")
