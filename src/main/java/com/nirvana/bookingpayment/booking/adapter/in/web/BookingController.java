@@ -19,7 +19,10 @@ import com.nirvana.bookingpayment.booking.adapter.in.web.dto.BookingParticipantR
 import com.nirvana.bookingpayment.booking.adapter.in.web.dto.CreateBookingRequest;
 import com.nirvana.bookingpayment.booking.adapter.in.web.dto.BookingResultResponse;
 import com.nirvana.bookingpayment.booking.adapter.in.web.dto.BookingSummaryResponse;
+import com.nirvana.bookingpayment.booking.adapter.in.web.dto.CancelBookingRequest;
+import com.nirvana.bookingpayment.booking.adapter.in.web.dto.CancelBookingResponse;
 import com.nirvana.bookingpayment.booking.adapter.in.web.dto.CreateBookingResponse;
+import com.nirvana.bookingpayment.booking.application.port.in.CancelBookingUseCase;
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingCommand;
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingUseCase;
 import com.nirvana.bookingpayment.booking.application.port.in.GetBookingDetailUseCase;
@@ -41,7 +44,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
-@Tag(name = "예약", description = "예약 신청과 본인 예약 조회")
+@Tag(name = "예약", description = "예약 신청과 본인 예약 조회·취소")
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/v1/bookings")
@@ -55,6 +58,7 @@ public class BookingController {
 	private final GetBookingUseCase getBookingUseCase;
 	private final ListMyBookingsUseCase listMyBookingsUseCase;
 	private final GetBookingDetailUseCase getBookingDetailUseCase;
+	private final CancelBookingUseCase cancelBookingUseCase;
 
 	@Operation(summary = "예약 신청",
 		description = "회차 좌석을 차감하고 결제대기 예약과 참가자·약관 동의·상태 이력을 저장한다. "
@@ -109,6 +113,21 @@ public class BookingController {
 		@PathVariable UUID bookingUuid) {
 		return ApiResponse.success(
 			BookingDetailResponse.from(getBookingDetailUseCase.getBookingDetail(bookingUuid, account.accountId())));
+	}
+
+	@Operation(summary = "예약 취소",
+		description = "본인의 결제대기·확정 예약을 취소하고 좌석을 돌려준다. 사유는 상태 이력에 남는다. "
+			+ "확정 예약은 예약 때 저장한 환불 규정과 오늘(한국 날짜)로 환불률을 정하고 환불 금액(원 미만 버림)을 준다. "
+			+ "결제대기는 환불 0이다. 실제 환불은 결제 서비스가 처리한다. "
+			+ "남의 예약이나 없는 예약은 404, 이미 취소·이용완료·노쇼면 409 BOOKING_NOT_CANCELABLE이다. (BK-13)")
+	@RequireAccountType(AccountType.USER)
+	@PostMapping("/{bookingUuid}/cancel")
+	public ApiResponse<CancelBookingResponse> cancelBooking(
+		@Parameter(hidden = true) @LoginAccount CurrentAccount account,
+		@PathVariable UUID bookingUuid,
+		@Valid @RequestBody CancelBookingRequest request) {
+		return ApiResponse.success(CancelBookingResponse.from(
+			cancelBookingUseCase.cancelBooking(bookingUuid, account.accountId(), request.cancelReason())));
 	}
 
 	private void validateIdempotencyKey(String idempotencyKey) {

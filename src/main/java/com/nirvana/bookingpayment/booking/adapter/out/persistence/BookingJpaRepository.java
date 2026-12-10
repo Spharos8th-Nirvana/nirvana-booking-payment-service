@@ -1,10 +1,12 @@
 package com.nirvana.bookingpayment.booking.adapter.out.persistence;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -12,6 +14,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import com.nirvana.bookingpayment.booking.application.port.out.OverdueBooking;
 import com.nirvana.bookingpayment.booking.domain.model.BookingStatus;
 
 import jakarta.persistence.LockModeType;
@@ -60,4 +63,19 @@ public interface BookingJpaRepository extends JpaRepository<BookingJpaEntity, Lo
 
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	Optional<BookingJpaEntity> findLockedByUuidAndUserUuid(UUID uuid, UUID userUuid);
+
+	// 다건 조회: IX_bookings_status_expiresAt으로 기한이 기준 시각 이하인 해당 상태 예약을 (기한, id)순으로 읽는다. 만료 배치 첫 묶음. (BK-42)
+	@Query("select new com.nirvana.bookingpayment.booking.application.port.out.OverdueBooking(b.id, b.uuid, b.expiresAt)"
+		+ " from BookingJpaEntity b where b.status = :status and b.expiresAt <= :now order by b.expiresAt, b.id")
+	List<OverdueBooking> findOverdueByStatus(@Param("status") BookingStatus status, @Param("now") LocalDateTime now,
+		Limit limit);
+
+	// 다건 조회: 위와 같되 커서 (afterExpiresAt, afterId) 다음부터 읽는다. 만료 배치 다음 묶음. (BK-42)
+	@Query("select new com.nirvana.bookingpayment.booking.application.port.out.OverdueBooking(b.id, b.uuid, b.expiresAt)"
+		+ " from BookingJpaEntity b where b.status = :status and b.expiresAt <= :now"
+		+ " and (b.expiresAt > :afterExpiresAt or (b.expiresAt = :afterExpiresAt and b.id > :afterId))"
+		+ " order by b.expiresAt, b.id")
+	List<OverdueBooking> findOverdueByStatusAfter(@Param("status") BookingStatus status,
+		@Param("now") LocalDateTime now, @Param("afterExpiresAt") LocalDateTime afterExpiresAt,
+		@Param("afterId") Long afterId, Limit limit);
 }

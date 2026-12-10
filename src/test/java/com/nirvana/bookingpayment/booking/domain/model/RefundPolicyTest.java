@@ -46,6 +46,12 @@ class RefundPolicyTest {
 		assertThat(POLICY.findRuleFor(daysBeforeStart)).isEmpty();
 	}
 
+	@ParameterizedTest
+	@CsvSource({"7, 100", "4, 50", "2, 0", "0, 0", "-1, 0"})
+	void 환불률은_적용_구간의_비율이고_환불_불가_기간이면_0이다(long daysBeforeStart, int refundRate) {
+		assertThat(POLICY.findRefundRate(daysBeforeStart)).isEqualTo(refundRate);
+	}
+
 	@Test
 	void 규정이_비어_있으면_항상_환불_불가다() {
 		assertThat(new RefundPolicy(List.of()).findRuleFor(30)).isEmpty();

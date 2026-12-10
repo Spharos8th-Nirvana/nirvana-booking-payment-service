@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -29,6 +30,7 @@ import org.springframework.context.annotation.FilterType;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.AopTestUtils;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -56,7 +58,6 @@ import com.nirvana.bookingpayment.booking.adapter.out.persistence.ScheduleInvent
 import com.nirvana.bookingpayment.booking.adapter.out.persistence.TempleGateJpaRepository;
 import com.nirvana.bookingpayment.booking.adapter.out.persistence.TempleGateMapper;
 import com.nirvana.bookingpayment.booking.application.port.in.CreateBookingCommand;
-import com.nirvana.bookingpayment.booking.application.port.out.BookingPaymentConfirmationPort;
 import com.nirvana.bookingpayment.booking.application.port.out.SeatHoldPort;
 import com.nirvana.bookingpayment.booking.application.port.out.SeatHoldResult;
 import com.nirvana.bookingpayment.booking.domain.model.Booking;
@@ -90,7 +91,8 @@ import tools.jackson.databind.json.JsonMapper;
 		pattern = ".*BookingPaymentConfirmationPersistenceAdapter"))
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @Import({JpaAuditingConfig.class, ClockConfig.class, BookingService.class, BookingTermsService.class,
-	ConfirmBookingPaymentService.class, SeatHoldReleaser.class, BookingPersistenceAdapter.class, BookingTermsPersistenceAdapter.class,
+	ConfirmBookingPaymentService.class, BookingCanceler.class, SeatHoldReleaser.class, BookingPersistenceAdapter.class,
+	BookingTermsPersistenceAdapter.class,
 	SaleReferencePersistenceAdapter.class,
 	ScheduleInventoryPersistenceAdapter.class, BookingMapper.class, BookingParticipantMapper.class,
 	BookingTermsAgreementMapper.class, BookingStatusHistoryMapper.class, BookingTermsMapper.class,
@@ -121,7 +123,7 @@ class BookingServiceTransactionTest {
 	private SeatHoldPort seatHoldPort;
 
 	@MockitoSpyBean
-	private BookingPaymentConfirmationPort confirmationPort;
+	private OutboxEventRecorder outboxEventRecorder;
 
 	@Autowired
 	private TransactionTemplate transactions;
@@ -311,7 +313,10 @@ class BookingServiceTransactionTest {
 		var booking = service.createBooking(command("late-rollback", List.of(requiredTermsUuid)));
 		var event = new ConfirmBookingPaymentUseCase.Command(UUID.randomUUID(), booking.getUuid(),
 			UUID.randomUUID(), booking.getTotalPrice(), booking.getExpiresAt());
-		doThrow(new IllegalStateException("rollback")).when(confirmationPort).appendExpired(any());
+		// 트랜잭션 프록시를 거치지 않고 스파이 본체에 스텁을 건다.
+		OutboxEventRecorder recorderSpy = AopTestUtils.getUltimateTargetObject(outboxEventRecorder);
+		doThrow(new IllegalStateException("rollback")).when(recorderSpy)
+			.record(any(), any(), eq("BookingCanceled"), any());
 
 		assertThatThrownBy(() -> confirmations.confirm(event)).isInstanceOf(IllegalStateException.class);
 		assertThat(reservedCount()).isEqualTo(1);

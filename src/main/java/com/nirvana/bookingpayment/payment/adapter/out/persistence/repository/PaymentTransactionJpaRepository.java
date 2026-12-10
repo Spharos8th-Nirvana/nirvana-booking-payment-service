@@ -14,6 +14,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import com.nirvana.bookingpayment.payment.adapter.out.persistence.entity.PaymentTransactionJpaEntity;
+import com.nirvana.bookingpayment.payment.domain.enums.PaymentMethod;
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionStatus;
 import com.nirvana.bookingpayment.payment.domain.enums.TransactionType;
 
@@ -41,6 +42,44 @@ public interface PaymentTransactionJpaRepository extends JpaRepository<PaymentTr
 
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	Optional<PaymentTransactionJpaEntity> findLockedById(Long id);
+
+	@Query(value = """
+		SELECT p.* FROM nirvana_payment.paymentTransactions p
+		WHERE p.transactionType = 'PAYMENT'
+		    AND (p.status = 'UNKNOWN' OR (p.status = 'APPROVING' AND p.updatedAt <= :staleBefore))
+		    AND (p.approvalRecoveryAfter IS NULL OR p.approvalRecoveryAfter <= :now)
+		ORDER BY p.updatedAt, p.id
+		LIMIT 1 FOR UPDATE SKIP LOCKED
+		""", nativeQuery = true)
+	Optional<PaymentTransactionJpaEntity> lockNextApprovalRecovery(LocalDateTime now, LocalDateTime staleBefore);
+
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("""
+		update PaymentTransactionJpaEntity p
+		set p.approvalRecoveryAfter = :nextAttemptAt, p.version = p.version + 1, p.updatedAt = p.updatedAt
+		where p.id = :id
+		""")
+	void scheduleApprovalRecovery(long id, LocalDateTime nextAttemptAt);
+
+	@Modifying
+	@Query("""
+		update PaymentTransactionJpaEntity p
+		set p.cancelRequestedAt = :now, p.updatedAt = :now, p.version = p.version + 1
+		where p.bookingUuid = :bookingUuid and p.transactionType = :type and p.method = :method
+		    and p.status in :statuses and p.cancelRequestedAt is null
+		""")
+	int requestVirtualAccountCancellation(String bookingUuid, TransactionType type, PaymentMethod method,
+		Collection<TransactionStatus> statuses, LocalDateTime now);
+
+	@Query("""
+		select p from PaymentTransactionJpaEntity p
+		join VirtualAccountJpaEntity account on account.paymentId = p.id
+		where p.id > :afterId and p.transactionType = :type and p.method = :method and p.status = :waiting
+		    and (p.cancelRequestedAt is not null or account.dueDate <= :now)
+		order by p.id
+		""")
+	List<PaymentTransactionJpaEntity> findVirtualAccountClosureCandidates(long afterId, TransactionType type,
+		PaymentMethod method, TransactionStatus waiting, LocalDateTime now, Pageable pageable);
 
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	Optional<PaymentTransactionJpaEntity> findLockedByUuidAndTransactionType(String uuid, TransactionType type);

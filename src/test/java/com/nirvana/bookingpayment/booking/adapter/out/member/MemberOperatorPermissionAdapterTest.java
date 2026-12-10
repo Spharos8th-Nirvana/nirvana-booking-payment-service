@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
-import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.headerDoesNotExist;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
@@ -33,7 +33,6 @@ class MemberOperatorPermissionAdapterTest {
 
 	private static final String BASE_URL = "http://member.test";
 	private static final String CHECK_URL = BASE_URL + "/internal/operator-authorizations/check";
-	private static final String SECRET = "test-internal-token-secret-0123456789";
 	private static final UUID OPERATOR_UUID = UUID.fromString("3f2504e0-4f89-41d3-9a0c-0305e82c3301");
 	private static final UUID TEMPLE_UUID = UUID.fromString("11111111-1111-1111-1111-111111111111");
 
@@ -42,10 +41,12 @@ class MemberOperatorPermissionAdapterTest {
 	private final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
 
 	@Test
-	void 내부_토큰과_권한_코드를_보내고_허용이면_true다() {
+	void 인증_헤더_없이_권한_코드를_보내고_허용이면_true다() {
 		server.expect(requestTo(CHECK_URL))
 			.andExpect(method(HttpMethod.POST))
-			.andExpect(header(InternalAuthFilter.INTERNAL_TOKEN, SECRET))
+			.andExpect(headerDoesNotExist(InternalAuthFilter.INTERNAL_TOKEN))
+			.andExpect(headerDoesNotExist(InternalAuthFilter.USER_ID))
+			.andExpect(headerDoesNotExist(InternalAuthFilter.ACCOUNT_TYPE))
 			.andExpect(content().json("""
 				{"operatorUuid":"%s","templeUuid":"%s","action":"bookingAttendance"}
 				""".formatted(OPERATOR_UUID, TEMPLE_UUID), JsonCompareMode.STRICT))
@@ -120,6 +121,6 @@ class MemberOperatorPermissionAdapterTest {
 	}
 
 	private MemberOperatorPermissionAdapter adapter(String baseUrl) {
-		return new MemberOperatorPermissionAdapter(builder, baseUrl, SECRET, loadBalancer);
+		return new MemberOperatorPermissionAdapter(builder, baseUrl, loadBalancer);
 	}
 }

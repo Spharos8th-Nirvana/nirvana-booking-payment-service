@@ -17,12 +17,11 @@ import com.nirvana.bookingpayment.booking.application.port.out.CheckOperatorPerm
 import com.nirvana.bookingpayment.booking.application.port.out.OperatorPermission;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
-import com.nirvana.internalauth.InternalAuthFilter;
 
 import lombok.extern.slf4j.Slf4j;
 
 // Member POST /internal/operator-authorizations/check로 권한을 묻는다. 거부도 200(allowed=false)으로 온다. (MEM-INT-07)
-// Member가 응답하지 않거나 응답이 틀리면 허용하지 않고 503으로 끝낸다.
+// /internal 호출은 인증 헤더를 붙이지 않는다(팀 결정 34). 응답이 없거나 틀리면 허용하지 않고 503으로 끝낸다.
 @Slf4j
 @Component
 class MemberOperatorPermissionAdapter implements CheckOperatorPermissionPort {
@@ -37,14 +36,12 @@ class MemberOperatorPermissionAdapter implements CheckOperatorPermissionPort {
 	private final String baseUrl;
 
 	@Autowired
-	MemberOperatorPermissionAdapter(@Value("${booking.member.base-url:}") String baseUrl,
-		@Value("${INTERNAL_TOKEN_SECRET}") String internalTokenSecret, LoadBalancerClient loadBalancer) {
-		this(RestClient.builder().requestFactory(requestFactory()), baseUrl, internalTokenSecret, loadBalancer);
+	MemberOperatorPermissionAdapter(@Value("${booking.member.base-url:}") String baseUrl, LoadBalancerClient loadBalancer) {
+		this(RestClient.builder().requestFactory(requestFactory()), baseUrl, loadBalancer);
 	}
 
-	MemberOperatorPermissionAdapter(RestClient.Builder builder, String baseUrl, String internalTokenSecret,
-		LoadBalancerClient loadBalancer) {
-		this.client = builder.defaultHeader(InternalAuthFilter.INTERNAL_TOKEN, internalTokenSecret).build();
+	MemberOperatorPermissionAdapter(RestClient.Builder builder, String baseUrl, LoadBalancerClient loadBalancer) {
+		this.client = builder.build();
 		this.baseUrl = baseUrl.strip().replaceFirst("/+$", "");
 		this.loadBalancer = loadBalancer;
 	}

@@ -51,6 +51,8 @@ public class VirtualAccountJpaEntity extends BaseTimeEntity {
 
 	private LocalDateTime depositCheckAt;
 
+	private LocalDateTime depositDueNotifiedAt;
+
 	protected VirtualAccountJpaEntity() {
 	}
 
@@ -85,5 +87,9 @@ public class VirtualAccountJpaEntity extends BaseTimeEntity {
 	public void scheduleDepositCheck(String token, LocalDateTime nextCheckAt) {
 		depositCheckToken = token;
 		depositCheckAt = nextCheckAt;
+	}
+
+	public void markDepositDueNotified(LocalDateTime now) {
+		depositDueNotifiedAt = now;
 	}
 }
