@@ -21,6 +21,15 @@ import jakarta.persistence.LockModeType;
 
 public interface BookingJpaRepository extends JpaRepository<BookingJpaEntity, Long> {
 
+	// 관리자 예약 목록의 목록·개수 쿼리가 함께 쓰는 조건. (BK-31)
+	String ADMIN_SEARCH_WHERE = """
+		 where (:status is null or b.status = :status)
+		 and (:bookingNumber is null or b.bookingNumber like :bookingNumber escape '!')
+		 and (:contactName is null or b.contactName like :contactName escape '!')
+		 and (:templeName is null or b.templeUuid in (
+		   select t.templeUuid from TempleGateJpaEntity t where t.templeName like :templeName escape '!'))
+		""";
+
 	// 단건 조회: UK_bookings_uuid로 본인 예약을 읽는다. 예약 결과·상세 조회와 결제 대상 확인에서 쓴다.
 	Optional<BookingJpaEntity> findByUuidAndUserUuid(UUID uuid, UUID userUuid);
 
@@ -32,6 +41,14 @@ public interface BookingJpaRepository extends JpaRepository<BookingJpaEntity, Lo
 
 	// 다건 조회: 본인 예약을 상태로 걸러 페이지로 읽는다. 내 예약 내역 상태 필터에서 쓴다. (BK-10)
 	Page<BookingJpaEntity> findAllByUserUuidAndStatus(UUID userUuid, BookingStatus status, Pageable pageable);
+
+	// 다건 조회: 조건(모두 선택)에 맞는 전체 예약을 페이지로 읽는다. 사찰명은 사찰 게이트 사본으로 거른다. 관리자 예약 목록에서 쓴다. (BK-31)
+	// 글자 조건은 '!'로 %·_를 이스케이프한 LIKE 패턴이다. status만 주면 IX_bookings_status_expiresAt을 탄다.
+	@Query(value = "select b from BookingJpaEntity b" + ADMIN_SEARCH_WHERE,
+		countQuery = "select count(b) from BookingJpaEntity b" + ADMIN_SEARCH_WHERE)
+	Page<BookingJpaEntity> searchForAdmin(@Param("status") BookingStatus status,
+		@Param("bookingNumber") String bookingNumberPattern, @Param("templeName") String templeNamePattern,
+		@Param("contactName") String contactNamePattern, Pageable pageable);
 
 	// 단건 조회: UK_bookings_uuid로 예약을 읽는다. 운영자 이용완료의 권한 확인에서 쓴다. (BK-27)
 	Optional<BookingJpaEntity> findByUuid(UUID uuid);
