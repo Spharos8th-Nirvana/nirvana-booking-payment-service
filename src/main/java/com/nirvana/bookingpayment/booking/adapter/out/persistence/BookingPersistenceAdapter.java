@@ -117,6 +117,26 @@ public class BookingPersistenceAdapter implements LoadBookingPort, SaveBookingPo
 	}
 
 	@Override
+	public long countOngoingBookingsInSchedule(UUID scheduleUuid) {
+		return bookingJpaRepository.countByScheduleUuidAndStatusIn(scheduleUuid, BookingStatus.ONGOING);
+	}
+
+	@Override
+	public long countOngoingBookingsInProgram(UUID programUuid) {
+		return bookingJpaRepository.countInProgramSchedulesWithStatusIn(programUuid, BookingStatus.ONGOING);
+	}
+
+	@Override
+	public boolean existsBookingInTemple(UUID templeUuid) {
+		return bookingJpaRepository.existsByTempleUuid(templeUuid);
+	}
+
+	@Override
+	public long countOngoingBookingsInTemple(UUID templeUuid) {
+		return bookingJpaRepository.countByTempleUuidAndStatusIn(templeUuid, BookingStatus.ONGOING);
+	}
+
+	@Override
 	public Booking save(Booking booking) {
 		return bookingMapper.toDomain(bookingJpaRepository.save(bookingMapper.toJpaEntity(booking)));
 	}

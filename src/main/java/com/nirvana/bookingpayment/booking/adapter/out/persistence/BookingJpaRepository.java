@@ -78,4 +78,21 @@ public interface BookingJpaRepository extends JpaRepository<BookingJpaEntity, Lo
 		""")
 	boolean existsInProgramSchedulesWithStatusIn(@Param("programUuid") UUID programUuid,
 		@Param("statuses") Collection<BookingStatus> statuses);
+
+	// 단건 조회: IX_bookings_schedule_status로 회차의 해당 상태 예약 수를 센다. 예약 사용 확인에서 쓴다. (BK-47)
+	long countByScheduleUuidAndStatusIn(UUID scheduleUuid, Collection<BookingStatus> statuses);
+
+	// 단건 조회: 프로그램 회차(IX_scheduleInventory_program_date)를 거쳐 해당 상태 예약 수를 센다. (PRG-X-010)
+	@Query("""
+		select count(b) from ScheduleInventoryJpaEntity s join BookingJpaEntity b on b.scheduleUuid = s.scheduleUuid
+		where s.programUuid = :programUuid and b.status in :statuses
+		""")
+	long countInProgramSchedulesWithStatusIn(@Param("programUuid") UUID programUuid,
+		@Param("statuses") Collection<BookingStatus> statuses);
+
+	// 단건 조회: IX_bookings_temple_status로 사찰에 예약이 1건이라도 있는지 본다. 예약 사용 확인에서 쓴다. (BK-51)
+	boolean existsByTempleUuid(UUID templeUuid);
+
+	// 단건 조회: IX_bookings_temple_status로 사찰의 해당 상태 예약 수를 회차 날짜와 상관없이 센다. (BK-51, TEM-X-007)
+	long countByTempleUuidAndStatusIn(UUID templeUuid, Collection<BookingStatus> statuses);
 }
