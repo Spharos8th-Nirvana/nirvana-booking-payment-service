@@ -32,7 +32,7 @@ class InternalBookingController implements InternalBookingApi {
 		return ApiResponse.success(BookingUsageResponse.from(checkUsage(request)));
 	}
 
-	// 요청 DTO가 셋 중 하나만 들어온 것을 보장하므로 채워진 기준 하나로 확인한다.
+	// 채워진 기준 하나로 예약 사용 여부를 확인한다. DTO 검증을 거치지 않고 셋 다 비어 불리면 예외다.
 	private BookingUsage checkUsage(CheckBookingUsageRequest request) {
 		if (request.templeUuid() != null) {
 			return checkBookingUsageUseCase.checkTempleUsage(request.templeUuid());
@@ -40,6 +40,9 @@ class InternalBookingController implements InternalBookingApi {
 		if (request.programUuid() != null) {
 			return checkBookingUsageUseCase.checkProgramUsage(request.programUuid());
 		}
-		return checkBookingUsageUseCase.checkScheduleUsage(request.scheduleUuid());
+		if (request.scheduleUuid() != null) {
+			return checkBookingUsageUseCase.checkScheduleUsage(request.scheduleUuid());
+		}
+		throw new IllegalStateException("usage-check target is missing");
 	}
 }
