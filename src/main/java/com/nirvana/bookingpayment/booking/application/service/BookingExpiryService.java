@@ -31,17 +31,17 @@ class BookingExpiryService implements ExpireOverdueBookingsUseCase {
 
 	private final LoadBookingPort loadBookingPort;
 	private final LoadBookingPaymentStatusPort loadBookingPaymentStatusPort;
-	private final BookingExpirer bookingExpirer;
+	private final BookingCanceler bookingCanceler;
 	private final TransactionTemplate transactionTemplate;
 	private final Clock clock;
 	private final Duration uncertainGrace;
 
 	BookingExpiryService(LoadBookingPort loadBookingPort, LoadBookingPaymentStatusPort loadBookingPaymentStatusPort,
-		BookingExpirer bookingExpirer, TransactionTemplate transactionTemplate, Clock clock,
+		BookingCanceler bookingCanceler, TransactionTemplate transactionTemplate, Clock clock,
 		@Value("${booking.expiry.uncertain-grace:PT30M}") Duration uncertainGrace) {
 		this.loadBookingPort = loadBookingPort;
 		this.loadBookingPaymentStatusPort = loadBookingPaymentStatusPort;
-		this.bookingExpirer = bookingExpirer;
+		this.bookingCanceler = bookingCanceler;
 		this.transactionTemplate = transactionTemplate;
 		this.clock = clock;
 		this.uncertainGrace = uncertainGrace;
@@ -103,7 +103,7 @@ class BookingExpiryService implements ExpireOverdueBookingsUseCase {
 		if (booking == null || !booking.isPaymentOverdue(now)) {
 			return false;
 		}
-		bookingExpirer.expire(booking);
+		bookingCanceler.expire(booking);
 		return true;
 	}
 }
