@@ -16,11 +16,11 @@ import org.springframework.web.client.RestClientException;
 
 import com.nirvana.bookingpayment.booking.application.port.out.BookingPaymentStatus;
 import com.nirvana.bookingpayment.booking.application.port.out.LoadBookingPaymentStatusPort;
-import com.nirvana.internalauth.InternalAuthFilter;
 
 import lombok.extern.slf4j.Slf4j;
 
 // 결제 내부 API GET /internal/payments?bookingUuid=로 예약의 결제 상태를 묻는다. 예약과 결제를 다른 서비스로 보고 HTTP로만 묻는다. (BP-3, PAY-10)
+// /internal 호출은 인증 헤더를 붙이지 않는다(팀 결정 34).
 @Slf4j
 @Component
 class PaymentStatusHttpAdapter implements LoadBookingPaymentStatusPort {
@@ -35,14 +35,12 @@ class PaymentStatusHttpAdapter implements LoadBookingPaymentStatusPort {
 	private final String baseUrl;
 
 	@Autowired
-	PaymentStatusHttpAdapter(@Value("${booking.payment.base-url:}") String baseUrl,
-		@Value("${INTERNAL_TOKEN_SECRET}") String internalTokenSecret, LoadBalancerClient loadBalancer) {
-		this(RestClient.builder().requestFactory(requestFactory()), baseUrl, internalTokenSecret, loadBalancer);
+	PaymentStatusHttpAdapter(@Value("${booking.payment.base-url:}") String baseUrl, LoadBalancerClient loadBalancer) {
+		this(RestClient.builder().requestFactory(requestFactory()), baseUrl, loadBalancer);
 	}
 
-	PaymentStatusHttpAdapter(RestClient.Builder builder, String baseUrl, String internalTokenSecret,
-		LoadBalancerClient loadBalancer) {
-		this.client = builder.defaultHeader(InternalAuthFilter.INTERNAL_TOKEN, internalTokenSecret).build();
+	PaymentStatusHttpAdapter(RestClient.Builder builder, String baseUrl, LoadBalancerClient loadBalancer) {
+		this.client = builder.build();
 		this.baseUrl = baseUrl.strip().replaceFirst("/+$", "");
 		this.loadBalancer = loadBalancer;
 	}
