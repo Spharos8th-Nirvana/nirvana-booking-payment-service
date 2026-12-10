@@ -166,6 +166,9 @@ class BookingExpiryTransactionTest {
 		expected.put("refundAmount", 0);
 		expected.put("refundRate", 0);
 		expected.put("cancelRequestKey", null);
+		expected.put("templeUuid", overdue.getTempleUuid().toString());
+		expected.put("programTitle", "주말 템플스테이");
+		expected.put("startDate", "2027-01-05");
 		assertThat((Map<String, Object>)envelope.get("payload")).containsExactlyInAnyOrderEntriesOf(expected);
 	}
 

@@ -120,6 +120,7 @@ CREATE TABLE `bookings` (
   KEY `IX_bookings_userUuid_createdAt` (`userUuid`, `createdAt`),
   KEY `IX_bookings_schedule_status` (`scheduleUuid`, `status`),
   KEY `IX_bookings_temple_status` (`templeUuid`, `status`),
+  KEY `IX_bookings_program_status` (`programUuid`, `status`),
   CONSTRAINT `CK_bookings_headcount` CHECK (
     `adultCount` >= 0 AND `youthCount` >= 0 AND (`adultCount` + `youthCount`) >= 1
   ),

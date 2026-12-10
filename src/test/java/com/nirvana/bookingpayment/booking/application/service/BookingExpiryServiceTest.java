@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Arrays;
@@ -38,6 +39,7 @@ import com.nirvana.bookingpayment.booking.application.port.out.LoadBookingPort;
 import com.nirvana.bookingpayment.booking.application.port.out.OverdueBooking;
 import com.nirvana.bookingpayment.booking.application.port.out.SaveBookingPort;
 import com.nirvana.bookingpayment.booking.application.port.out.SeatHoldPort;
+import com.nirvana.bookingpayment.booking.application.service.BookingCanceledPayload.CancelType;
 import com.nirvana.bookingpayment.booking.domain.model.Booking;
 import com.nirvana.bookingpayment.booking.domain.model.BookingStatus;
 import com.nirvana.bookingpayment.booking.domain.model.BookingStatusHistory;
@@ -69,7 +71,7 @@ class BookingExpiryServiceTest {
 	void setUp() {
 		when(transactionTemplate.execute(any())).thenAnswer(
 			invocation -> ((TransactionCallback<Object>)invocation.getArgument(0)).doInTransaction(null));
-		BookingCanceler bookingCanceler = new BookingCanceler(confirmationPort, saveBookingPort,
+		BookingCanceler bookingCanceler = new BookingCanceler(confirmationPort, loadBookingPort, saveBookingPort,
 			new SeatHoldReleaser(seatHoldPort), outboxEventRecorder);
 		service = new BookingExpiryService(loadBookingPort, paymentStatusPort, bookingCanceler, transactionTemplate,
 			Clock.fixed(NOW, ZoneOffset.UTC), UNCERTAIN_GRACE);
@@ -96,6 +98,36 @@ class BookingExpiryServiceTest {
 		verify(confirmationPort).releaseSeats(booking.getScheduleUuid(), 2);
 		verify(seatHoldPort).release(booking.getScheduleUuid(), 2);
 		verifyCanceledEvent(booking);
+	}
+
+	@Test
+	void BookingCanceled에_예약의_사찰_프로그램명과_회차_시작일을_담는다() {
+		Booking booking = pendingBooking(1);
+		givenCandidates(booking);
+		when(paymentStatusPort.findPaymentStatus(booking.getUuid())).thenReturn(Optional.of(BookingPaymentStatus.NONE));
+		LocalDate startDate = LocalDate.of(2027, 1, 5);
+		when(loadBookingPort.findScheduleStartDate(booking.getScheduleUuid())).thenReturn(Optional.of(startDate));
+
+		service.expireOverdueBookings();
+
+		verify(outboxEventRecorder).record("BOOKING", booking.getUuid(), "BookingCanceled",
+			new BookingCanceledPayload(booking.getUuid(), booking.getUserUuid(), CancelType.EXPIRED, null, 0, 0, null,
+				booking.getTempleUuid(), "주말 템플스테이", startDate));
+	}
+
+	@Test
+	void 회차_재고가_없으면_startDate만_null로_담고_만료한다() {
+		Booking booking = pendingBooking(1);
+		givenCandidates(booking);
+		when(paymentStatusPort.findPaymentStatus(booking.getUuid())).thenReturn(Optional.of(BookingPaymentStatus.NONE));
+		when(loadBookingPort.findScheduleStartDate(booking.getScheduleUuid())).thenReturn(Optional.empty());
+
+		int expired = service.expireOverdueBookings();
+
+		assertThat(expired).isEqualTo(1);
+		verify(outboxEventRecorder).record("BOOKING", booking.getUuid(), "BookingCanceled",
+			new BookingCanceledPayload(booking.getUuid(), booking.getUserUuid(), CancelType.EXPIRED, null, 0, 0, null,
+				booking.getTempleUuid(), "주말 템플스테이", null));
 	}
 
 	@ParameterizedTest
@@ -257,7 +289,7 @@ class BookingExpiryServiceTest {
 
 	private void verifyCanceledEvent(Booking booking) {
 		verify(outboxEventRecorder).record("BOOKING", booking.getUuid(), "BookingCanceled",
-			BookingCanceledPayload.expired(booking));
+			BookingCanceledPayload.expired(booking, null));
 	}
 
 	private void verifyNoCanceledEvent(Booking booking) {

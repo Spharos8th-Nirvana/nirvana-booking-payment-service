@@ -2,6 +2,7 @@ package com.nirvana.bookingpayment.booking.adapter.out.persistence;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -20,6 +21,18 @@ import com.nirvana.bookingpayment.booking.domain.model.BookingStatus;
 import jakarta.persistence.LockModeType;
 
 public interface BookingJpaRepository extends JpaRepository<BookingJpaEntity, Long> {
+
+	@Query("select b.uuid from BookingJpaEntity b where b.bookingNumber = :number")
+	Optional<UUID> findUuidByBookingNumber(String number);
+
+	@Query("select b.uuid as uuid, b.bookingNumber as bookingNumber from BookingJpaEntity b where b.uuid in :uuids")
+	List<BookingNumberRow> findBookingNumbers(Collection<UUID> uuids);
+
+	interface BookingNumberRow {
+		UUID getUuid();
+
+		String getBookingNumber();
+	}
 
 	// 관리자 예약 목록의 목록·개수 쿼리가 함께 쓰는 조건. (BK-31)
 	String ADMIN_SEARCH_WHERE = """
@@ -95,4 +108,22 @@ public interface BookingJpaRepository extends JpaRepository<BookingJpaEntity, Lo
 	List<OverdueBooking> findOverdueByStatusAfter(@Param("status") BookingStatus status,
 		@Param("now") LocalDateTime now, @Param("afterExpiresAt") LocalDateTime afterExpiresAt,
 		@Param("afterId") Long afterId, Limit limit);
+
+	// 단건 조회: IX_bookings_schedule_status로 회차에 예약이 1건이라도 있는지 본다. 예약 사용 확인에서 쓴다. (PRG-X-010)
+	boolean existsByScheduleUuid(UUID scheduleUuid);
+
+	// 단건 조회: IX_bookings_program_status로 프로그램에 예약이 1건이라도 있는지 본다. 예약 사용 확인에서 쓴다. (PRG-X-010)
+	boolean existsByProgramUuid(UUID programUuid);
+
+	// 단건 조회: IX_bookings_schedule_status로 회차의 해당 상태 예약 수를 센다. 예약 사용 확인에서 쓴다. (BK-47)
+	long countByScheduleUuidAndStatusIn(UUID scheduleUuid, Collection<BookingStatus> statuses);
+
+	// 단건 조회: IX_bookings_program_status로 프로그램의 해당 상태 예약 수를 센다. 예약 사용 확인에서 쓴다. (PRG-X-010)
+	long countByProgramUuidAndStatusIn(UUID programUuid, Collection<BookingStatus> statuses);
+
+	// 단건 조회: IX_bookings_temple_status로 사찰에 예약이 1건이라도 있는지 본다. 예약 사용 확인에서 쓴다. (BK-51)
+	boolean existsByTempleUuid(UUID templeUuid);
+
+	// 단건 조회: IX_bookings_temple_status로 사찰의 해당 상태 예약 수를 회차 날짜와 상관없이 센다. (BK-51, TEM-X-007)
+	long countByTempleUuidAndStatusIn(UUID templeUuid, Collection<BookingStatus> statuses);
 }

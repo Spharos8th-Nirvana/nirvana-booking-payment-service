@@ -96,6 +96,16 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 | `BOOKING_LIFECYCLE_TOPIC` | `nirvana.booking.booking-lifecycle` | 예약 상태 이벤트 토픽. 메시지 키는 예약 UUID(`aggregateUuid`) |
 | `OUTBOX_DISPATCH_ENABLED` | `true` | `false`면 발행기를 만들지 않아 Kafka에 접속하지 않습니다. 이벤트는 `PENDING`으로 쌓입니다 |
 
+`BookingConfirmed`·`BookingCanceled` payload에는 알림 문구용 선택 필드 세 개가 붙습니다. 키는 항상 있고, 값이 없으면 `null`입니다(K-19). `schemaVersion`은 1 그대로입니다. (BK-44)
+
+| 필드 | 값 |
+| --- | --- |
+| `templeUuid` | 예약의 사찰 UUID |
+| `programTitle` | 예약할 때 저장한 프로그램 이름 |
+| `startDate` | 체험일(`scheduleInventory.startDate`, 한국 날짜 `yyyy-MM-dd`). 회차 재고가 없으면 `null`이고 이벤트는 그대로 기록합니다 |
+
+`BookingConfirmed` payload: `bookingUuid`, `paymentUuid`, `userUuid`, `templeUuid`, `programTitle`, `startDate`.
+
 ### 자동 이용완료 (BookingCompleted)
 
 하루 한 번 배치가 회차 종료일 다음 날 0시(한국 시간)부터 48시간이 지난 `CONFIRMED` 예약을 `COMPLETED`로 바꿉니다. 종료일은 `scheduleInventory.endDate`(한국 날짜)이고, 없으면 시작일(`startDate`)입니다. 정확히 48시간이 된 예약부터 대상이라, 매일 00:10 배치에서는 종료일 3일 뒤에 처리됩니다(예: 12월 6일 종료 → 12월 9일 00:10). 예약마다 따로 트랜잭션을 열어 행을 잠그고, 아직 `CONFIRMED`일 때만 상태 이력(`SYSTEM`)과 `BookingCompleted` 아웃박스 이벤트를 함께 저장합니다. 서버가 여러 대이거나 다시 돌려도 예약 하나는 한 번만 완료됩니다. 한 건이 실패하면 그 예약만 롤백되고 다음 실행에 다시 처리합니다. (BK-43, 발행 이벤트 3)
@@ -115,7 +125,7 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 4. `NONE`이거나 3번의 유예가 지났으면 예약마다 따로 트랜잭션을 열어 행을 잠그고, 아직 기한이 지난 `PENDING_PAYMENT`일 때만 `CANCELED`로 바꿉니다. 좌석 반환(`reservedCount` − 인원), 상태 이력(`SYSTEM`, "결제 기한 만료"), `BookingCanceled` 아웃박스 이벤트를 함께 저장하고, 커밋 뒤 Redis 남은 좌석에도 돌려줍니다. 늦은 승인 만료(BK-41)와 같은 코드를 씁니다.
 5. 그사이 확정·취소됐으면 아무것도 하지 않습니다. 한 건이 실패하면 그 예약만 롤백되고 다음 실행에 다시 봅니다.
 
-`BookingCanceled` payload: `bookingUuid`, `userUuid`, `cancelType`(`EXPIRED`), `paymentUuid`(null), `refundAmount`(0), `refundRate`(0), `cancelRequestKey`(null). 결제는 이 이벤트로 결제 대상을 닫고 남은 `READY` 거래를 만료합니다.
+`BookingCanceled` payload: `bookingUuid`, `userUuid`, `cancelType`(`EXPIRED`), `paymentUuid`(null), `refundAmount`(0), `refundRate`(0), `cancelRequestKey`(null), `templeUuid`, `programTitle`, `startDate`. 결제는 이 이벤트로 결제 대상을 닫고 남은 `READY` 거래를 만료합니다.
 
 | 환경변수 | 기본값 | 설명 |
 | --- | --- | --- |
@@ -146,6 +156,7 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 | `refundAmount` | 0 | 위 3번 값(0 이상) |
 | `refundRate` | 0 | 위 2번 값(0~100, null 아님) |
 | `cancelRequestKey` | null | 환불이 있으면 `CANCEL:{bookingUuid}`, 0원이면 null |
+| `templeUuid`, `programTitle`, `startDate` | 예약·회차 값 | 예약·회차 값 |
 
 결제는 `refundAmount > 0`일 때만 `USER_CANCEL` 환불을 접수하고 `cancelRequestKey`(UNIQUE)로 같은 환불을 한 번만 받습니다. 결제대기 중 취소했는데 승인 중이던 결제가 나중에 성공하면 결제 확정 처리(BK-41)에서 `NOT_PAYABLE`로 전액 환불됩니다.
 
@@ -167,6 +178,7 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 | `refundAmount` | 0 | 예약 금액(`totalPrice`) |
 | `refundRate` | 0 | 100 |
 | `cancelRequestKey` | null | `CANCEL:{bookingUuid}` |
+| `templeUuid`, `programTitle`, `startDate` | 예약·회차 값 | 예약·회차 값 |
 
 결제는 `refundAmount > 0`일 때 `OPERATOR_CANCEL` 환불을 접수합니다.
 
@@ -389,6 +401,34 @@ Temple이 사찰의 취소·환불 정책을 새 버전으로 바꾸면 `policyR
 | `/actuator/**`, `/v3/api-docs/**`, `/swagger-ui/**` | 검사 안 함 |
 
 로컬에서 직접 호출할 때는 `.env`의 `INTERNAL_TOKEN_SECRET` 값을 `X-Internal-Token`에 넣습니다.
+
+## 내부 API
+
+다른 서비스가 직접 부르는 `/internal/**` API입니다. 게이트웨이 라우트에 넣지 않습니다. 공통 인증 패키지(0.1.1)는 헤더가 하나도 없으면 통과시키고, `X-Internal-Token`을 보냈는데 값이 틀리면 401 `INVALID_INTERNAL_TOKEN`으로 막습니다.
+
+| 경로 | 호출자 | 요청 | 응답 |
+| --- | --- | --- | --- |
+| `GET /internal/payments?bookingUuid=` | Booking 결제 기한 만료 배치 (PAY-10) | 예약 UUID | 200 결제 상태(`VALID_SUCCESS`·`IN_PROGRESS`·`NONE`) |
+| `POST /internal/v1/bookings/usage-checks` | Temple (INACTIVE·CLOSED 전환 전, BK-51·TEM-X-007), Program (판매 중지·회차 폐지·삭제·가격 변경·회차 날짜 변경 전, BK-47·PRG-X-010) | `{ "templeUuid": "UUID" }`, `{ "programUuid": "UUID" }`, `{ "scheduleUuid": "UUID" }` 중 하나 | 200 `{ "hasOngoingBookings": bool, "hasBookingHistory": bool, "ongoingBookingCount": number }` |
+
+예약 사용 여부 확인(`usage-checks`):
+
+- `hasOngoingBookings`: 상태가 `PENDING_PAYMENT`·`CONFIRMED`인 예약이 있음
+- `ongoingBookingCount`: 그 예약 수. 회차 날짜와 상관없이 세므로 이용일이 지났는데 아직 완료·노쇼 처리가 안 된 확정 예약도 들어갑니다. 사찰 전환 불가 안내(TEM-S-011)의 "진행 중 예약 N건"에 씁니다.
+- `hasBookingHistory`: 상태와 관계없이(취소·완료·노쇼 포함) 예약이 있음
+- 예약·재고 행이 없으면 `false`·`false`·`0`으로 200입니다.
+- 셋 다 없거나 2개 이상 보내면 400 `VALIDATION_FAILED`(`details[0].field = singleTarget`), UUID 형식이 틀리면 400 `INVALID_REQUEST`입니다.
+- 확인만 합니다. 행 잠금, 판매 차단(`bookable`·`saleVersion` 변경), 예약 취소·환불, 이벤트 발행은 하지 않습니다. BK-51의 회차 목록·`saleVersion`은 받지 않습니다. 확인 직후 새 예약이 들어올 수 있으므로 사찰은 `temples.statusChanging`으로 판매를 먼저 막습니다(TEM-S-012).
+- 기준별 쿼리: 진행 중 건수 `count` 1번, 건수가 0일 때만 이력 `exists` 1번(최대 2번).
+  - 사찰: `bookings.templeUuid`의 `IX_bookings_temple_status`
+  - 회차: `bookings.scheduleUuid`의 `IX_bookings_schedule_status`
+  - 프로그램: `bookings.programUuid`의 `IX_bookings_program_status`. 이 인덱스가 없는 DB에는 `db/migrations/V004__bookings_program_status_index.sql`을 적용합니다(운영 DB는 2026-12-10 적용).
+
+```bash
+curl -X POST http://localhost:8083/internal/v1/bookings/usage-checks \
+  -H 'Content-Type: application/json' \
+  -d '{"templeUuid":"<templeUuid>"}'
+```
 
 ## 빌드·테스트
 
