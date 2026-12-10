@@ -149,6 +149,27 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 
 결제는 `refundAmount > 0`일 때만 `USER_CANCEL` 환불을 접수하고 `cancelRequestKey`(UNIQUE)로 같은 환불을 한 번만 받습니다. 결제대기 중 취소했는데 승인 중이던 결제가 나중에 성공하면 결제 확정 처리(BK-41)에서 `NOT_PAYABLE`로 전액 환불됩니다.
 
+### 사찰 측 예약 취소 (BookingCanceled, BK-25)
+
+`POST /api/v1/bookings/{bookingUuid}/operator-cancel` (운영자 계정만, 일반 회원·관리자는 403). 이용자 취소(`/cancel`, 일반 회원만)와 경로를 나눴습니다. 같은 경로·메서드는 컨트롤러 둘에 매핑할 수 없고, 계정 유형별 컨트롤러를 나누는 기존 구조(`/complete`)를 따릅니다. 요청 본문과 검증은 이용자 취소와 같습니다(`{"cancelReason": "..."}`, 필수, 255자 이하, 어기면 400 `VALIDATION_FAILED`와 `error.details`).
+
+1. 예약을 UUID로 읽습니다. 없으면 404 `BOOKING_NOT_FOUND`.
+2. Member `POST /internal/operator-authorizations/check`에 운영자 UUID, 예약의 사찰 UUID, `bookingCancel`을 보내 권한을 묻습니다(MEM-INT-07). 이용완료와 같이 트랜잭션 밖에서 묻습니다. 다른 사찰 소속이거나 권한이 꺼져 있으면 403 `BOOKING_ACCESS_DENIED`, Member 장애는 503 `OPERATOR_PERMISSION_UNAVAILABLE`.
+3. 트랜잭션 안에서 예약 행을 잠가 다시 읽고 `PENDING_PAYMENT`·`CONFIRMED`일 때만 `CANCELED`로 바꿉니다. 아니면 409 `BOOKING_NOT_CANCELABLE`. 회차 시작 뒤에도 취소할 수 있습니다(BK-25에 기간 제한이 없음). 좌석 반환, 상태 이력(`OPERATOR`, `updateBy`=운영자 UUID, 사유), `BookingCanceled` 아웃박스 이벤트를 한 트랜잭션에 저장합니다(`BookingCanceler`).
+4. 응답: `bookingUuid`, `status`(`CANCELED`), `refundRate`, `refundAmount`.
+
+`BookingCanceled` payload (사찰 취소, 전액 환불)
+
+| 필드 | 결제대기 취소 | 확정 취소 |
+| --- | --- | --- |
+| `cancelType` | `OPERATOR` | `OPERATOR` |
+| `paymentUuid` | null | 확정 결제(`confirmedPaymentUuid`) |
+| `refundAmount` | 0 | 예약 금액(`totalPrice`) |
+| `refundRate` | 0 | 100 |
+| `cancelRequestKey` | null | `CANCEL:{bookingUuid}` |
+
+결제는 `refundAmount > 0`일 때 `OPERATOR_CANCEL` 환불을 접수합니다.
+
 ### 운영자 이용완료 (BK-27)
 
 `POST /api/v1/bookings/{bookingUuid}/complete` (운영자 계정만). 요청 본문은 없습니다.
