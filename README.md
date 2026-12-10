@@ -332,7 +332,7 @@ payload 예시(봉투의 `payload` 칸):
 - 기준별 쿼리: 진행 중 건수 `count` 1번, 건수가 0일 때만 이력 `exists` 1번(최대 2번).
   - 사찰: `bookings.templeUuid`의 `IX_bookings_temple_status`
   - 회차: `bookings.scheduleUuid`의 `IX_bookings_schedule_status`
-  - 프로그램: `scheduleInventory`의 `IX_scheduleInventory_program_date`로 회차를 찾은 뒤 `IX_bookings_schedule_status`(`bookings.programUuid`에는 인덱스가 없음)
+  - 프로그램: `bookings.programUuid`의 `IX_bookings_program_status`. 이 인덱스가 없는 DB에는 `db/migrations/V004__bookings_program_status_index.sql`을 적용합니다(운영 DB는 2026-12-10 적용).
 
 ```bash
 curl -X POST http://localhost:8083/internal/v1/bookings/usage-checks \

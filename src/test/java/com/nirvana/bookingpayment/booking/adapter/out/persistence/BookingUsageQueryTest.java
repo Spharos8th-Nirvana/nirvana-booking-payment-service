@@ -118,6 +118,15 @@ class BookingUsageQueryTest {
 	}
 
 	@Test
+	void 프로그램은_예약의_programUuid로_센다() {
+		UUID programUuid = UUID.randomUUID();
+		saveBooking(UUID.randomUUID(), programUuid, BookingStatus.CONFIRMED);
+
+		assertThat(adapter.countOngoingBookingsInProgram(programUuid)).isEqualTo(1);
+		assertThat(adapter.existsBookingInProgram(programUuid)).isTrue();
+	}
+
+	@Test
 	void 사찰은_여러_프로그램의_진행_중_예약을_모두_센다() {
 		UUID firstProgram = UUID.randomUUID();
 		UUID secondProgram = UUID.randomUUID();
