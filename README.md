@@ -66,7 +66,7 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
    | 테이블 | 데이터 |
    | --- | --- |
    | `templeGates` | 사찰 2곳: `…0001` ACTIVE·예약 가능, `…0002` ACTIVE·`statusChanging`(예약 불가) |
-   | `programReferences` | 프로그램 3개: 1번 사찰 OVERNIGHT(성인 80,000 / 청소년 50,000)·DAY(30,000 / 20,000), 2번 사찰 OVERNIGHT(70,000 / 40,000) |
+   | `programReferences` | 프로그램 3개: 1번 사찰 TEMPLE_STAY(성인 80,000 / 청소년 50,000)·TEMPLE_FOOD(30,000 / 20,000), 2번 사찰 TEMPLE_STAY(70,000 / 40,000). TEMPLE_STAY는 참가자 성별 필수(BK-04) |
    | `policyReferences` | 사찰마다 환불 규정 1개(2개): 7일 전까지 100%, 3일 전까지 50% |
    | `scheduleInventory` | 회차 4개(실행일 기준 30~33일 뒤, 정원/예약 수): 1번 사찰 여유 20/0, 거의 마감 10/9, 마감 5/5. 2번 사찰 여유 20/0(사찰 상태 변경 중이라 예약 거절 시험용) |
    | `bookingTerms` | 공통 약관 3개: `PRIVACY_REQUIRED` 적용 중(필수), `THIRD_PARTY_PROVISION` 적용 예정(필수), `PRIVACY_OPTIONAL` 초안(선택, `effectiveAt` NULL) |
@@ -319,7 +319,7 @@ done
 | `ScheduleCreated` | `scheduleInventory` 행이 없을 때만 만듭니다(예약 좌석 0). 이미 있으면 그대로 둡니다. `endDate`(한국 날짜, 선택, Program `operationEndDate`)는 회차 종료일로 저장합니다 |
 | `ScheduleCapacityChanged` | 정원 = max(저장값, 받은 값). `version` 낙관적 잠금으로 저장하고, 그사이 예약 좌석 변경과 충돌하면 롤백 후 재시도합니다. 늘었으면 커밋 뒤 Redis 남은 좌석 키를 지웁니다. 재고 행이 아직 없으면 일시 오류로 재시도하고, 10분 뒤 DLT로 갑니다(생성 뒤 DLT에서 다시 보냅니다) |
 | `ScheduleSaleStatusChanged`, 그 밖 | 무시합니다(`bookable`·`saleVersion` 미사용, D-16) |
-| `ProgramUpserted` | `programReferences`를 없으면 만들고, 받은 `sourceVersion`이 저장값보다 클 때만 덮어씁니다(K-17). `updatedAt`은 봉투 `occurredAt` |
+| `ProgramUpserted` | `programReferences`를 없으면 만들고, 받은 `sourceVersion`이 저장값보다 클 때만 덮어씁니다(K-17). `updatedAt`은 봉투 `occurredAt`. `category`는 `TEMPLE_STAY`·`TEMPLE_FOOD`·`MINDFULNESS`·`SEON_MUDO`·`OTHER`이고, 전환 기간에는 옛 값(`OVERNIGHT`·`DAY` → `TEMPLE_STAY`, `REST` → `MINDFULNESS`, `EXPERIENCE` → `OTHER`)도 바꿔 저장합니다(#159) |
 | `TempleUpserted` | `templeGates`를 같은 규칙으로 갱신합니다. `TempleStatusChanged`는 구독하지 않습니다(D-15) |
 
 payload 예시(봉투의 `payload` 칸):
@@ -330,7 +330,7 @@ payload 예시(봉투의 `payload` 칸):
  "bookable": true, "saleVersion": 1, "endDate": "2027-01-06"}
 {"scheduleUuid": "44444444-0000-0000-0000-000000000001", "capacity": 30}
 {"programUuid": "22222222-0000-0000-0000-000000000001", "templeUuid": "11111111-0000-0000-0000-000000000001",
- "templeName": "봉은사", "name": "산사의 하루", "category": "DAY", "adultPrice": 30000, "youthPrice": 20000,
+ "templeName": "봉은사", "name": "산사의 하루", "category": "TEMPLE_STAY", "adultPrice": 30000, "youthPrice": 20000,
  "status": "ACTIVE", "adminSuspended": false, "sourceVersion": 3}
 {"templeUuid": "11111111-0000-0000-0000-000000000001", "ownerOperatorUuid": "33333333-0000-0000-0000-000000000001", "name": "봉은사",
  "status": "ACTIVE", "statusChanging": false, "maxConcurrentCapacity": 40, "sourceVersion": 5}
