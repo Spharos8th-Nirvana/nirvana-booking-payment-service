@@ -233,6 +233,13 @@ for svc in 8081 8082 8083 8084 8000; do
 	curl -sf "http://127.0.0.1:$svc/actuator/health" | grep -q '"UP"' || { log "포트 $svc 헬스 실패"; exit 1; }
 done
 
+# 조회 전용 큰 카탈로그는 예약 사본이 없어 예약이 실패한다. 홈 목록 앞쪽을 차지하므로 남아 있으면 멈춘다
+large=$(mysql_q "SELECT COUNT(*) FROM nirvana_program.programs WHERE uuid LIKE '1c000000-%'")
+if [[ "${large:-0}" -gt 0 ]]; then
+	log "중단: 조회 전용 큰 카탈로그(프로그램 ${large}개)가 있습니다. SEED_SCALE=large DROP_LARGE=true $SCRIPT_DIR/seed.sh 로 지운 뒤 다시 실행하세요."
+	exit 1
+fi
+
 users=$(mysql_q "SELECT COUNT(*) FROM nirvana_auth.userAccounts WHERE email LIKE 'loadtest-%@loadtest.local'")
 if [[ "$users" -lt "$SHARED_USERS" ]]; then
 	log "시험 계정 ${users}명 < ${SHARED_USERS}명 → 시드"
