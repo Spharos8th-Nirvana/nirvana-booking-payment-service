@@ -41,9 +41,10 @@ class BookingCancelService implements CancelBookingUseCase {
 	@Transactional
 	public BookingCancellation cancelBooking(UUID bookingUuid, UUID userUuid, String cancelReason) {
 		Booking booking = getOwnedLockedBooking(bookingUuid, userUuid);
-		int refundRate = calculateRefundRate(booking);
+		LocalDate startDate = findStartDate(booking.getScheduleUuid());
+		int refundRate = calculateRefundRate(booking, startDate);
 		BookingCanceledPayload event = BookingCanceledPayload.userCanceled(booking, refundRate,
-			booking.calculateRefundAmount(refundRate));
+			booking.calculateRefundAmount(refundRate), startDate);
 		bookingCanceler.cancel(booking, UpdateByType.USER, userUuid, cancelReason, event);
 		return new BookingCancellation(booking.getUuid(), booking.getStatus(), event.refundRate(),
 			event.refundAmount());
@@ -56,20 +57,22 @@ class BookingCancelService implements CancelBookingUseCase {
 			.orElseThrow(() -> new BusinessException(ErrorCode.BOOKING_NOT_FOUND));
 	}
 
-	// 확정 예약만 결제 금액이 있어 오늘(한국 날짜) 적용 구간의 환불률을 쓴다. 나머지는 0이다. (BK-13, BK-32)
-	private int calculateRefundRate(Booking booking) {
+	// 확정 예약은 오늘(한국 날짜) 적용 구간의 환불률을 쓰고, 체험 날짜가 없으면 환불을 추측하지 않고 롤백한다. 나머지는 0이다. (BK-13, BK-32)
+	private int calculateRefundRate(Booking booking, LocalDate startDate) {
 		if (booking.getStatus() != BookingStatus.CONFIRMED) {
 			return NO_REFUND_RATE;
 		}
-		long daysBeforeStart = RefundPolicy.calculateDaysBeforeStart(getStartDate(booking.getScheduleUuid()),
-			LocalDateTime.now(clock));
+		if (startDate == null) {
+			throw new IllegalStateException("Schedule inventory not found: " + booking.getScheduleUuid());
+		}
+		long daysBeforeStart = RefundPolicy.calculateDaysBeforeStart(startDate, LocalDateTime.now(clock));
 		return RefundPolicySnapshot.read(jsonMapper, booking).findRefundRate(daysBeforeStart);
 	}
 
-	// 단건 조회: 회차 체험 날짜를 읽는다. 환불 금액을 추측하지 않도록 없으면 오류로 롤백한다. (BK-13)
-	private LocalDate getStartDate(UUID scheduleUuid) {
+	// 단건 조회: 회차 체험 날짜를 읽는다. 환불률과 BookingCanceled의 startDate에 쓰고, 재고가 없으면 null이다. (BK-13, BK-44)
+	private LocalDate findStartDate(UUID scheduleUuid) {
 		return loadScheduleInventoryPort.findByScheduleUuid(scheduleUuid)
 			.map(ScheduleInventory::getStartDate)
-			.orElseThrow(() -> new IllegalStateException("Schedule inventory not found: " + scheduleUuid));
+			.orElse(null);
 	}
 }

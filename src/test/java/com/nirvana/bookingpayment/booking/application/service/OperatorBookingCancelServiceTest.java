@@ -47,6 +47,7 @@ class OperatorBookingCancelServiceTest {
 	private static final UUID TEMPLE_UUID = UUID.randomUUID();
 	private static final UUID SCHEDULE_UUID = UUID.randomUUID();
 	private static final UUID PAYMENT_UUID = UUID.randomUUID();
+	private static final String PROGRAM_TITLE = "주말 템플스테이";
 	private static final int TOTAL_PRICE = 80_001;
 	private static final int HEADCOUNT = 2;
 	private static final String REASON = "사찰 사정으로 운영이 어렵습니다";
@@ -66,7 +67,7 @@ class OperatorBookingCancelServiceTest {
 	void setUp() {
 		when(transactionTemplate.execute(any())).thenAnswer(
 			invocation -> ((TransactionCallback<Object>)invocation.getArgument(0)).doInTransaction(null));
-		BookingCanceler bookingCanceler = new BookingCanceler(confirmationPort, saveBookingPort,
+		BookingCanceler bookingCanceler = new BookingCanceler(confirmationPort, loadBookingPort, saveBookingPort,
 			new SeatHoldReleaser(seatHoldPort), outboxEventRecorder);
 		service = new OperatorBookingCancelService(loadBookingPort, checkOperatorPermissionPort, bookingCanceler,
 			transactionTemplate);
@@ -93,7 +94,7 @@ class OperatorBookingCancelServiceTest {
 		verify(seatHoldPort).release(SCHEDULE_UUID, HEADCOUNT);
 		verify(outboxEventRecorder).record("BOOKING", BOOKING_UUID, "BookingCanceled",
 			new BookingCanceledPayload(BOOKING_UUID, USER_UUID, CancelType.OPERATOR, PAYMENT_UUID, TOTAL_PRICE, 100,
-				"CANCEL:" + BOOKING_UUID));
+				"CANCEL:" + BOOKING_UUID, TEMPLE_UUID, PROGRAM_TITLE, null));
 	}
 
 	@Test
@@ -107,7 +108,8 @@ class OperatorBookingCancelServiceTest {
 		assertThat(result).isEqualTo(new BookingCancellation(BOOKING_UUID, BookingStatus.CANCELED, 0, 0));
 		verify(confirmationPort).releaseSeats(SCHEDULE_UUID, HEADCOUNT);
 		verify(outboxEventRecorder).record("BOOKING", BOOKING_UUID, "BookingCanceled",
-			new BookingCanceledPayload(BOOKING_UUID, USER_UUID, CancelType.OPERATOR, null, 0, 0, null));
+			new BookingCanceledPayload(BOOKING_UUID, USER_UUID, CancelType.OPERATOR, null, 0, 0, null, TEMPLE_UUID,
+				PROGRAM_TITLE, null));
 	}
 
 	@Test
@@ -186,6 +188,7 @@ class OperatorBookingCancelServiceTest {
 			.scheduleUuid(SCHEDULE_UUID)
 			.userUuid(USER_UUID)
 			.templeUuid(TEMPLE_UUID)
+			.programTitle(PROGRAM_TITLE)
 			.adultCount(1)
 			.youthCount(1)
 			.totalPrice(TOTAL_PRICE)

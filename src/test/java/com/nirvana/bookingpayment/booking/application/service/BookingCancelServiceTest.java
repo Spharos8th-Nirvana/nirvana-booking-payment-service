@@ -48,6 +48,8 @@ class BookingCancelServiceTest {
 	private static final UUID BOOKING_UUID = UUID.randomUUID();
 	private static final UUID SCHEDULE_UUID = UUID.randomUUID();
 	private static final UUID PAYMENT_UUID = UUID.randomUUID();
+	private static final UUID TEMPLE_UUID = UUID.randomUUID();
+	private static final String PROGRAM_TITLE = "주말 템플스테이";
 	private static final int TOTAL_PRICE = 80_001;
 	private static final int HEADCOUNT = 2;
 	private static final String REASON = "일정이 바뀌었어요";
@@ -69,7 +71,7 @@ class BookingCancelServiceTest {
 
 	@BeforeEach
 	void setUp() {
-		BookingCanceler bookingCanceler = new BookingCanceler(confirmationPort, saveBookingPort,
+		BookingCanceler bookingCanceler = new BookingCanceler(confirmationPort, loadBookingPort, saveBookingPort,
 			new SeatHoldReleaser(seatHoldPort), outboxEventRecorder);
 		service = new BookingCancelService(loadBookingPort, loadScheduleInventoryPort, bookingCanceler,
 			JsonMapper.builder().build(), KOREA_JAN_30);
@@ -94,8 +96,8 @@ class BookingCancelServiceTest {
 		verify(confirmationPort).releaseSeats(SCHEDULE_UUID, HEADCOUNT);
 		verify(seatHoldPort).release(SCHEDULE_UUID, HEADCOUNT);
 		verify(outboxEventRecorder).record("BOOKING", BOOKING_UUID, "BookingCanceled",
-			new BookingCanceledPayload(BOOKING_UUID, USER_UUID, CancelType.USER, null, 0, 0, null));
-		verify(loadScheduleInventoryPort, never()).findByScheduleUuid(any());
+			new BookingCanceledPayload(BOOKING_UUID, USER_UUID, CancelType.USER, null, 0, 0, null, TEMPLE_UUID,
+				PROGRAM_TITLE, null));
 	}
 
 	// 오늘은 한국 1월 30일이다. 규정은 7일 전까지 100%, 3일 전까지 50%, 그 뒤는 환불 불가다.
@@ -122,7 +124,7 @@ class BookingCancelServiceTest {
 		String cancelRequestKey = refundAmount > 0 ? "CANCEL:" + BOOKING_UUID : null;
 		verify(outboxEventRecorder).record("BOOKING", BOOKING_UUID, "BookingCanceled",
 			new BookingCanceledPayload(BOOKING_UUID, USER_UUID, CancelType.USER, PAYMENT_UUID, refundAmount,
-				refundRate, cancelRequestKey));
+				refundRate, cancelRequestKey, TEMPLE_UUID, PROGRAM_TITLE, KOREA_TODAY.plusDays(daysBeforeStart)));
 		verify(confirmationPort).releaseSeats(SCHEDULE_UUID, HEADCOUNT);
 	}
 
@@ -138,7 +140,8 @@ class BookingCancelServiceTest {
 		assertThat(result.refundRate()).isZero();
 		assertThat(booking.getStatus()).isEqualTo(BookingStatus.CANCELED);
 		verify(outboxEventRecorder).record("BOOKING", BOOKING_UUID, "BookingCanceled",
-			new BookingCanceledPayload(BOOKING_UUID, USER_UUID, CancelType.USER, PAYMENT_UUID, 0, 0, null));
+			new BookingCanceledPayload(BOOKING_UUID, USER_UUID, CancelType.USER, PAYMENT_UUID, 0, 0, null,
+				TEMPLE_UUID, PROGRAM_TITLE, KOREA_TODAY.minusDays(3)));
 	}
 
 	@Test
@@ -213,6 +216,8 @@ class BookingCancelServiceTest {
 			.uuid(BOOKING_UUID)
 			.scheduleUuid(SCHEDULE_UUID)
 			.userUuid(USER_UUID)
+			.templeUuid(TEMPLE_UUID)
+			.programTitle(PROGRAM_TITLE)
 			.adultCount(1)
 			.youthCount(1)
 			.totalPrice(TOTAL_PRICE)

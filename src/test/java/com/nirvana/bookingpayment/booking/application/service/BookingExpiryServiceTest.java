@@ -69,7 +69,7 @@ class BookingExpiryServiceTest {
 	void setUp() {
 		when(transactionTemplate.execute(any())).thenAnswer(
 			invocation -> ((TransactionCallback<Object>)invocation.getArgument(0)).doInTransaction(null));
-		BookingCanceler bookingCanceler = new BookingCanceler(confirmationPort, saveBookingPort,
+		BookingCanceler bookingCanceler = new BookingCanceler(confirmationPort, loadBookingPort, saveBookingPort,
 			new SeatHoldReleaser(seatHoldPort), outboxEventRecorder);
 		service = new BookingExpiryService(loadBookingPort, paymentStatusPort, bookingCanceler, transactionTemplate,
 			Clock.fixed(NOW, ZoneOffset.UTC), UNCERTAIN_GRACE);
@@ -257,7 +257,7 @@ class BookingExpiryServiceTest {
 
 	private void verifyCanceledEvent(Booking booking) {
 		verify(outboxEventRecorder).record("BOOKING", booking.getUuid(), "BookingCanceled",
-			BookingCanceledPayload.expired(booking));
+			BookingCanceledPayload.expired(booking, null));
 	}
 
 	private void verifyNoCanceledEvent(Booking booking) {
