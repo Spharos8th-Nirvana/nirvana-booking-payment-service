@@ -19,6 +19,7 @@ public class Booking {
 	private static final Duration PAYMENT_DEADLINE = Duration.ofHours(3);
 	private static final int MIN_HEADCOUNT = 1;
 	private static final String PHONE_SEPARATOR = "-";
+	private static final int PERCENT = 100;
 
 	private final Long id;
 	private final UUID uuid;
@@ -113,6 +114,11 @@ public class Booking {
 	// 좌석 차감·반환에 쓰는 총 인원이다. (BK-07, BK-13)
 	public int calculateHeadcount() {
 		return adultCount + youthCount;
+	}
+
+	// 예약 금액에 환불률(%)을 곱한 환불 금액이다. 원 미만은 버려 결제 금액보다 많이 돌려주지 않는다. (BK-13)
+	public int calculateRefundAmount(int refundRate) {
+		return Math.toIntExact((long)totalPrice * refundRate / PERCENT);
 	}
 
 	// 결제대기이고 기한 전이어야 결제할 수 있다. 기한은 연장하지 않는다. (BK-12)

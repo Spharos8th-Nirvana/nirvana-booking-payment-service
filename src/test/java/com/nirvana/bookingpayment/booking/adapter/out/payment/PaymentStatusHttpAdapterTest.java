@@ -3,7 +3,7 @@ package com.nirvana.bookingpayment.booking.adapter.out.payment;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.headerDoesNotExist;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
@@ -30,7 +30,6 @@ import com.nirvana.internalauth.InternalAuthFilter;
 class PaymentStatusHttpAdapterTest {
 
 	private static final String BASE_URL = "http://payment.test";
-	private static final String SECRET = "test-internal-token-secret-0123456789";
 	private static final UUID BOOKING_UUID = UUID.fromString("55555555-5555-5555-5555-555555555555");
 	private static final String STATUS_URL = BASE_URL + "/internal/payments?bookingUuid=" + BOOKING_UUID;
 
@@ -40,10 +39,12 @@ class PaymentStatusHttpAdapterTest {
 
 	@ParameterizedTest
 	@EnumSource(BookingPaymentStatus.class)
-	void 예약_UUID와_내부_토큰을_보내고_판정_값을_그대로_돌려준다(BookingPaymentStatus status) {
+	void 인증_헤더_없이_예약_UUID를_보내고_판정_값을_그대로_돌려준다(BookingPaymentStatus status) {
 		server.expect(requestTo(STATUS_URL))
 			.andExpect(method(HttpMethod.GET))
-			.andExpect(header(InternalAuthFilter.INTERNAL_TOKEN, SECRET))
+			.andExpect(headerDoesNotExist(InternalAuthFilter.INTERNAL_TOKEN))
+			.andExpect(headerDoesNotExist(InternalAuthFilter.USER_ID))
+			.andExpect(headerDoesNotExist(InternalAuthFilter.ACCOUNT_TYPE))
 			.andRespond(withSuccess("""
 				{"success":true,"data":{"status":"%s","paymentUuid":null,"approvedAt":null},"error":null}
 				""".formatted(status.name()), MediaType.APPLICATION_JSON));
@@ -106,6 +107,6 @@ class PaymentStatusHttpAdapterTest {
 	}
 
 	private PaymentStatusHttpAdapter adapter(String baseUrl) {
-		return new PaymentStatusHttpAdapter(builder, baseUrl, SECRET, loadBalancer);
+		return new PaymentStatusHttpAdapter(builder, baseUrl, loadBalancer);
 	}
 }

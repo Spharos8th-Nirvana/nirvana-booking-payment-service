@@ -1,5 +1,7 @@
 package com.nirvana.bookingpayment.booking.application.service;
 
+import java.util.UUID;
+
 import org.springframework.stereotype.Component;
 
 import com.nirvana.bookingpayment.booking.application.port.out.BookingPaymentConfirmationPort;
@@ -7,28 +9,37 @@ import com.nirvana.bookingpayment.booking.application.port.out.SaveBookingPort;
 import com.nirvana.bookingpayment.booking.domain.model.Booking;
 import com.nirvana.bookingpayment.booking.domain.model.BookingStatusHistory;
 import com.nirvana.bookingpayment.booking.domain.model.UpdateByType;
+import com.nirvana.bookingpayment.global.outbox.OutboxEventRecorder;
 
 import lombok.RequiredArgsConstructor;
 
-// 결제대기 예약을 기한 만료로 취소하고 좌석 반환·이력·BookingCanceled(EXPIRED)를 함께 남긴다. 늦은 승인과 만료 배치가 같이 쓴다. (BK-41, BK-42)
+// 예약을 취소하고 좌석 반환·상태 이력·BookingCanceled를 함께 남긴다. 기한 만료·이용자 취소·사찰 취소가 같이 쓴다. (BK-13, BK-25, BK-42)
 @Component
 @RequiredArgsConstructor
-class BookingExpirer {
+class BookingCanceler {
 
-	private static final String CHANGE_REASON = "결제 기한 만료";
+	private static final String EXPIRED_REASON = "결제 기한 만료";
 
 	private final BookingPaymentConfirmationPort confirmations;
 	private final SaveBookingPort bookings;
 	private final SeatHoldReleaser seatHoldReleaser;
+	private final OutboxEventRecorder outboxEventRecorder;
+
+	// 결제대기 예약을 기한 만료로 취소한다. 늦은 승인과 만료 배치가 쓴다. (BK-41, BK-42)
+	void expire(Booking booking) {
+		cancel(booking, UpdateByType.SYSTEM, null, EXPIRED_REASON, BookingCanceledPayload.expired(booking));
+	}
 
 	// 잠근 예약을 호출하는 쪽 트랜잭션 안에서 취소한다. Redis 좌석은 커밋 뒤에 돌려준다.
-	void expire(Booking booking) {
+	void cancel(Booking booking, UpdateByType updateByType, UUID updateBy, String changeReason,
+		BookingCanceledPayload event) {
 		booking.cancel();
 		bookings.save(booking);
 		bookings.saveStatusHistory(BookingStatusHistory.record(booking.getId(), booking.getStatus(),
-			UpdateByType.SYSTEM, null, CHANGE_REASON));
+			updateByType, updateBy, changeReason));
 		confirmations.releaseSeats(booking.getScheduleUuid(), booking.calculateHeadcount());
 		seatHoldReleaser.releaseAfterCommit(booking.getScheduleUuid(), booking.calculateHeadcount());
-		confirmations.appendExpired(booking);
+		outboxEventRecorder.record(BookingCanceledPayload.AGGREGATE_TYPE, booking.getUuid(),
+			BookingCanceledPayload.EVENT_TYPE, event);
 	}
 }

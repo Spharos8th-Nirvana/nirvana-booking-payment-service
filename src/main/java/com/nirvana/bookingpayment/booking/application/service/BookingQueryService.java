@@ -3,7 +3,6 @@ package com.nirvana.bookingpayment.booking.application.service;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -30,14 +29,12 @@ import com.nirvana.bookingpayment.booking.application.port.out.LoadScheduleInven
 import com.nirvana.bookingpayment.booking.domain.model.Booking;
 import com.nirvana.bookingpayment.booking.domain.model.BookingStatus;
 import com.nirvana.bookingpayment.booking.domain.model.RefundPolicy;
-import com.nirvana.bookingpayment.booking.domain.model.RefundRule;
 import com.nirvana.bookingpayment.booking.domain.model.ScheduleInventory;
 import com.nirvana.bookingpayment.booking.domain.model.TempleGate;
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
 
 import lombok.RequiredArgsConstructor;
-import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
 // 본인 예약 조회와 관리자 전체 예약 조회. 남의 예약은 존재 여부를 숨기려고 없는 예약과 같은 404로 답한다.
@@ -46,9 +43,6 @@ import tools.jackson.databind.json.JsonMapper;
 @RequiredArgsConstructor
 public class BookingQueryService
 	implements GetBookingUseCase, ListMyBookingsUseCase, GetBookingDetailUseCase, ListAdminBookingsUseCase {
-
-	private static final TypeReference<List<RefundRule>> REFUND_RULES = new TypeReference<>() {
-	};
 
 	private final LoadBookingPort loadBookingPort;
 	private final LoadScheduleInventoryPort loadScheduleInventoryPort;
@@ -125,7 +119,7 @@ public class BookingQueryService
 		if (!booking.isCancelable() || startDate == null) {
 			return null;
 		}
-		RefundPolicy policy = new RefundPolicy(jsonMapper.readValue(booking.getRefundPolicySnapshot(), REFUND_RULES));
+		RefundPolicy policy = RefundPolicySnapshot.read(jsonMapper, booking);
 		long daysBeforeStart = RefundPolicy.calculateDaysBeforeStart(startDate, LocalDateTime.now(clock));
 		return new BookingDetail.RefundGuide(policy.rules(), daysBeforeStart,
 			policy.findRuleFor(daysBeforeStart).orElse(null));

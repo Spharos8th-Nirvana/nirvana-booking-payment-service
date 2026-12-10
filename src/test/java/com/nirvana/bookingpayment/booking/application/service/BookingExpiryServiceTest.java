@@ -42,6 +42,7 @@ import com.nirvana.bookingpayment.booking.domain.model.Booking;
 import com.nirvana.bookingpayment.booking.domain.model.BookingStatus;
 import com.nirvana.bookingpayment.booking.domain.model.BookingStatusHistory;
 import com.nirvana.bookingpayment.booking.domain.model.UpdateByType;
+import com.nirvana.bookingpayment.global.outbox.OutboxEventRecorder;
 
 // 만료 배치가 결제 상태에 따라 취소·건너뛰기를 고르고, 잠근 뒤 다시 확인하며, 한 건 실패가 나머지를 막지 않는지 본다. (BK-42)
 class BookingExpiryServiceTest {
@@ -59,6 +60,7 @@ class BookingExpiryServiceTest {
 	private final SaveBookingPort saveBookingPort = mock(SaveBookingPort.class);
 	private final SeatHoldPort seatHoldPort = mock(SeatHoldPort.class);
 	private final TransactionTemplate transactionTemplate = mock(TransactionTemplate.class);
+	private final OutboxEventRecorder outboxEventRecorder = mock(OutboxEventRecorder.class);
 
 	private BookingExpiryService service;
 
@@ -67,9 +69,9 @@ class BookingExpiryServiceTest {
 	void setUp() {
 		when(transactionTemplate.execute(any())).thenAnswer(
 			invocation -> ((TransactionCallback<Object>)invocation.getArgument(0)).doInTransaction(null));
-		BookingExpirer bookingExpirer = new BookingExpirer(confirmationPort, saveBookingPort,
-			new SeatHoldReleaser(seatHoldPort));
-		service = new BookingExpiryService(loadBookingPort, paymentStatusPort, bookingExpirer, transactionTemplate,
+		BookingCanceler bookingCanceler = new BookingCanceler(confirmationPort, saveBookingPort,
+			new SeatHoldReleaser(seatHoldPort), outboxEventRecorder);
+		service = new BookingExpiryService(loadBookingPort, paymentStatusPort, bookingCanceler, transactionTemplate,
 			Clock.fixed(NOW, ZoneOffset.UTC), UNCERTAIN_GRACE);
 	}
 
@@ -93,7 +95,7 @@ class BookingExpiryServiceTest {
 		assertThat(history.getValue().getChangeReason()).isEqualTo("결제 기한 만료");
 		verify(confirmationPort).releaseSeats(booking.getScheduleUuid(), 2);
 		verify(seatHoldPort).release(booking.getScheduleUuid(), 2);
-		verify(confirmationPort).appendExpired(booking);
+		verifyCanceledEvent(booking);
 	}
 
 	@ParameterizedTest
@@ -171,9 +173,9 @@ class BookingExpiryServiceTest {
 		int expired = service.expireOverdueBookings();
 
 		assertThat(expired).isEqualTo(1);
-		verify(confirmationPort).appendExpired(succeeding);
-		verify(confirmationPort, never()).appendExpired(failing);
-		verify(confirmationPort, never()).appendExpired(statusFailing);
+		verifyCanceledEvent(succeeding);
+		verifyNoCanceledEvent(failing);
+		verifyNoCanceledEvent(statusFailing);
 	}
 
 	@ParameterizedTest
@@ -190,8 +192,8 @@ class BookingExpiryServiceTest {
 		assertThat(expired).isEqualTo(1);
 		assertThat(withinGrace.getStatus()).isEqualTo(BookingStatus.PENDING_PAYMENT);
 		assertThat(pastGrace.getStatus()).isEqualTo(BookingStatus.CANCELED);
-		verify(confirmationPort).appendExpired(pastGrace);
-		verify(confirmationPort, never()).appendExpired(withinGrace);
+		verifyCanceledEvent(pastGrace);
+		verifyNoCanceledEvent(withinGrace);
 	}
 
 	@Test
@@ -253,11 +255,20 @@ class BookingExpiryServiceTest {
 		return new OverdueBooking(1L, booking.getUuid(), booking.getExpiresAt());
 	}
 
+	private void verifyCanceledEvent(Booking booking) {
+		verify(outboxEventRecorder).record("BOOKING", booking.getUuid(), "BookingCanceled",
+			BookingCanceledPayload.expired(booking));
+	}
+
+	private void verifyNoCanceledEvent(Booking booking) {
+		verify(outboxEventRecorder, never()).record(any(), eq(booking.getUuid()), any(), any());
+	}
+
 	private void verifyNothingSaved() {
 		verify(saveBookingPort, never()).save(any());
 		verify(saveBookingPort, never()).saveStatusHistory(any());
 		verify(confirmationPort, never()).releaseSeats(any(), anyInt());
-		verify(confirmationPort, never()).appendExpired(any());
+		verify(outboxEventRecorder, never()).record(any(), any(), any(), any());
 		verify(seatHoldPort, never()).release(any(), anyInt());
 	}
 

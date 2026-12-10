@@ -19,7 +19,7 @@ import lombok.RequiredArgsConstructor;
 class ConfirmBookingPaymentService implements ConfirmBookingPaymentUseCase {
 	private final BookingPaymentConfirmationPort confirmations;
 	private final SaveBookingPort bookings;
-	private final BookingExpirer bookingExpirer;
+	private final BookingCanceler bookingCanceler;
 
 	@Override
 	@Transactional
@@ -42,7 +42,7 @@ class ConfirmBookingPaymentService implements ConfirmBookingPaymentUseCase {
 		var pending = booking.getStatus() == BookingStatus.PENDING_PAYMENT;
 		var late = !command.approvedAt().isBefore(booking.getExpiresAt());
 		if (pending && late) {
-			bookingExpirer.expire(booking);
+			bookingCanceler.expire(booking);
 		}
 		if (!pending || late || !booking.matchesTotalPrice(command.amount())) {
 			confirmations.appendConfirmFailed(command.bookingUuid(), command.paymentUuid(), FailureReason.NOT_PAYABLE);

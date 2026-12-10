@@ -16,8 +16,6 @@ public interface BookingPaymentConfirmationPort {
 
 	void appendConfirmFailed(UUID bookingUuid, UUID paymentUuid, FailureReason reason);
 
-	void appendExpired(Booking booking);
-
 	enum FailureReason {
 		DUPLICATE, NOT_PAYABLE
 	}
