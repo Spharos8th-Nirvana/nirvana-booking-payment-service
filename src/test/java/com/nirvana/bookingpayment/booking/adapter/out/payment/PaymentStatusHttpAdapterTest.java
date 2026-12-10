@@ -3,6 +3,7 @@ package com.nirvana.bookingpayment.booking.adapter.out.payment;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.headerDoesNotExist;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
@@ -23,6 +24,7 @@ import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
 import com.nirvana.bookingpayment.booking.application.port.out.BookingPaymentStatus;
+import com.nirvana.internalauth.InternalAuthFilter;
 
 // 결제 상태 요청 형식과, 응답·장애를 예약 쪽 상태로 어떻게 바꾸는지 본다. (BK-42, PAY-10)
 class PaymentStatusHttpAdapterTest {
@@ -37,9 +39,12 @@ class PaymentStatusHttpAdapterTest {
 
 	@ParameterizedTest
 	@EnumSource(BookingPaymentStatus.class)
-	void 예약_UUID와_내부_토큰을_보내고_판정_값을_그대로_돌려준다(BookingPaymentStatus status) {
+	void 인증_헤더_없이_예약_UUID를_보내고_판정_값을_그대로_돌려준다(BookingPaymentStatus status) {
 		server.expect(requestTo(STATUS_URL))
 			.andExpect(method(HttpMethod.GET))
+			.andExpect(headerDoesNotExist(InternalAuthFilter.INTERNAL_TOKEN))
+			.andExpect(headerDoesNotExist(InternalAuthFilter.USER_ID))
+			.andExpect(headerDoesNotExist(InternalAuthFilter.ACCOUNT_TYPE))
 			.andRespond(withSuccess("""
 				{"success":true,"data":{"status":"%s","paymentUuid":null,"approvedAt":null},"error":null}
 				""".formatted(status.name()), MediaType.APPLICATION_JSON));
