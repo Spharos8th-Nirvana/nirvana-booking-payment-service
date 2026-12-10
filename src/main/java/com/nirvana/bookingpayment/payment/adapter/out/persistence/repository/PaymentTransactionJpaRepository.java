@@ -22,6 +22,36 @@ import jakarta.persistence.LockModeType;
 
 public interface PaymentTransactionJpaRepository extends JpaRepository<PaymentTransactionJpaEntity, Long> {
 
+	String ADMIN_LIST_FILTER = """
+		from PaymentTransactionJpaEntity p
+		where (:number is null or p.uuid = :number or p.orderId = :number
+			or p.bookingUuid = :number or p.bookingUuid = :matchedBookingUuid)
+		  and (:type is null or p.transactionType = :type)
+		  and (:status is null or p.status = :status)
+		  and (:method is null or p.method = :method)
+		""";
+
+	@Query(value = """
+		select p.uuid as uuid, p.bookingUuid as bookingUuid, p.orderId as orderId,
+			p.transactionType as transactionType, p.status as status, p.method as method,
+			p.amount as amount, p.pgProvider as pgProvider, p.createdAt as createdAt
+		""" + ADMIN_LIST_FILTER + " order by p.createdAt desc, p.id desc",
+		countQuery = "select count(p) " + ADMIN_LIST_FILTER)
+	Page<AdminTransactionRow> findForAdmin(String number, String matchedBookingUuid, TransactionType type,
+		TransactionStatus status, PaymentMethod method, Pageable pageable);
+
+	interface AdminTransactionRow {
+		String getUuid();
+		String getBookingUuid();
+		String getOrderId();
+		TransactionType getTransactionType();
+		TransactionStatus getStatus();
+		PaymentMethod getMethod();
+		int getAmount();
+		String getPgProvider();
+		LocalDateTime getCreatedAt();
+	}
+
 	Optional<PaymentTransactionJpaEntity> findByBookingUuidAndIdempotencyKeyAndTransactionType(
 		String bookingUuid, String idempotencyKey, TransactionType type);
 
