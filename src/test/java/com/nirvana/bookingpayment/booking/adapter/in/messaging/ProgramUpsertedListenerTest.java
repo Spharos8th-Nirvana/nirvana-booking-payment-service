@@ -3,6 +3,7 @@ package com.nirvana.bookingpayment.booking.adapter.in.messaging;
 import static com.nirvana.bookingpayment.booking.adapter.in.messaging.ListenerTestEnvelopes.EVENT_ID;
 import static com.nirvana.bookingpayment.booking.adapter.in.messaging.ListenerTestEnvelopes.envelope;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -14,6 +15,9 @@ import java.util.UUID;
 
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import com.nirvana.bookingpayment.booking.application.port.in.SyncProgramReferenceUseCase;
 import com.nirvana.bookingpayment.booking.domain.model.ProgramReferenceCategory;
@@ -35,6 +39,28 @@ class ProgramUpsertedListenerTest {
 		verify(programs).sync(new SyncProgramReferenceUseCase.Command(EVENT_ID, PROGRAM_UUID, TEMPLE_UUID, "봉은사",
 			"산사의 하루", ProgramReferenceCategory.TEMPLE_STAY, 80_000, 50_000, ProgramReferenceStatus.SUSPENDED, false,
 			7L, LocalDateTime.of(2026, 12, 8, 3, 0, 0, 123_000_000)));
+	}
+
+	@ParameterizedTest
+	@EnumSource(ProgramReferenceCategory.class)
+	void 새_category_5개를_그대로_저장한다(ProgramReferenceCategory category) {
+		var payload = payload();
+		payload.put("category", category.name());
+
+		listener.onProgramEvent(record(PROGRAM_UUID, envelope("ProgramUpserted", 1, payload)));
+
+		verify(programs).sync(argThat(command -> command.category() == category));
+	}
+
+	@ParameterizedTest
+	@CsvSource({"OVERNIGHT, TEMPLE_STAY", "DAY, TEMPLE_STAY", "REST, MINDFULNESS", "EXPERIENCE, OTHER"})
+	void 전환_기간에는_옛_category를_새_값으로_바꿔_저장한다(String legacy, ProgramReferenceCategory expected) {
+		var payload = payload();
+		payload.put("category", legacy);
+
+		listener.onProgramEvent(record(PROGRAM_UUID, envelope("ProgramUpserted", 1, payload)));
+
+		verify(programs).sync(argThat(command -> command.category() == expected));
 	}
 
 	@Test
