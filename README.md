@@ -122,7 +122,7 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 | `BOOKING_EXPIRY_ENABLED` | `true` | `false`면 배치를 만들지 않습니다. 테스트(`./gradlew test`)에서는 끕니다 |
 | `BOOKING_EXPIRY_FIXED_DELAY` | `PT1M` | 실행 간격(ISO-8601). 앞 실행이 끝난 뒤부터 잽니다 |
 | `BOOKING_EXPIRY_UNCERTAIN_GRACE` | `PT30M` | 결제 진행 중이거나 결제 상태를 확인할 수 없어도 기한 + 이 시간이 지나면 취소합니다 |
-| `PAYMENT_SERVICE_URL` | local: `http://localhost:${server.port}`, 그 외: 없음 | 결제 내부 API 주소. 비우면 Eureka에서 `booking-payment-service`를 찾습니다. 요청에는 `X-Internal-Token`(`INTERNAL_TOKEN_SECRET`)을 붙입니다 |
+| `PAYMENT_SERVICE_URL` | local: `http://localhost:${server.port}`, 그 외: 없음 | 결제 내부 API 주소. 비우면 Eureka에서 `booking-payment-service`를 찾습니다. `/internal` 호출이라 인증 헤더를 붙이지 않습니다(팀 결정 34) |
 
 ### 이용자 예약 취소 (BookingCanceled, BK-13)
 
@@ -160,7 +160,7 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 
 | 환경변수 | 기본값 | 설명 |
 | --- | --- | --- |
-| `MEMBER_SERVICE_URL` | local: `http://localhost:8082`, 그 외: 없음 | Member 주소. 비우면 Eureka에서 `member-service`를 찾습니다. 요청에는 `X-Internal-Token`(`INTERNAL_TOKEN_SECRET`)을 붙입니다 |
+| `MEMBER_SERVICE_URL` | local: `http://localhost:8082`, 그 외: 없음 | Member 주소. 비우면 Eureka에서 `member-service`를 찾습니다. `/internal` 호출이라 인증 헤더를 붙이지 않습니다(팀 결정 34) |
 
 이벤트 계약 (자동·운영자 이용완료 공통, 받는 곳: Community `reviewEligibilities`, Passport)
 
@@ -308,6 +308,7 @@ payload 예시(봉투의 `payload` 칸):
 | `X-Internal-Token` + `X-User-Id` + `X-Account-Type` | 통과. 컨트롤러는 `@LoginAccount CurrentAccount`로 받음 |
 | 시크릿 없음·다름, 신원 헤더 하나만 있음·형식 틀림 | 401 `INVALID_INTERNAL_TOKEN` |
 | `@RequireAccountType`과 계정 유형이 다름 | 403 `FORBIDDEN` |
+| `/internal/**`에 헤더 없음(서비스 간 호출) | 통과. 헤더를 붙였는데 값이 틀리면 401 (팀 결정 34) |
 | `/actuator/**`, `/v3/api-docs/**`, `/swagger-ui/**` | 검사 안 함 |
 
 로컬에서 직접 호출할 때는 `.env`의 `INTERNAL_TOKEN_SECRET` 값을 `X-Internal-Token`에 넣습니다.
@@ -336,6 +337,6 @@ build에 포함된 테스트 실행과 CI의 실제 검사 범위는 구분해�
 
 ## 공통 내부 인증 패키지
 
-Gradle과 Docker 빌드는 `com.nirvana:nirvana-internal-auth-filter:0.1.0`을 GitHub Packages에서 받습니다. Actions의 `NIRVANA_PACKAGES_USER` 변수와 `NIRVANA_PACKAGES_TOKEN` Secret을 사용합니다. 로컬 빌드에서도 같은 이름의 환경변수를 사용합니다.
+Gradle과 Docker 빌드는 `com.nirvana:nirvana-internal-auth-filter:0.1.1`을 GitHub Packages에서 받습니다. Actions의 `NIRVANA_PACKAGES_USER` 변수와 `NIRVANA_PACKAGES_TOKEN` Secret을 사용합니다. 로컬 빌드에서도 같은 이름의 환경변수를 사용합니다.
 
-실행 환경에는 Gateway와 같은 32자 이상의 `INTERNAL_TOKEN_SECRET`을 설정합니다. 서비스 간 `/internal/**` 요청에는 `X-Internal-Token`을 전달합니다.
+실행 환경에는 Gateway와 같은 32자 이상의 `INTERNAL_TOKEN_SECRET`을 설정합니다. 서비스 간 `/internal/**` 요청에는 `X-Internal-Token`, `X-User-Id`, `X-Account-Type`을 붙이지 않습니다(팀 결정 34).
