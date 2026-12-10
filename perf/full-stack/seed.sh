@@ -4,6 +4,8 @@
 #
 #   perf/full-stack/seed.sh            # 기본 2만 명
 #   USERS=200 perf/full-stack/seed.sh
+#   SEED_SCALE=large perf/full-stack/seed.sh                    # 조회 전용 큰 카탈로그(사찰 1,000·프로그램 약 1만·회차 약 10만)
+#   SEED_SCALE=large DROP_LARGE=true perf/full-stack/seed.sh    # 큰 카탈로그 삭제 (전체 흐름 측정 전)
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -18,6 +20,26 @@ source "$LOCAL_STACK/env/secrets.env"
 set +a
 
 mysql_root() { docker exec -i -e MYSQL_PWD="$MYSQL_ROOT_PASSWORD" loadtest-mysql mysql -uroot "$@"; }
+
+# 조회 전용 측정용 큰 카탈로그. 사용자·약관·작은 시드는 그대로 두고 outbox 없이 프로그램 서비스 DB에만 넣는다
+if [[ "${SEED_SCALE:-small}" == "large" ]]; then
+	SEED_SCALE=large python3 "$HERE/seed/generate-seed.py" "$OUT_DIR"
+	if [[ "${DROP_LARGE:-false}" == "true" ]]; then
+		mysql_root nirvana_program < "$OUT_DIR/drop-large.sql"
+		echo "[seed] 큰 카탈로그 삭제 완료"
+		exit 0
+	fi
+	started=$SECONDS
+	mysql_root nirvana_program < "$OUT_DIR/catalog-large.sql" > /dev/null
+	mysql_root -N -e "SELECT
+	  (SELECT COUNT(*) FROM nirvana_temple.temples WHERE uuid LIKE '1a000000-%'),
+	  (SELECT COUNT(*) FROM nirvana_program.programs WHERE uuid LIKE '1c000000-%'),
+	  (SELECT COUNT(*) FROM nirvana_program.programSchedules s JOIN nirvana_program.programs p ON p.id = s.programId
+	    WHERE p.uuid LIKE '1c000000-%')" | awk -v s=$((SECONDS - started)) '{printf "[seed] 큰 카탈로그 사찰/프로그램/회차: %s/%s/%s (%d초)\n", $1, $2, $3, s}'
+	mysql_root -N -e "SELECT table_schema, ROUND(SUM(data_length + index_length) / 1048576, 1) FROM information_schema.tables
+	  WHERE table_schema IN ('nirvana_temple', 'nirvana_program') GROUP BY table_schema" | awk '{printf "[seed] %s %sMB\n", $1, $2}'
+	exit 0
+fi
 
 # BCrypt 해시는 실행할 때만 만든다. Spring BCryptPasswordEncoder와 같은 $2a$ 접두어로 바꾼다
 PASSWORD_HASH="$(htpasswd -nbBC 10 x "$TEST_USER_PASSWORD" | cut -d: -f2 | sed 's/^\$2y\$/$2a$/')"
