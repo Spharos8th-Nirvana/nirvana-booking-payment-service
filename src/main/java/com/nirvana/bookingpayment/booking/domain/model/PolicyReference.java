@@ -29,4 +29,9 @@ public class PolicyReference {
 		this.sourceVersion = sourceVersion;
 		this.updatedAt = updatedAt;
 	}
+
+	// 받은 사본의 sourceVersion이 저장값보다 클 때만 true다. 늦게 온 옛 버전으로 덮어쓰지 않는다. (BK-32, 통합본 27번)
+	public boolean isOlderThan(PolicyReference received) {
+		return sourceVersion < received.sourceVersion;
+	}
 }
