@@ -47,10 +47,16 @@ class BookingPaymentConfirmationPersistenceAdapter implements BookingPaymentConf
 		}
 	}
 
+	// BookingConfirmed를 기록한다. 회차 재고가 없으면 startDate만 null로 남긴다. (BK-44)
 	@Override
 	public void appendConfirmed(Booking booking, UUID paymentUuid) {
-		append(booking.getUuid(), "BookingConfirmed",
-			Map.of("paymentUuid", paymentUuid, "userUuid", booking.getUserUuid()));
+		var details = new LinkedHashMap<String, Object>();
+		details.put("paymentUuid", paymentUuid);
+		details.put("userUuid", booking.getUserUuid());
+		details.put("templeUuid", booking.getTempleUuid());
+		details.put("programTitle", booking.getProgramTitle());
+		details.put("startDate", bookings.findScheduleStartDate(booking.getScheduleUuid().toString()).orElse(null));
+		append(booking.getUuid(), "BookingConfirmed", details);
 	}
 
 	@Override

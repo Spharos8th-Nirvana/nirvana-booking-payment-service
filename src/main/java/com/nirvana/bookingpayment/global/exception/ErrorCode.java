@@ -28,7 +28,7 @@ public enum ErrorCode {
 	SCHEDULE_LOCK_FAILED(HttpStatus.CONFLICT, "예약 요청이 몰려 처리하지 못했습니다. 잠시 후 다시 시도해주세요."), // BK-07
 	DUPLICATE_PENDING_BOOKING(HttpStatus.CONFLICT, "같은 일정에 결제를 기다리는 예약이 이미 있습니다."), // BK-08
 	BOOKING_POLICY_UNAVAILABLE(HttpStatus.CONFLICT, "취소·환불 규정을 확인할 수 없습니다. 잠시 후 다시 시도해주세요."), // BK-07, 32
-	PARTICIPANT_GENDER_REQUIRED(HttpStatus.BAD_REQUEST, "숙박형 체험은 참가자 성별을 입력해주세요."), // BK-04
+	PARTICIPANT_GENDER_REQUIRED(HttpStatus.BAD_REQUEST, "템플스테이는 참가자 성별을 입력해주세요."), // BK-04
 	PARTICIPANT_TYPE_NOT_CHANGEABLE(HttpStatus.BAD_REQUEST, "성인·청소년 구분은 바꿀 수 없습니다. 취소 후 다시 예약해주세요."), // BK-14
 	TERMS_NOT_FOUND(HttpStatus.NOT_FOUND, "약관을 찾을 수 없습니다."), // BK-05, 33
 	REQUIRED_TERMS_NOT_AGREED(HttpStatus.BAD_REQUEST, "필수 약관에 동의해주세요."), // BK-05, 07

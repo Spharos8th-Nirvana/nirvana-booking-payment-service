@@ -5,7 +5,7 @@ import java.util.UUID;
 import com.nirvana.bookingpayment.booking.application.port.in.BookingCancellation;
 import com.nirvana.bookingpayment.booking.domain.model.BookingStatus;
 
-// 이용자 예약 취소 결과. 성공하면 상태는 항상 CANCELED이고 환불 금액은 결제가 처리할 예정 값이다. (BK-13)
+// 예약 취소 결과(이용자·사찰). 성공하면 상태는 항상 CANCELED이고 환불 금액은 결제가 처리할 예정 값이다. (BK-13, BK-25)
 public record CancelBookingResponse(
 	UUID bookingUuid,
 	BookingStatus status,

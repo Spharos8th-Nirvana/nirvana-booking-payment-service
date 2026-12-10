@@ -25,7 +25,7 @@ final class ReferenceFixtures {
 			.templeUuid(UUID.randomUUID())
 			.templeName("봉은사")
 			.name("주말 템플스테이")
-			.category(ProgramReferenceCategory.OVERNIGHT)
+			.category(ProgramReferenceCategory.TEMPLE_STAY)
 			.adultPrice(80000)
 			.youthPrice(50000)
 			.status(ProgramReferenceStatus.SUSPENDED)

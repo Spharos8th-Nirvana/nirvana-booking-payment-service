@@ -6,11 +6,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
 
-// 판매 여부·예약 금액·참가자 단가·숙박형 성별 규칙을 Spring·DB 없이 확인한다.
+// 판매 여부·예약 금액·참가자 단가·템플스테이 성별 규칙을 Spring·DB 없이 확인한다.
 class ProgramReferenceTest {
 
 	private static final int ADULT_PRICE = 80_000;
@@ -60,19 +62,20 @@ class ProgramReferenceTest {
 	}
 
 	@Test
-	void 숙박형은_참가자_성별이_없으면_PARTICIPANT_GENDER_REQUIRED다() {
-		ProgramReference overnight = programReference(ProgramReferenceCategory.OVERNIGHT);
+	void 템플스테이는_참가자_성별이_없으면_PARTICIPANT_GENDER_REQUIRED다() {
+		ProgramReference templeStay = programReference(ProgramReferenceCategory.TEMPLE_STAY);
 
-		assertThatThrownBy(() -> overnight.validateParticipantGender(null))
+		assertThatThrownBy(() -> templeStay.validateParticipantGender(null))
 			.isInstanceOf(BusinessException.class)
 			.extracting(e -> ((BusinessException)e).getErrorCode())
 			.isEqualTo(ErrorCode.PARTICIPANT_GENDER_REQUIRED);
-		overnight.validateParticipantGender(Gender.MALE);
+		templeStay.validateParticipantGender(Gender.MALE);
 	}
 
-	@Test
-	void 당일형은_참가자_성별이_없어도_된다() {
-		programReference(ProgramReferenceCategory.DAY).validateParticipantGender(null);
+	@ParameterizedTest
+	@EnumSource(value = ProgramReferenceCategory.class, names = "TEMPLE_STAY", mode = EnumSource.Mode.EXCLUDE)
+	void 템플스테이가_아니면_참가자_성별이_없어도_된다(ProgramReferenceCategory category) {
+		programReference(category).validateParticipantGender(null);
 	}
 
 	@Test
@@ -99,7 +102,7 @@ class ProgramReferenceTest {
 			.templeUuid(UUID.randomUUID())
 			.templeName("봉은사")
 			.name("템플스테이")
-			.category(ProgramReferenceCategory.DAY)
+			.category(ProgramReferenceCategory.TEMPLE_FOOD)
 			.adultPrice(ADULT_PRICE)
 			.youthPrice(YOUTH_PRICE)
 			.status(status)
@@ -128,7 +131,7 @@ class ProgramReferenceTest {
 			.templeUuid(UUID.randomUUID())
 			.templeName("봉은사")
 			.name("주말 템플스테이")
-			.category(ProgramReferenceCategory.OVERNIGHT)
+			.category(ProgramReferenceCategory.TEMPLE_STAY)
 			.adultPrice(adultPrice)
 			.youthPrice(youthPrice)
 			.status(ProgramReferenceStatus.ACTIVE)

@@ -13,6 +13,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Component;
 
+import com.nirvana.bookingpayment.booking.application.port.in.AdminBookingSearchCondition;
 import com.nirvana.bookingpayment.booking.application.port.out.LoadBookingPort;
 import com.nirvana.bookingpayment.booking.application.port.out.OverdueBooking;
 import com.nirvana.bookingpayment.booking.application.port.out.SaveBookingPort;
@@ -31,6 +32,8 @@ public class BookingPersistenceAdapter implements LoadBookingPort, SaveBookingPo
 
 	// 최신 신청순. 같은 시각이면 나중에 들어온 행이 먼저다. 클라이언트 정렬은 받지 않는다. (BK-10)
 	private static final Sort LATEST_FIRST = Sort.by(Sort.Direction.DESC, "createdAt", "id");
+	// 검색어의 %·_를 글자 그대로 찾게 하는 LIKE 이스케이프 문자. 쿼리의 escape '!'와 같아야 한다. (BK-31)
+	private static final String LIKE_ESCAPE = "!";
 
 	private final BookingJpaRepository bookingJpaRepository;
 	private final BookingParticipantJpaRepository bookingParticipantJpaRepository;
@@ -59,6 +62,25 @@ public class BookingPersistenceAdapter implements LoadBookingPort, SaveBookingPo
 			? bookingJpaRepository.findAllByUserUuid(userUuid, latestFirst)
 			: bookingJpaRepository.findAllByUserUuidAndStatus(userUuid, status, latestFirst);
 		return page.map(bookingMapper::toDomain);
+	}
+
+	@Override
+	public Page<Booking> searchBookings(AdminBookingSearchCondition condition, Pageable pageable) {
+		Pageable latestFirst = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), LATEST_FIRST);
+		return bookingJpaRepository.searchForAdmin(condition.status(), toContainsPattern(condition.bookingNumber()),
+				toContainsPattern(condition.templeName()), toContainsPattern(condition.contactName()), latestFirst)
+			.map(bookingMapper::toDomain);
+	}
+
+	// 부분 일치 LIKE 패턴을 만든다. null이면 조건 없음으로 null을 그대로 둔다.
+	private String toContainsPattern(String keyword) {
+		if (keyword == null) {
+			return null;
+		}
+		String escaped = keyword.replace(LIKE_ESCAPE, LIKE_ESCAPE + LIKE_ESCAPE)
+			.replace("%", LIKE_ESCAPE + "%")
+			.replace("_", LIKE_ESCAPE + "_");
+		return "%" + escaped + "%";
 	}
 
 	@Override
@@ -95,6 +117,11 @@ public class BookingPersistenceAdapter implements LoadBookingPort, SaveBookingPo
 	}
 
 	@Override
+	public Optional<LocalDate> findScheduleStartDate(UUID scheduleUuid) {
+		return bookingJpaRepository.findScheduleStartDate(scheduleUuid.toString());
+	}
+
+	@Override
 	public Optional<Booking> findLockedBooking(UUID bookingUuid) {
 		return bookingJpaRepository.findLockedByUuid(bookingUuid).map(bookingMapper::toDomain);
 	}
@@ -106,6 +133,36 @@ public class BookingPersistenceAdapter implements LoadBookingPort, SaveBookingPo
 		}
 		return bookingJpaRepository.findOverdueByStatusAfter(BookingStatus.PENDING_PAYMENT, now, after.expiresAt(),
 			after.id(), Limit.of(limit));
+	}
+
+	@Override
+	public boolean existsBookingInSchedule(UUID scheduleUuid) {
+		return bookingJpaRepository.existsByScheduleUuid(scheduleUuid);
+	}
+
+	@Override
+	public boolean existsBookingInProgram(UUID programUuid) {
+		return bookingJpaRepository.existsByProgramUuid(programUuid);
+	}
+
+	@Override
+	public long countOngoingBookingsInSchedule(UUID scheduleUuid) {
+		return bookingJpaRepository.countByScheduleUuidAndStatusIn(scheduleUuid, BookingStatus.ONGOING);
+	}
+
+	@Override
+	public long countOngoingBookingsInProgram(UUID programUuid) {
+		return bookingJpaRepository.countByProgramUuidAndStatusIn(programUuid, BookingStatus.ONGOING);
+	}
+
+	@Override
+	public boolean existsBookingInTemple(UUID templeUuid) {
+		return bookingJpaRepository.existsByTempleUuid(templeUuid);
+	}
+
+	@Override
+	public long countOngoingBookingsInTemple(UUID templeUuid) {
+		return bookingJpaRepository.countByTempleUuidAndStatusIn(templeUuid, BookingStatus.ONGOING);
 	}
 
 	@Override

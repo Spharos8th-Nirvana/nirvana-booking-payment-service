@@ -37,15 +37,16 @@ class ProgramUpsertedListener {
 		var payload = event.payload(Payload.class);
 		event.requireKeyMatches(payload.programUuid());
 		programs.sync(new SyncProgramReferenceUseCase.Command(event.eventId(), payload.programUuid(),
-			payload.templeUuid(), payload.templeName(), payload.name(), payload.category(), payload.adultPrice(),
-			payload.youthPrice(), payload.status(), payload.adminSuspended(), payload.sourceVersion(),
+			payload.templeUuid(), payload.templeName(), payload.name(),
+			ProgramReferenceCategory.valueOf(payload.category()), payload.adultPrice(), payload.youthPrice(),
+			payload.status(), payload.adminSuspended(), payload.sourceVersion(),
 			LocalDateTime.ofInstant(event.occurredAt(), ZoneOffset.UTC)));
 	}
 
-	// ProgramUpserted payload. 모든 필드가 필수이고 가격은 0 이상이다.
+	// ProgramUpserted payload. 모든 필드가 필수, 가격은 0 이상, category는 새 값 이름으로 바꿔 둔다.
 	@JsonIgnoreProperties(ignoreUnknown = true)
 	record Payload(UUID programUuid, UUID templeUuid, String templeName, String name,
-		ProgramReferenceCategory category, Integer adultPrice, Integer youthPrice, ProgramReferenceStatus status,
+		String category, Integer adultPrice, Integer youthPrice, ProgramReferenceStatus status,
 		Boolean adminSuspended, Long sourceVersion) {
 		Payload {
 			if (programUuid == null || templeUuid == null || templeName == null || name == null || category == null
@@ -56,6 +57,17 @@ class ProgramUpsertedListener {
 			if (adultPrice < 0 || youthPrice < 0) {
 				throw new IllegalArgumentException("ProgramUpserted price must not be negative");
 			}
+			category = toCategory(category).name();
 		}
+	}
+
+	// 전환 기간에 옛 category도 새 값으로 바꿔 받는다. 프로그램 배포 후 옛 값 분기를 제거한다. (#159)
+	static ProgramReferenceCategory toCategory(String value) {
+		return switch (value) {
+			case "OVERNIGHT", "DAY" -> ProgramReferenceCategory.TEMPLE_STAY;
+			case "REST" -> ProgramReferenceCategory.MINDFULNESS;
+			case "EXPERIENCE" -> ProgramReferenceCategory.OTHER;
+			default -> ProgramReferenceCategory.valueOf(value);
+		};
 	}
 }

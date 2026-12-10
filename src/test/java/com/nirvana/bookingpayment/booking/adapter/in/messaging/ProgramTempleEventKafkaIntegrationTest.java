@@ -224,7 +224,7 @@ class ProgramTempleEventKafkaIntegrationTest {
 		payload.put("templeUuid", UUID.randomUUID());
 		payload.put("templeName", "봉은사");
 		payload.put("name", name);
-		payload.put("category", "DAY");
+		payload.put("category", "TEMPLE_FOOD");
 		payload.put("adultPrice", 30_000);
 		payload.put("youthPrice", 20_000);
 		payload.put("status", "ACTIVE");

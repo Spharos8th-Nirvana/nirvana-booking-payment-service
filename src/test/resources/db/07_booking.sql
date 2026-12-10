@@ -45,7 +45,7 @@ CREATE TABLE `programReferences` (
   `templeUuid` CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `templeName` VARCHAR(100) NOT NULL,
   `name` VARCHAR(150) NOT NULL,
-  `category` ENUM('OVERNIGHT', 'DAY', 'EXPERIENCE', 'REST') NOT NULL,
+  `category` ENUM('TEMPLE_STAY', 'TEMPLE_FOOD', 'MINDFULNESS', 'SEON_MUDO', 'OTHER') NOT NULL,
   `adultPrice` INT NOT NULL,
   `youthPrice` INT NOT NULL,
   `status` ENUM('ACTIVE', 'SUSPENDED') NOT NULL,
@@ -120,6 +120,7 @@ CREATE TABLE `bookings` (
   KEY `IX_bookings_userUuid_createdAt` (`userUuid`, `createdAt`),
   KEY `IX_bookings_schedule_status` (`scheduleUuid`, `status`),
   KEY `IX_bookings_temple_status` (`templeUuid`, `status`),
+  KEY `IX_bookings_program_status` (`programUuid`, `status`),
   CONSTRAINT `CK_bookings_headcount` CHECK (
     `adultCount` >= 0 AND `youthCount` >= 0 AND (`adultCount` + `youthCount`) >= 1
   ),

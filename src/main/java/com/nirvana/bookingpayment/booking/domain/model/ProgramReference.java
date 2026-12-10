@@ -63,9 +63,9 @@ public class ProgramReference {
 		return type == ParticipantType.ADULT ? adultPrice : youthPrice;
 	}
 
-	// 숙박형은 객실 배정에 성별이 필요하다. (BK-04)
+	// 템플스테이는 객실 배정에 성별이 필요하다. (BK-04)
 	public void validateParticipantGender(Gender gender) {
-		if (category == ProgramReferenceCategory.OVERNIGHT && gender == null) {
+		if (category == ProgramReferenceCategory.TEMPLE_STAY && gender == null) {
 			throw new BusinessException(ErrorCode.PARTICIPANT_GENDER_REQUIRED);
 		}
 	}

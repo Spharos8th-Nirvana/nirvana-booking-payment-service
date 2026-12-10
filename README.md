@@ -66,7 +66,7 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
    | 테이블 | 데이터 |
    | --- | --- |
    | `templeGates` | 사찰 2곳: `…0001` ACTIVE·예약 가능, `…0002` ACTIVE·`statusChanging`(예약 불가) |
-   | `programReferences` | 프로그램 3개: 1번 사찰 OVERNIGHT(성인 80,000 / 청소년 50,000)·DAY(30,000 / 20,000), 2번 사찰 OVERNIGHT(70,000 / 40,000) |
+   | `programReferences` | 프로그램 3개: 1번 사찰 TEMPLE_STAY(성인 80,000 / 청소년 50,000)·TEMPLE_FOOD(30,000 / 20,000), 2번 사찰 TEMPLE_STAY(70,000 / 40,000). TEMPLE_STAY는 참가자 성별 필수(BK-04) |
    | `policyReferences` | 사찰마다 환불 규정 1개(2개): 7일 전까지 100%, 3일 전까지 50% |
    | `scheduleInventory` | 회차 4개(실행일 기준 30~33일 뒤, 정원/예약 수): 1번 사찰 여유 20/0, 거의 마감 10/9, 마감 5/5. 2번 사찰 여유 20/0(사찰 상태 변경 중이라 예약 거절 시험용) |
    | `bookingTerms` | 공통 약관 3개: `PRIVACY_REQUIRED` 적용 중(필수), `THIRD_PARTY_PROVISION` 적용 예정(필수), `PRIVACY_OPTIONAL` 초안(선택, `effectiveAt` NULL) |
@@ -96,6 +96,16 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 | `BOOKING_LIFECYCLE_TOPIC` | `nirvana.booking.booking-lifecycle` | 예약 상태 이벤트 토픽. 메시지 키는 예약 UUID(`aggregateUuid`) |
 | `OUTBOX_DISPATCH_ENABLED` | `true` | `false`면 발행기를 만들지 않아 Kafka에 접속하지 않습니다. 이벤트는 `PENDING`으로 쌓입니다 |
 
+`BookingConfirmed`·`BookingCanceled` payload에는 알림 문구용 선택 필드 세 개가 붙습니다. 키는 항상 있고, 값이 없으면 `null`입니다(K-19). `schemaVersion`은 1 그대로입니다. (BK-44)
+
+| 필드 | 값 |
+| --- | --- |
+| `templeUuid` | 예약의 사찰 UUID |
+| `programTitle` | 예약할 때 저장한 프로그램 이름 |
+| `startDate` | 체험일(`scheduleInventory.startDate`, 한국 날짜 `yyyy-MM-dd`). 회차 재고가 없으면 `null`이고 이벤트는 그대로 기록합니다 |
+
+`BookingConfirmed` payload: `bookingUuid`, `paymentUuid`, `userUuid`, `templeUuid`, `programTitle`, `startDate`.
+
 ### 자동 이용완료 (BookingCompleted)
 
 하루 한 번 배치가 회차 종료일 다음 날 0시(한국 시간)부터 48시간이 지난 `CONFIRMED` 예약을 `COMPLETED`로 바꿉니다. 종료일은 `scheduleInventory.endDate`(한국 날짜)이고, 없으면 시작일(`startDate`)입니다. 정확히 48시간이 된 예약부터 대상이라, 매일 00:10 배치에서는 종료일 3일 뒤에 처리됩니다(예: 12월 6일 종료 → 12월 9일 00:10). 예약마다 따로 트랜잭션을 열어 행을 잠그고, 아직 `CONFIRMED`일 때만 상태 이력(`SYSTEM`)과 `BookingCompleted` 아웃박스 이벤트를 함께 저장합니다. 서버가 여러 대이거나 다시 돌려도 예약 하나는 한 번만 완료됩니다. 한 건이 실패하면 그 예약만 롤백되고 다음 실행에 다시 처리합니다. (BK-43, 발행 이벤트 3)
@@ -115,14 +125,14 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 4. `NONE`이거나 3번의 유예가 지났으면 예약마다 따로 트랜잭션을 열어 행을 잠그고, 아직 기한이 지난 `PENDING_PAYMENT`일 때만 `CANCELED`로 바꿉니다. 좌석 반환(`reservedCount` − 인원), 상태 이력(`SYSTEM`, "결제 기한 만료"), `BookingCanceled` 아웃박스 이벤트를 함께 저장하고, 커밋 뒤 Redis 남은 좌석에도 돌려줍니다. 늦은 승인 만료(BK-41)와 같은 코드를 씁니다.
 5. 그사이 확정·취소됐으면 아무것도 하지 않습니다. 한 건이 실패하면 그 예약만 롤백되고 다음 실행에 다시 봅니다.
 
-`BookingCanceled` payload: `bookingUuid`, `userUuid`, `cancelType`(`EXPIRED`), `paymentUuid`(null), `refundAmount`(0), `refundRate`(0), `cancelRequestKey`(null). 결제는 이 이벤트로 결제 대상을 닫고 남은 `READY` 거래를 만료합니다.
+`BookingCanceled` payload: `bookingUuid`, `userUuid`, `cancelType`(`EXPIRED`), `paymentUuid`(null), `refundAmount`(0), `refundRate`(0), `cancelRequestKey`(null), `templeUuid`, `programTitle`, `startDate`. 결제는 이 이벤트로 결제 대상을 닫고 남은 `READY` 거래를 만료합니다.
 
 | 환경변수 | 기본값 | 설명 |
 | --- | --- | --- |
 | `BOOKING_EXPIRY_ENABLED` | `true` | `false`면 배치를 만들지 않습니다. 테스트(`./gradlew test`)에서는 끕니다 |
 | `BOOKING_EXPIRY_FIXED_DELAY` | `PT1M` | 실행 간격(ISO-8601). 앞 실행이 끝난 뒤부터 잽니다 |
 | `BOOKING_EXPIRY_UNCERTAIN_GRACE` | `PT30M` | 결제 진행 중이거나 결제 상태를 확인할 수 없어도 기한 + 이 시간이 지나면 취소합니다 |
-| `PAYMENT_SERVICE_URL` | local: `http://localhost:${server.port}`, 그 외: 없음 | 결제 내부 API 주소. 비우면 Eureka에서 `booking-payment-service`를 찾습니다. 요청에는 `X-Internal-Token`(`INTERNAL_TOKEN_SECRET`)을 붙입니다 |
+| `PAYMENT_SERVICE_URL` | local: `http://localhost:${server.port}`, 그 외: 없음 | 결제 내부 API 주소. 비우면 Eureka에서 `booking-payment-service`를 찾습니다. `/internal` 호출이라 인증 헤더를 붙이지 않습니다(팀 결정 34) |
 
 ### 이용자 예약 취소 (BookingCanceled, BK-13)
 
@@ -146,8 +156,31 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 | `refundAmount` | 0 | 위 3번 값(0 이상) |
 | `refundRate` | 0 | 위 2번 값(0~100, null 아님) |
 | `cancelRequestKey` | null | 환불이 있으면 `CANCEL:{bookingUuid}`, 0원이면 null |
+| `templeUuid`, `programTitle`, `startDate` | 예약·회차 값 | 예약·회차 값 |
 
 결제는 `refundAmount > 0`일 때만 `USER_CANCEL` 환불을 접수하고 `cancelRequestKey`(UNIQUE)로 같은 환불을 한 번만 받습니다. 결제대기 중 취소했는데 승인 중이던 결제가 나중에 성공하면 결제 확정 처리(BK-41)에서 `NOT_PAYABLE`로 전액 환불됩니다.
+
+### 사찰 측 예약 취소 (BookingCanceled, BK-25)
+
+`POST /api/v1/bookings/{bookingUuid}/operator-cancel` (운영자 계정만, 일반 회원·관리자는 403). 이용자 취소(`/cancel`, 일반 회원만)와 경로를 나눴습니다. 같은 경로·메서드는 컨트롤러 둘에 매핑할 수 없고, 계정 유형별 컨트롤러를 나누는 기존 구조(`/complete`)를 따릅니다. 요청 본문과 검증은 이용자 취소와 같습니다(`{"cancelReason": "..."}`, 필수, 255자 이하, 어기면 400 `VALIDATION_FAILED`와 `error.details`).
+
+1. 예약을 UUID로 읽습니다. 없으면 404 `BOOKING_NOT_FOUND`.
+2. Member `POST /internal/operator-authorizations/check`에 운영자 UUID, 예약의 사찰 UUID, `bookingCancel`을 보내 권한을 묻습니다(MEM-INT-07). 이용완료와 같이 트랜잭션 밖에서 묻습니다. 다른 사찰 소속이거나 권한이 꺼져 있으면 403 `BOOKING_ACCESS_DENIED`, Member 장애는 503 `OPERATOR_PERMISSION_UNAVAILABLE`.
+3. 트랜잭션 안에서 예약 행을 잠가 다시 읽고 `PENDING_PAYMENT`·`CONFIRMED`일 때만 `CANCELED`로 바꿉니다. 아니면 409 `BOOKING_NOT_CANCELABLE`. 회차 시작 뒤에도 취소할 수 있습니다(BK-25에 기간 제한이 없음). 좌석 반환, 상태 이력(`OPERATOR`, `updateBy`=운영자 UUID, 사유), `BookingCanceled` 아웃박스 이벤트를 한 트랜잭션에 저장합니다(`BookingCanceler`).
+4. 응답: `bookingUuid`, `status`(`CANCELED`), `refundRate`, `refundAmount`.
+
+`BookingCanceled` payload (사찰 취소, 전액 환불)
+
+| 필드 | 결제대기 취소 | 확정 취소 |
+| --- | --- | --- |
+| `cancelType` | `OPERATOR` | `OPERATOR` |
+| `paymentUuid` | null | 확정 결제(`confirmedPaymentUuid`) |
+| `refundAmount` | 0 | 예약 금액(`totalPrice`) |
+| `refundRate` | 0 | 100 |
+| `cancelRequestKey` | null | `CANCEL:{bookingUuid}` |
+| `templeUuid`, `programTitle`, `startDate` | 예약·회차 값 | 예약·회차 값 |
+
+결제는 `refundAmount > 0`일 때 `OPERATOR_CANCEL` 환불을 접수합니다.
 
 ### 운영자 이용완료 (BK-27)
 
@@ -160,7 +193,7 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 
 | 환경변수 | 기본값 | 설명 |
 | --- | --- | --- |
-| `MEMBER_SERVICE_URL` | local: `http://localhost:8082`, 그 외: 없음 | Member 주소. 비우면 Eureka에서 `member-service`를 찾습니다. 요청에는 `X-Internal-Token`(`INTERNAL_TOKEN_SECRET`)을 붙입니다 |
+| `MEMBER_SERVICE_URL` | local: `http://localhost:8082`, 그 외: 없음 | Member 주소. 비우면 Eureka에서 `member-service`를 찾습니다. `/internal` 호출이라 인증 헤더를 붙이지 않습니다(팀 결정 34) |
 
 이벤트 계약 (자동·운영자 이용완료 공통, 받는 곳: Community `reviewEligibilities`, Passport)
 
@@ -178,6 +211,35 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 | `programTitle` | string | 예약할 때 저장한 프로그램 이름 |
 | `scheduleUuid` | string (UUID) | 회차 UUID |
 | `completedAt` | string | 이용완료 시각, UTC ISO 8601 초 단위(예: `2026-12-08T15:10:00Z`) |
+
+### 운영자 노쇼 처리 (BK-28)
+
+`POST /api/v1/bookings/{bookingUuid}/no-show` (운영자 계정만). 요청 본문은 없습니다.
+
+1. 예약을 UUID로 읽습니다. 없으면 404 `BOOKING_NOT_FOUND`.
+2. 운영자 이용완료와 같은 방법으로 Member에 `bookingAttendance` 권한을 묻습니다. 없으면 403 `BOOKING_ACCESS_DENIED`, Member가 응답하지 않으면 503 `OPERATOR_PERMISSION_UNAVAILABLE`.
+3. 오늘(한국 날짜)이 회차 시작일(`scheduleInventory.startDate`)보다 이전이면 409 `SCHEDULE_NOT_STARTED`. 시작일 당일부터 처리합니다.
+4. 트랜잭션 안에서 예약 행을 잠그고 `CONFIRMED`일 때만 `NOSHOW`로 바꿉니다. 아니면 409 `BOOKING_NOT_CONFIRMED`. 상태 이력(`OPERATOR`, `updateBy`=운영자 UUID, 사유 "운영자 노쇼 처리")을 저장합니다.
+
+좌석 반환, 환불, 이벤트 발행은 하지 않습니다. 노쇼가 된 예약은 자동 이용완료 대상이 아니므로 `BookingCompleted`가 나가지 않습니다. 노쇼 이벤트는 알림 서비스와 합의한 뒤 추가합니다.
+
+### 관리자 전체 예약 조회 (BK-31)
+
+`GET /api/v1/admin/bookings` (관리자 계정만, 조회만). 사용자·운영자 계정은 403 `FORBIDDEN`입니다.
+
+| 쿼리 파라미터 | 설명 |
+| --- | --- |
+| `bookingNumber` | 예약번호 부분 일치. 최대 30자 |
+| `templeName` | 사찰명 부분 일치. `templeGates.templeName` 기준이라 사찰 사본이 없는 예약은 걸리지 않습니다. 최대 100자 |
+| `contactName` | 예약자 이름 부분 일치. 최대 50자 |
+| `status` | `PENDING_PAYMENT`, `CONFIRMED`, `COMPLETED`, `CANCELED`, `NOSHOW` 중 하나. 다른 값은 400 `VALIDATION_FAILED` |
+| `page`, `size` | page는 0부터, size 기본 20·최대 100. 범위를 벗어나면 400 `VALIDATION_FAILED`(다른 목록 API처럼 100으로 줄이지 않습니다) |
+
+- 모두 선택입니다. 글자 조건은 앞뒤 공백을 지우고, 비어 있으면 조건 없음입니다. `%`·`_`는 글자 그대로 찾습니다. 대소문자는 DB 정렬 규칙(`utf8mb4_0900_ai_ci`)을 따라 구분하지 않습니다.
+- 정렬은 최신 신청순(`createdAt` 내림차순, 같으면 `id` 내림차순) 고정입니다.
+- 응답은 `PageResponse`이고 항목은 `bookingUuid`, `bookingNumber`, `templeName`, `contactName`, `programTitle`, `startDate`(체험 날짜, 한국 날짜 `yyyy-MM-dd`), `status`입니다. 예약자 이름은 마스킹하지 않습니다.
+- 사찰명은 `templeGates`, 체험 날짜는 `scheduleInventory.startDate`에서 한 페이지 분을 묶어 읽습니다. 사본이 없으면 `null`입니다.
+- 요청 한 번에 쿼리는 최대 4번입니다(목록, 개수, 사찰 사본, 회차 재고). `status`만 주면 `IX_bookings_status_expiresAt`을 타고, 부분 일치 조건은 인덱스를 타지 않습니다.
 
 ### 결제·환불 이벤트
 
@@ -257,7 +319,7 @@ done
 | `ScheduleCreated` | `scheduleInventory` 행이 없을 때만 만듭니다(예약 좌석 0). 이미 있으면 그대로 둡니다. `endDate`(한국 날짜, 선택, Program `operationEndDate`)는 회차 종료일로 저장합니다 |
 | `ScheduleCapacityChanged` | 정원 = max(저장값, 받은 값). `version` 낙관적 잠금으로 저장하고, 그사이 예약 좌석 변경과 충돌하면 롤백 후 재시도합니다. 늘었으면 커밋 뒤 Redis 남은 좌석 키를 지웁니다. 재고 행이 아직 없으면 일시 오류로 재시도하고, 10분 뒤 DLT로 갑니다(생성 뒤 DLT에서 다시 보냅니다) |
 | `ScheduleSaleStatusChanged`, 그 밖 | 무시합니다(`bookable`·`saleVersion` 미사용, D-16) |
-| `ProgramUpserted` | `programReferences`를 없으면 만들고, 받은 `sourceVersion`이 저장값보다 클 때만 덮어씁니다(K-17). `updatedAt`은 봉투 `occurredAt` |
+| `ProgramUpserted` | `programReferences`를 없으면 만들고, 받은 `sourceVersion`이 저장값보다 클 때만 덮어씁니다(K-17). `updatedAt`은 봉투 `occurredAt`. `category`는 `TEMPLE_STAY`·`TEMPLE_FOOD`·`MINDFULNESS`·`SEON_MUDO`·`OTHER`이고, 전환 기간에는 옛 값(`OVERNIGHT`·`DAY` → `TEMPLE_STAY`, `REST` → `MINDFULNESS`, `EXPERIENCE` → `OTHER`)도 바꿔 저장합니다(#159) |
 | `TempleUpserted` | `templeGates`를 같은 규칙으로 갱신합니다. `TempleStatusChanged`는 구독하지 않습니다(D-15) |
 
 payload 예시(봉투의 `payload` 칸):
@@ -268,7 +330,7 @@ payload 예시(봉투의 `payload` 칸):
  "bookable": true, "saleVersion": 1, "endDate": "2027-01-06"}
 {"scheduleUuid": "44444444-0000-0000-0000-000000000001", "capacity": 30}
 {"programUuid": "22222222-0000-0000-0000-000000000001", "templeUuid": "11111111-0000-0000-0000-000000000001",
- "templeName": "봉은사", "name": "산사의 하루", "category": "DAY", "adultPrice": 30000, "youthPrice": 20000,
+ "templeName": "봉은사", "name": "산사의 하루", "category": "TEMPLE_STAY", "adultPrice": 30000, "youthPrice": 20000,
  "status": "ACTIVE", "adminSuspended": false, "sourceVersion": 3}
 {"templeUuid": "11111111-0000-0000-0000-000000000001", "ownerOperatorUuid": "33333333-0000-0000-0000-000000000001", "name": "봉은사",
  "status": "ACTIVE", "statusChanging": false, "maxConcurrentCapacity": 40, "sourceVersion": 5}
@@ -308,9 +370,38 @@ payload 예시(봉투의 `payload` 칸):
 | `X-Internal-Token` + `X-User-Id` + `X-Account-Type` | 통과. 컨트롤러는 `@LoginAccount CurrentAccount`로 받음 |
 | 시크릿 없음·다름, 신원 헤더 하나만 있음·형식 틀림 | 401 `INVALID_INTERNAL_TOKEN` |
 | `@RequireAccountType`과 계정 유형이 다름 | 403 `FORBIDDEN` |
+| `/internal/**`에 헤더 없음(서비스 간 호출) | 통과. 헤더를 붙였는데 값이 틀리면 401 (팀 결정 34) |
 | `/actuator/**`, `/v3/api-docs/**`, `/swagger-ui/**` | 검사 안 함 |
 
 로컬에서 직접 호출할 때는 `.env`의 `INTERNAL_TOKEN_SECRET` 값을 `X-Internal-Token`에 넣습니다.
+
+## 내부 API
+
+다른 서비스가 직접 부르는 `/internal/**` API입니다. 게이트웨이 라우트에 넣지 않습니다. 공통 인증 패키지(0.1.1)는 헤더가 하나도 없으면 통과시키고, `X-Internal-Token`을 보냈는데 값이 틀리면 401 `INVALID_INTERNAL_TOKEN`으로 막습니다.
+
+| 경로 | 호출자 | 요청 | 응답 |
+| --- | --- | --- | --- |
+| `GET /internal/payments?bookingUuid=` | Booking 결제 기한 만료 배치 (PAY-10) | 예약 UUID | 200 결제 상태(`VALID_SUCCESS`·`IN_PROGRESS`·`NONE`) |
+| `POST /internal/v1/bookings/usage-checks` | Temple (INACTIVE·CLOSED 전환 전, BK-51·TEM-X-007), Program (판매 중지·회차 폐지·삭제·가격 변경·회차 날짜 변경 전, BK-47·PRG-X-010) | `{ "templeUuid": "UUID" }`, `{ "programUuid": "UUID" }`, `{ "scheduleUuid": "UUID" }` 중 하나 | 200 `{ "hasOngoingBookings": bool, "hasBookingHistory": bool, "ongoingBookingCount": number }` |
+
+예약 사용 여부 확인(`usage-checks`):
+
+- `hasOngoingBookings`: 상태가 `PENDING_PAYMENT`·`CONFIRMED`인 예약이 있음
+- `ongoingBookingCount`: 그 예약 수. 회차 날짜와 상관없이 세므로 이용일이 지났는데 아직 완료·노쇼 처리가 안 된 확정 예약도 들어갑니다. 사찰 전환 불가 안내(TEM-S-011)의 "진행 중 예약 N건"에 씁니다.
+- `hasBookingHistory`: 상태와 관계없이(취소·완료·노쇼 포함) 예약이 있음
+- 예약·재고 행이 없으면 `false`·`false`·`0`으로 200입니다.
+- 셋 다 없거나 2개 이상 보내면 400 `VALIDATION_FAILED`(`details[0].field = singleTarget`), UUID 형식이 틀리면 400 `INVALID_REQUEST`입니다.
+- 확인만 합니다. 행 잠금, 판매 차단(`bookable`·`saleVersion` 변경), 예약 취소·환불, 이벤트 발행은 하지 않습니다. BK-51의 회차 목록·`saleVersion`은 받지 않습니다. 확인 직후 새 예약이 들어올 수 있으므로 사찰은 `temples.statusChanging`으로 판매를 먼저 막습니다(TEM-S-012).
+- 기준별 쿼리: 진행 중 건수 `count` 1번, 건수가 0일 때만 이력 `exists` 1번(최대 2번).
+  - 사찰: `bookings.templeUuid`의 `IX_bookings_temple_status`
+  - 회차: `bookings.scheduleUuid`의 `IX_bookings_schedule_status`
+  - 프로그램: `bookings.programUuid`의 `IX_bookings_program_status`. 이 인덱스가 없는 DB에는 `db/migrations/V004__bookings_program_status_index.sql`을 적용합니다(운영 DB는 2026-12-10 적용).
+
+```bash
+curl -X POST http://localhost:8083/internal/v1/bookings/usage-checks \
+  -H 'Content-Type: application/json' \
+  -d '{"templeUuid":"<templeUuid>"}'
+```
 
 ## 빌드·테스트
 
@@ -336,6 +427,6 @@ build에 포함된 테스트 실행과 CI의 실제 검사 범위는 구분해�
 
 ## 공통 내부 인증 패키지
 
-Gradle과 Docker 빌드는 `com.nirvana:nirvana-internal-auth-filter:0.1.0`을 GitHub Packages에서 받습니다. Actions의 `NIRVANA_PACKAGES_USER` 변수와 `NIRVANA_PACKAGES_TOKEN` Secret을 사용합니다. 로컬 빌드에서도 같은 이름의 환경변수를 사용합니다.
+Gradle과 Docker 빌드는 `com.nirvana:nirvana-internal-auth-filter:0.1.1`을 GitHub Packages에서 받습니다. Actions의 `NIRVANA_PACKAGES_USER` 변수와 `NIRVANA_PACKAGES_TOKEN` Secret을 사용합니다. 로컬 빌드에서도 같은 이름의 환경변수를 사용합니다.
 
-실행 환경에는 Gateway와 같은 32자 이상의 `INTERNAL_TOKEN_SECRET`을 설정합니다. 서비스 간 `/internal/**` 요청에는 `X-Internal-Token`을 전달합니다.
+실행 환경에는 Gateway와 같은 32자 이상의 `INTERNAL_TOKEN_SECRET`을 설정합니다. 서비스 간 `/internal/**` 요청에는 `X-Internal-Token`, `X-User-Id`, `X-Account-Type`을 붙이지 않습니다(팀 결정 34).
