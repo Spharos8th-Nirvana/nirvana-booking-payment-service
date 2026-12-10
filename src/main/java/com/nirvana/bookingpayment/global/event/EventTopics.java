@@ -24,6 +24,10 @@ public final class EventTopics {
 	public static final String TEMPLE_UPSERTED =
 		"${booking-payment.events.topics.temple-upserted:nirvana.temple.temple-upserted}";
 
+	// 사찰 환불 규정 변경(CancellationPolicyActivated). Temple이 발행하고 예약이 받는다. 이름·토픽은 임시다. (통합본 27번)
+	public static final String REFUND_POLICY =
+		"${booking-payment.events.topics.refund-policy:nirvana.temple.cancellation-policy-activated}";
+
 	private EventTopics() {
 	}
 
