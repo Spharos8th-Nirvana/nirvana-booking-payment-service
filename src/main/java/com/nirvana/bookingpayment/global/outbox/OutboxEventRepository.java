@@ -32,4 +32,15 @@ public interface OutboxEventRepository extends JpaRepository<OutboxEvent, Long> 
 		FOR UPDATE SKIP LOCKED
 		""", nativeQuery = true)
 	Optional<OutboxEvent> findDueByIdForUpdate(@Param("id") Long id, @Param("now") LocalDateTime now);
+
+	// 다건 조회: 후보 중 아직 보낼 행을 id 순으로 limit개까지 기본키로 잠근다. 다른 서버가 잠근 행은 건너뛴다. 발행기가 쓴다. (K-11)
+	@Query(value = """
+		SELECT * FROM outboxEvents
+		WHERE id IN (:ids) AND status = 'PENDING' AND nextAttemptAt <= :now
+		ORDER BY id
+		LIMIT :limit
+		FOR UPDATE SKIP LOCKED
+		""", nativeQuery = true)
+	List<OutboxEvent> findDueByIdsForUpdate(@Param("ids") List<Long> ids, @Param("now") LocalDateTime now,
+		@Param("limit") int limit);
 }
