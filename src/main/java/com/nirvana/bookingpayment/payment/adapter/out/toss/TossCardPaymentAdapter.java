@@ -12,7 +12,9 @@ import java.util.Set;
 import java.util.function.Function;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
@@ -42,20 +44,25 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 		"INVALID_REFUND_ACCOUNT_INFO", "INVALID_REFUND_ACCOUNT_NUMBER", "INVALID_BANK");
 
 	private final RestClient client;
+	private final RestClient approvalClient;
 	private final RestClient recoveryClient;
 	private final String secretKey;
 
 	@Autowired
-	TossCardPaymentAdapter(@Value("${payment.toss.secret-key:}") String secretKey) {
-		this(RestClient.builder(), recoveryBuilder(), secretKey);
+	TossCardPaymentAdapter(@Value("${payment.toss.secret-key:}") String secretKey,
+		@Qualifier("tossApprovalRequestFactory") ClientHttpRequestFactory approvalRequestFactory) {
+		this(RestClient.builder(), RestClient.builder().requestFactory(approvalRequestFactory), recoveryBuilder(),
+			secretKey);
 	}
 
 	TossCardPaymentAdapter(RestClient.Builder builder, String secretKey) {
-		this(builder, builder, secretKey);
+		this(builder, builder, builder, secretKey);
 	}
 
-	private TossCardPaymentAdapter(RestClient.Builder builder, RestClient.Builder recoveryBuilder, String secretKey) {
+	private TossCardPaymentAdapter(RestClient.Builder builder, RestClient.Builder approvalBuilder,
+		RestClient.Builder recoveryBuilder, String secretKey) {
 		this.client = builder.baseUrl("https://api.tosspayments.com").build();
+		this.approvalClient = approvalBuilder.baseUrl("https://api.tosspayments.com").build();
 		this.recoveryClient = recoveryBuilder.baseUrl("https://api.tosspayments.com").build();
 		this.secretKey = secretKey;
 	}
@@ -104,7 +111,7 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 
 	private <T> T requestConfirmation(String paymentKey, String orderId, int amount, Class<T> responseType) {
 		try {
-			return client.post()
+			return approvalClient.post()
 				.uri("/v1/payments/confirm")
 				.headers(headers -> headers.setBasicAuth(secretKey, ""))
 				.body(new ConfirmRequest(paymentKey, orderId, amount))

@@ -119,6 +119,11 @@ payment:
   approval-recovery:
     enabled: ${PAYMENT_APPROVAL_RECOVERY_ENABLED:false}
   toss:
+    approval-http:
+      max-connections: ${PAYMENT_TOSS_APPROVAL_MAX_CONNECTIONS:20}
+      pool-timeout: ${PAYMENT_TOSS_APPROVAL_POOL_TIMEOUT:500ms}
+      connect-timeout: ${PAYMENT_TOSS_APPROVAL_CONNECT_TIMEOUT:2s}
+      response-timeout: ${PAYMENT_TOSS_APPROVAL_RESPONSE_TIMEOUT:5s}
     webhook-security-key: ${PAYMENT_TOSS_WEBHOOK_SECURITY_KEY:}
   virtual-account:
     enabled: ${PAYMENT_VIRTUAL_ACCOUNT_ENABLED:false}
