@@ -26,7 +26,7 @@ import com.nirvana.bookingpayment.global.auth.InternalAuthTestHeaders;
 
 import tools.jackson.databind.json.JsonMapper;
 
-// 전환 기간에 옛 토픽(평면)과 새 토픽(봉투 v1)의 결제 성공을 모두 받아 예약을 확정하는지 확인한다. (통합본 §8)
+// 새 결제 성공 토픽에서 기존 평면 형식과 봉투 v1을 모두 처리한다. (통합본 §8)
 @SpringBootTest(properties = {
 	InternalAuthTestHeaders.SECRET_PROPERTY,
 	"spring.datasource.url=jdbc:h2:mem:payment-succeeded-transition;MODE=MySQL",
@@ -38,13 +38,12 @@ import tools.jackson.databind.json.JsonMapper;
 	"app.datasource.payment.password=",
 	"spring.jpa.hibernate.ddl-auto=create-drop"
 })
-@EmbeddedKafka(partitions = 1, topics = {PaymentSucceededTransitionTest.NEW_TOPIC, PaymentSucceededTransitionTest.LEGACY_TOPIC,
+@EmbeddedKafka(partitions = 1, topics = {PaymentSucceededTransitionTest.NEW_TOPIC,
 	"nirvana.booking.booking-lifecycle"})
 @DirtiesContext
 class PaymentSucceededTransitionTest {
 
 	static final String NEW_TOPIC = "nirvana.payment.payment-succeeded";
-	static final String LEGACY_TOPIC = "payment.events";
 	private static final int PRICE = 80_000;
 	private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -58,9 +57,9 @@ class PaymentSucceededTransitionTest {
 	private Clock clock;
 
 	@Test
-	void 옛_토픽의_평면_형식으로_예약이_확정된다() throws Exception {
+	void 새_토픽의_기존_평면_형식으로_예약이_확정된다() throws Exception {
 		var booking = pendingBooking();
-		send(LEGACY_TOPIC, booking, legacy(UUID.randomUUID(), booking.getUuid(), UUID.randomUUID()));
+		send(NEW_TOPIC, booking, legacy(UUID.randomUUID(), booking.getUuid(), UUID.randomUUID()));
 
 		awaitConfirmed(booking);
 	}
@@ -74,11 +73,11 @@ class PaymentSucceededTransitionTest {
 	}
 
 	@Test
-	void 같은_eventId가_두_토픽으로_와도_한_번만_처리한다() throws Exception {
+	void 같은_eventId가_다른_형식으로_와도_한_번만_처리한다() throws Exception {
 		var booking = pendingBooking();
 		var eventId = UUID.randomUUID();
 		var paymentUuid = UUID.randomUUID();
-		send(LEGACY_TOPIC, booking, legacy(eventId, booking.getUuid(), paymentUuid));
+		send(NEW_TOPIC, booking, legacy(eventId, booking.getUuid(), paymentUuid));
 		awaitConfirmed(booking);
 
 		send(NEW_TOPIC, booking, envelope(eventId, booking.getUuid(), paymentUuid));
