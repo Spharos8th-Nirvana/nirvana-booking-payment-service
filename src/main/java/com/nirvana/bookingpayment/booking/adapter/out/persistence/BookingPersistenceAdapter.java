@@ -2,6 +2,7 @@ package com.nirvana.bookingpayment.booking.adapter.out.persistence;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -14,6 +15,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Component;
 
 import com.nirvana.bookingpayment.booking.application.port.in.AdminBookingSearchCondition;
+import com.nirvana.bookingpayment.booking.application.port.in.OperatorBookingSearchCondition;
 import com.nirvana.bookingpayment.booking.application.port.out.LoadBookingPort;
 import com.nirvana.bookingpayment.booking.application.port.out.OverdueBooking;
 import com.nirvana.bookingpayment.booking.application.port.out.SaveBookingPort;
@@ -72,6 +74,24 @@ public class BookingPersistenceAdapter implements LoadBookingPort, SaveBookingPo
 			.map(bookingMapper::toDomain);
 	}
 
+	@Override
+	public Page<Booking> searchTempleBookings(OperatorBookingSearchCondition condition, Pageable pageable) {
+		Pageable latestFirst = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), LATEST_FIRST);
+		return bookingJpaRepository.searchForOperator(condition.templeUuid(), condition.status(),
+				toContainsPattern(condition.programTitle()), toContainsPattern(condition.bookingNumber()),
+				toContainsPattern(condition.contactName()), condition.startDateFrom(), condition.startDateTo(),
+				latestFirst)
+			.map(bookingMapper::toDomain);
+	}
+
+	@Override
+	public List<BookingStatusHistory> listCancelHistories(Collection<Long> bookingIds) {
+		return bookingStatusHistoryJpaRepository.findAllByBookingIdInAndStatus(bookingIds, BookingStatus.CANCELED)
+			.stream()
+			.map(bookingStatusHistoryMapper::toDomain)
+			.toList();
+	}
+
 	// 부분 일치 LIKE 패턴을 만든다. null이면 조건 없음으로 null을 그대로 둔다.
 	private String toContainsPattern(String keyword) {
 		if (keyword == null) {
@@ -86,6 +106,24 @@ public class BookingPersistenceAdapter implements LoadBookingPort, SaveBookingPo
 	@Override
 	public List<BookingParticipant> listParticipants(Long bookingId) {
 		return bookingParticipantJpaRepository.findAllByBookingIdOrderByIdAsc(bookingId).stream()
+			.map(bookingParticipantMapper::toDomain)
+			.toList();
+	}
+
+	@Override
+	public List<Booking> listConfirmedBookingsInSchedule(UUID scheduleUuid) {
+		return bookingJpaRepository.findAllByScheduleUuidAndStatusOrderByCreatedAtAscIdAsc(scheduleUuid,
+				BookingStatus.CONFIRMED).stream()
+			.map(bookingMapper::toDomain)
+			.toList();
+	}
+
+	@Override
+	public List<BookingParticipant> listParticipantsOfBookings(Collection<Long> bookingIds) {
+		if (bookingIds.isEmpty()) {
+			return List.of();
+		}
+		return bookingParticipantJpaRepository.findAllByBookingIdInOrderByRepresentativeDescIdAsc(bookingIds).stream()
 			.map(bookingParticipantMapper::toDomain)
 			.toList();
 	}

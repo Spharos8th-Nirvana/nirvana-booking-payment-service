@@ -2,6 +2,7 @@ package com.nirvana.bookingpayment.booking.application.port.out;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -10,6 +11,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
 import com.nirvana.bookingpayment.booking.application.port.in.AdminBookingSearchCondition;
+import com.nirvana.bookingpayment.booking.application.port.in.OperatorBookingSearchCondition;
 import com.nirvana.bookingpayment.booking.domain.model.Booking;
 import com.nirvana.bookingpayment.booking.domain.model.BookingParticipant;
 import com.nirvana.bookingpayment.booking.domain.model.BookingStatus;
@@ -30,8 +32,20 @@ public interface LoadBookingPort {
 	// 다건 조회: 조건에 맞는 전체 예약을 최신 신청순으로 한 페이지 읽는다. 관리자 예약 목록에서 쓴다. (BK-31)
 	Page<Booking> searchBookings(AdminBookingSearchCondition condition, Pageable pageable);
 
+	// 다건 조회: 한 사찰의 예약을 조건으로 걸러 최신 신청순으로 한 페이지 읽는다. 운영자 예약 목록에서 쓴다. (BK-21, BK-23)
+	Page<Booking> searchTempleBookings(OperatorBookingSearchCondition condition, Pageable pageable);
+
+	// 다건 조회: 여러 예약의 취소 이력을 한 번에 읽는다. 운영자 취소 목록의 취소 주체·사유에서 쓴다. (BK-23)
+	List<BookingStatusHistory> listCancelHistories(Collection<Long> bookingIds);
+
 	// 다건 조회: 예약의 참가자를 입력 순서대로 읽는다. 예약 상세에서 쓴다. (BK-11)
 	List<BookingParticipant> listParticipants(Long bookingId);
+
+	// 다건 조회: 회차의 확정 예약을 신청 순(createdAt, id)으로 읽는다. 운영자 회차 명단에서 쓴다. (BK-24)
+	List<Booking> listConfirmedBookingsInSchedule(UUID scheduleUuid);
+
+	// 다건 조회: 여러 예약의 참가자를 대표 먼저, 입력 순서로 한 번에 읽는다. 운영자 회차 명단에서 쓴다. (BK-24)
+	List<BookingParticipant> listParticipantsOfBookings(Collection<Long> bookingIds);
 
 	// 다건 조회: 예약의 상태 이력을 오래된 순으로 읽는다. 예약 상세에서 쓴다. (BK-11, BK-45)
 	List<BookingStatusHistory> listStatusHistories(Long bookingId);

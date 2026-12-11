@@ -43,6 +43,19 @@ public interface BookingJpaRepository extends JpaRepository<BookingJpaEntity, Lo
 		   select t.templeUuid from TempleGateJpaEntity t where t.templeName like :templeName escape '!'))
 		""";
 
+	// 운영자 사찰 예약 목록의 목록·개수 쿼리가 함께 쓰는 조건. 체험 날짜는 회차 재고 시작일로 거른다. (BK-21)
+	String OPERATOR_SEARCH_WHERE = """
+		 where b.templeUuid = :templeUuid
+		 and (:status is null or b.status = :status)
+		 and (:programTitle is null or b.programTitle like :programTitle escape '!')
+		 and (:bookingNumber is null or b.bookingNumber like :bookingNumber escape '!')
+		 and (:contactName is null or b.contactName like :contactName escape '!')
+		 and ((:startDateFrom is null and :startDateTo is null) or b.scheduleUuid in (
+		   select s.scheduleUuid from ScheduleInventoryJpaEntity s
+		   where (:startDateFrom is null or s.startDate >= :startDateFrom)
+		   and (:startDateTo is null or s.startDate <= :startDateTo)))
+		""";
+
 	// 단건 조회: UK_bookings_uuid로 본인 예약을 읽는다. 예약 결과·상세 조회와 결제 대상 확인에서 쓴다.
 	Optional<BookingJpaEntity> findByUuidAndUserUuid(UUID uuid, UUID userUuid);
 
@@ -62,6 +75,20 @@ public interface BookingJpaRepository extends JpaRepository<BookingJpaEntity, Lo
 	Page<BookingJpaEntity> searchForAdmin(@Param("status") BookingStatus status,
 		@Param("bookingNumber") String bookingNumberPattern, @Param("templeName") String templeNamePattern,
 		@Param("contactName") String contactNamePattern, Pageable pageable);
+
+	// 다건 조회: 한 사찰의 예약을 조건(templeUuid 외 선택)으로 걸러 페이지로 읽는다. 운영자 예약 목록에서 쓴다. (BK-21, BK-23)
+	// IX_bookings_temple_status를 타고, 글자 조건은 '!'로 %·_를 이스케이프한 LIKE 패턴이다.
+	@Query(value = "select b from BookingJpaEntity b" + OPERATOR_SEARCH_WHERE,
+		countQuery = "select count(b) from BookingJpaEntity b" + OPERATOR_SEARCH_WHERE)
+	Page<BookingJpaEntity> searchForOperator(@Param("templeUuid") UUID templeUuid,
+		@Param("status") BookingStatus status, @Param("programTitle") String programTitlePattern,
+		@Param("bookingNumber") String bookingNumberPattern, @Param("contactName") String contactNamePattern,
+		@Param("startDateFrom") LocalDate startDateFrom, @Param("startDateTo") LocalDate startDateTo,
+		Pageable pageable);
+
+	// 다건 조회: IX_bookings_schedule_status로 회차의 해당 상태 예약을 신청 순으로 읽는다. 운영자 회차 명단에서 쓴다. (BK-24)
+	List<BookingJpaEntity> findAllByScheduleUuidAndStatusOrderByCreatedAtAscIdAsc(UUID scheduleUuid,
+		BookingStatus status);
 
 	// 단건 조회: UK_bookings_uuid로 예약을 읽는다. 운영자 이용완료·노쇼의 권한 확인에서 쓴다. (BK-27, BK-28)
 	Optional<BookingJpaEntity> findByUuid(UUID uuid);

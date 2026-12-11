@@ -223,6 +223,52 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 
 좌석 반환, 환불, 이벤트 발행은 하지 않습니다. 노쇼가 된 예약은 자동 이용완료 대상이 아니므로 `BookingCompleted`가 나가지 않습니다. 노쇼 이벤트는 알림 서비스와 합의한 뒤 추가합니다.
 
+### 운영자 예약 목록·상세·연락처 보기 (BK-21, BK-22, BK-23)
+
+운영자 계정만 부를 수 있습니다(일반 회원·관리자는 403 `FORBIDDEN`). 권한은 Member `POST /internal/operator-authorizations/check`에 `bookingRead`를 보내 묻습니다(MEM-INT-07). 목록은 요청한 `templeUuid`, 상세·연락처는 예약의 사찰로 묻고, 트랜잭션 밖에서 부릅니다. 다른 사찰이거나 권한이 꺼져 있으면 403 `BOOKING_ACCESS_DENIED`, Member 장애는 503 `OPERATOR_PERMISSION_UNAVAILABLE`입니다.
+
+| API | 설명 |
+| --- | --- |
+| `GET /api/v1/bookings?templeUuid=` | 사찰 예약 목록. `status=CANCELED`면 취소 내역(BK-23) |
+| `GET /api/v1/bookings/{bookingUuid}/operator-detail` | 예약 상세. 이용자 상세(`/detail`)와 경로를 나눴습니다 |
+| `GET /api/v1/bookings/{bookingUuid}/contact` | 예약자 연락처 '보기'. 이름·전화·이메일 전체 |
+
+목록 쿼리 파라미터
+
+| 쿼리 파라미터 | 설명 |
+| --- | --- |
+| `templeUuid` | 필수. 화면에서 고른 사찰 |
+| `programTitle` | 예약 당시 프로그램명 부분 일치. 최대 150자 |
+| `bookingNumber` | 예약번호 부분 일치. 최대 30자 |
+| `contactName` | 예약자 이름 부분 일치. 최대 50자 |
+| `startDateFrom`, `startDateTo` | 체험 시작일(한국 날짜 `yyyy-MM-dd`) 범위, 양 끝 포함. 하나만 줘도 됩니다. 종료일이 시작일보다 앞이면 400 |
+| `status` | `PENDING_PAYMENT`, `CONFIRMED`, `COMPLETED`, `CANCELED`, `NOSHOW` 중 하나 |
+| `page`, `size` | 관리자 목록과 같습니다. page는 0부터, size 기본 20·최대 100, 벗어나면 400 |
+
+- 글자 조건 정리·`%`·`_` 처리·정렬(최신 신청순)은 관리자 목록(BK-31)과 같습니다. 필수 값이 없거나 형식·길이가 틀리면 400 `VALIDATION_FAILED`와 `error.details`.
+- 항목: `bookingUuid`, `bookingNumber`, `templeName`, `contactName`(가림), `programTitle`, `startDate`, `status`, `cancelByType`, `cancelReason`. 취소 주체(`USER`·`OPERATOR`·`SYSTEM`)와 사유는 취소된 예약에만 있고 아니면 `null`입니다. 시스템 취소는 결제 기한 만료뿐이라 사유를 `기한 만료`로 줍니다.
+- 쿼리는 `IX_bookings_temple_status`를 탑니다. 정렬은 filesort입니다. 사찰명·체험 날짜·취소 이력은 한 페이지 분을 묶어 읽습니다(요청 한 번에 최대 5번).
+
+상세 응답: `bookingUuid`, `bookingNumber`, `programTitle`, `startDate`, `endDate`(회차 종료일, 없으면 `null`), `adultCount`, `youthCount`, `totalPrice`, `status`, `contact`(`name`·`phone`·`email` 가림), `requestNote`, `participants`(`representative`, `name` 가림, `age`, `type`, `gender`), `statusHistories`(`status`, `createdAt`, `updateByType`, `changeReason`), `payment`.
+
+- `payment`(`paymentUuid`, `method`, `amount`, `status`, `depositDueAt`)는 Member에 `paymentRead`도 물어 켜져 있을 때만 줍니다. 꺼져 있거나 Member가 응답하지 않으면 결제 정보만 빼고(`null`) 상세는 200으로 줍니다. 결제 거래가 아직 없어도 `null`입니다.
+- 결제 정보는 결제 모듈의 기존 조회를 내부 메서드로 불러 만듭니다. 확정 결제가 있으면 그 결제, 없으면 가장 최근 결제 시도입니다. `depositDueAt`(UTC)은 입금 대기 중인 가상계좌에만 있습니다.
+
+가림 규칙: 이름은 첫 글자와 마지막 글자만(`홍길동` → `홍*동`, 두 글자면 `홍*`), 전화는 앞 3자리와 뒤 4자리만(`010****5678`), 이메일은 아이디 앞 2자와 도메인만(`ho**@example.com`). 예약 없음은 404 `BOOKING_NOT_FOUND`이고 권한보다 먼저 확인합니다.
+
+### 운영자 회차별 참가자 명단 (BK-24)
+
+`GET /api/v1/bookings/schedules/{scheduleUuid}/participants` (운영자 계정만, 조회만). 사용자·관리자 계정은 403 `FORBIDDEN`, UUID 형식이 틀리면 400 `INVALID_REQUEST`입니다.
+
+1. 회차 재고 사본(`scheduleInventory`)을 회차 UUID로 읽습니다. 없으면 404 `SCHEDULE_NOT_FOUND`.
+2. 회차의 사찰 UUID로 Member에 `bookingRead` 권한을 묻습니다(MEM-INT-07, 트랜잭션 밖). 다른 사찰 소속이거나 권한이 꺼져 있으면 403 `BOOKING_ACCESS_DENIED`, Member가 응답하지 않으면 503 `OPERATOR_PERMISSION_UNAVAILABLE`.
+3. 그 회차의 `CONFIRMED` 예약과 참가자를 읽어 명단을 만듭니다. 페이지 없이 한 번에 줍니다(회차 정원 범위).
+
+- 정렬: 예약 신청 순(`createdAt`, 같으면 `id`) → 대표 참가자 먼저 → 참가자 입력 순(`id`).
+- `summary`: `scheduleUuid`, `startDate`·`endDate`(한국 날짜), `programName`(프로그램 사본의 현재 이름, 없으면 `null`), `confirmedBookingCount`, `participantCount`, `adultCount`, `youthCount`, `maleCount`, `femaleCount`, `genderUnknownCount`(성별을 넣지 않은 참가자).
+- `participants[]`: `bookingNumber`, `representative`, `name`, `age`, `type`(`ADULT`/`YOUTH`), `gender`, `phone`, `countryCode`. 현장 운영용이라 이름·연락처를 마스킹하지 않습니다. `phone`은 참가자가 입력한 값이고 없으면 `null`이며, 예약자 연락처로 채우지 않습니다.
+- 쿼리는 요청 한 번에 4번입니다(회차 재고, 프로그램 사본, 확정 예약 `IX_bookings_schedule_status`, 참가자 `IX_bookingParticipants_bookingId`의 IN 조회).
+
 ### 관리자 전체 예약 조회 (BK-31)
 
 `GET /api/v1/admin/bookings` (관리자 계정만, 조회만). 사용자·운영자 계정은 403 `FORBIDDEN`입니다.
