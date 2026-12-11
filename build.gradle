@@ -41,6 +41,7 @@ dependencies {
     implementation 'org.apache.httpcomponents.client5:httpclient5'
     implementation 'org.springframework.boot:spring-boot-starter-validation'  // 요청 DTO @Valid 검증
     implementation 'org.springframework.boot:spring-boot-starter-actuator'   // 헬스체크, 메트릭 등 운영 상태 확인
+    runtimeOnly 'io.micrometer:micrometer-registry-prometheus'               // /actuator/prometheus 메트릭 형식
     implementation 'org.springframework.cloud:spring-cloud-starter-netflix-eureka-client'  // Eureka에 서비스 등록
     // =========================================================================
     // 요청 추적 - Micrometer Tracing (Brave, W3C traceparent). 외부 수집 서버로 내보내지 않는다.
