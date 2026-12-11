@@ -21,6 +21,9 @@ import java.util.List;
 import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.apache.kafka.common.KafkaException;
 import org.apache.kafka.common.errors.TimeoutException;
@@ -85,6 +88,31 @@ class OutboxEventDispatcherTest {
 	}
 
 	@Test
+	void 묶음을_모두_보낸_뒤에_결과를_기다린다() {
+		OutboxEvent first = bookingPlaced("{\"n\":1}");
+		OutboxEvent second = bookingPlaced("{\"n\":2}");
+		givenBatches(List.of(first, second), List.of());
+		AtomicInteger sendCount = new AtomicInteger();
+		List<Integer> sendCountAtWait = new CopyOnWriteArrayList<>();
+		given(kafkaTemplate.send(anyString(), anyString(), anyString())).willAnswer(invocation -> {
+			sendCount.incrementAndGet();
+			return new CompletableFuture<SendResult<String, String>>() {
+				@Override
+				public SendResult<String, String> get(long timeout, TimeUnit unit) {
+					sendCountAtWait.add(sendCount.get());
+					return null;
+				}
+			};
+		});
+
+		dispatcher.dispatch();
+
+		assertThat(sendCountAtWait).containsExactly(2, 2);
+		assertThat(first.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+		assertThat(second.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+	}
+
+	@Test
 	void 묶음이_꽉_차면_쉬지_않고_다음_묶음을_보내고_덜_차면_멈춘다() {
 		givenBatches(List.of(bookingPlaced("{\"n\":1}"), bookingPlaced("{\"n\":2}")),
 			List.of(bookingPlaced("{\"n\":3}"), bookingPlaced("{\"n\":4}")),
@@ -120,6 +148,22 @@ class OutboxEventDispatcherTest {
 	}
 
 	@Test
+	void 열_번째_실패는_FAILED로_둔다() {
+		OutboxEvent event = bookingPlaced("{\"n\":1}");
+		for (int attempt = 1; attempt < OutboxEvent.MAX_ATTEMPTS; attempt++) {
+			event.recordFailure("이전 실패", NOW);
+		}
+		givenBatches(List.of(event));
+		given(kafkaTemplate.send(anyString(), anyString(), anyString()))
+			.willReturn(CompletableFuture.failedFuture(new KafkaException("메시지가 너무 크다")));
+
+		dispatcher.dispatch();
+
+		assertThat(event.getStatus()).isEqualTo(OutboxStatus.FAILED);
+		assertThat(event.getAttemptCount()).isEqualTo(OutboxEvent.MAX_ATTEMPTS);
+	}
+
+	@Test
 	void Kafka에_닿지_못하면_남은_이벤트는_보내지_않고_PENDING_그대로_두고_멈춘다() {
 		OutboxEvent first = bookingPlaced("{\"n\":1}");
 		OutboxEvent rest = bookingPlaced("{\"n\":2}");
@@ -139,6 +183,26 @@ class OutboxEventDispatcherTest {
 	}
 
 	@Test
+	void 기다리는_중에_Kafka에_닿지_못한_이벤트만_PENDING으로_두고_다음_묶음은_보내지_않는다() {
+		OutboxEvent first = bookingPlaced("{\"n\":1}");
+		OutboxEvent timedOut = bookingPlaced("{\"n\":2}");
+		givenBatches(List.of(first, timedOut), List.of(bookingPlaced("{\"n\":3}")));
+		given(kafkaTemplate.send(anyString(), anyString(), eq("{\"n\":1}"))).willReturn(sent());
+		given(kafkaTemplate.send(anyString(), anyString(), eq("{\"n\":2}")))
+			.willReturn(CompletableFuture.supplyAsync(() -> {
+				throw new TimeoutException("6000 ms 안에 전달하지 못했다");
+			}));
+
+		dispatcher.dispatch();
+
+		assertThat(first.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+		assertThat(timedOut.getStatus()).isEqualTo(OutboxStatus.PENDING);
+		assertThat(timedOut.getAttemptCount()).isZero();
+		verify(outboxEventRepository).save(first);
+		verify(kafkaTemplate, never()).send(anyString(), anyString(), eq("{\"n\":3}"));
+	}
+
+	@Test
 	void 닿지_못해_멈춘_이벤트는_다음_실행에_다시_보낸다() {
 		OutboxEvent event = bookingPlaced("{\"n\":1}");
 		givenBatches(List.of(event), List.of(event));
@@ -151,6 +215,21 @@ class OutboxEventDispatcherTest {
 
 		assertThat(event.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
 		assertThat(event.getAttemptCount()).isZero();
+	}
+
+	@Test
+	void send가_예외를_던져도_그_이벤트의_실패로_남기고_나머지는_보낸다() {
+		OutboxEvent failing = bookingPlaced("{\"n\":1}");
+		OutboxEvent next = bookingPlaced("{\"n\":2}");
+		givenBatches(List.of(failing, next), List.of());
+		given(kafkaTemplate.send(anyString(), anyString(), eq("{\"n\":1}")))
+			.willThrow(new KafkaException("직렬화 실패"));
+		given(kafkaTemplate.send(anyString(), anyString(), eq("{\"n\":2}"))).willReturn(sent());
+
+		dispatcher.dispatch();
+
+		assertThat(failing.getAttemptCount()).isEqualTo(1);
+		assertThat(next.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
 	}
 
 	@Test
