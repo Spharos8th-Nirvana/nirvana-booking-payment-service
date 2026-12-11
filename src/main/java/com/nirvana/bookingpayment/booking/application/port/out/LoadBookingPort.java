@@ -41,6 +41,12 @@ public interface LoadBookingPort {
 	// 다건 조회: 예약의 참가자를 입력 순서대로 읽는다. 예약 상세에서 쓴다. (BK-11)
 	List<BookingParticipant> listParticipants(Long bookingId);
 
+	// 다건 조회: 회차의 확정 예약을 신청 순(createdAt, id)으로 읽는다. 운영자 회차 명단에서 쓴다. (BK-24)
+	List<Booking> listConfirmedBookingsInSchedule(UUID scheduleUuid);
+
+	// 다건 조회: 여러 예약의 참가자를 대표 먼저, 입력 순서로 한 번에 읽는다. 운영자 회차 명단에서 쓴다. (BK-24)
+	List<BookingParticipant> listParticipantsOfBookings(Collection<Long> bookingIds);
+
 	// 다건 조회: 예약의 상태 이력을 오래된 순으로 읽는다. 예약 상세에서 쓴다. (BK-11, BK-45)
 	List<BookingStatusHistory> listStatusHistories(Long bookingId);
 

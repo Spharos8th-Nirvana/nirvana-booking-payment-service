@@ -111,6 +111,24 @@ public class BookingPersistenceAdapter implements LoadBookingPort, SaveBookingPo
 	}
 
 	@Override
+	public List<Booking> listConfirmedBookingsInSchedule(UUID scheduleUuid) {
+		return bookingJpaRepository.findAllByScheduleUuidAndStatusOrderByCreatedAtAscIdAsc(scheduleUuid,
+				BookingStatus.CONFIRMED).stream()
+			.map(bookingMapper::toDomain)
+			.toList();
+	}
+
+	@Override
+	public List<BookingParticipant> listParticipantsOfBookings(Collection<Long> bookingIds) {
+		if (bookingIds.isEmpty()) {
+			return List.of();
+		}
+		return bookingParticipantJpaRepository.findAllByBookingIdInOrderByRepresentativeDescIdAsc(bookingIds).stream()
+			.map(bookingParticipantMapper::toDomain)
+			.toList();
+	}
+
+	@Override
 	public List<BookingStatusHistory> listStatusHistories(Long bookingId) {
 		return bookingStatusHistoryJpaRepository.findAllByBookingIdOrderByCreatedAtAscIdAsc(bookingId).stream()
 			.map(bookingStatusHistoryMapper::toDomain)

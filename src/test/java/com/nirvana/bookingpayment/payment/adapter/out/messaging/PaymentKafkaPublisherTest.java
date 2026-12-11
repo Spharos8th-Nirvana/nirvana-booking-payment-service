@@ -20,7 +20,7 @@ class PaymentKafkaPublisherTest {
 		"RefundSucceeded, nirvana.payment.refund-succeeded, {}",
 		"RefundFailed, nirvana.payment.refund-failed, {}",
 		"RefundAccountRequested, nirvana.payment.refund-account-requested, {}",
-		"PaymentSucceeded, payment.events, {}",
+		"PaymentSucceeded, nirvana.payment.payment-succeeded, {}",
 		"PaymentSucceeded, nirvana.payment.payment-succeeded, {\"schemaVersion\":1}"
 	})
 	void publishesOnTheEventTopicWithTheBookingKey(String eventType, String topic, String payload) {
