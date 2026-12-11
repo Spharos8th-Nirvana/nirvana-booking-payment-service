@@ -223,6 +223,19 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 
 좌석 반환, 환불, 이벤트 발행은 하지 않습니다. 노쇼가 된 예약은 자동 이용완료 대상이 아니므로 `BookingCompleted`가 나가지 않습니다. 노쇼 이벤트는 알림 서비스와 합의한 뒤 추가합니다.
 
+### 운영자 회차별 참가자 명단 (BK-24)
+
+`GET /api/v1/bookings/schedules/{scheduleUuid}/participants` (운영자 계정만, 조회만). 사용자·관리자 계정은 403 `FORBIDDEN`, UUID 형식이 틀리면 400 `INVALID_REQUEST`입니다.
+
+1. 회차 재고 사본(`scheduleInventory`)을 회차 UUID로 읽습니다. 없으면 404 `SCHEDULE_NOT_FOUND`.
+2. 회차의 사찰 UUID로 Member에 `bookingRead` 권한을 묻습니다(MEM-INT-07, 트랜잭션 밖). 다른 사찰 소속이거나 권한이 꺼져 있으면 403 `BOOKING_ACCESS_DENIED`, Member가 응답하지 않으면 503 `OPERATOR_PERMISSION_UNAVAILABLE`.
+3. 그 회차의 `CONFIRMED` 예약과 참가자를 읽어 명단을 만듭니다. 페이지 없이 한 번에 줍니다(회차 정원 범위).
+
+- 정렬: 예약 신청 순(`createdAt`, 같으면 `id`) → 대표 참가자 먼저 → 참가자 입력 순(`id`).
+- `summary`: `scheduleUuid`, `startDate`·`endDate`(한국 날짜), `programName`(프로그램 사본의 현재 이름, 없으면 `null`), `confirmedBookingCount`, `participantCount`, `adultCount`, `youthCount`, `maleCount`, `femaleCount`, `genderUnknownCount`(성별을 넣지 않은 참가자).
+- `participants[]`: `bookingNumber`, `representative`, `name`, `age`, `type`(`ADULT`/`YOUTH`), `gender`, `phone`, `countryCode`. 현장 운영용이라 이름·연락처를 마스킹하지 않습니다. `phone`은 참가자가 입력한 값이고 없으면 `null`이며, 예약자 연락처로 채우지 않습니다.
+- 쿼리는 요청 한 번에 4번입니다(회차 재고, 프로그램 사본, 확정 예약 `IX_bookings_schedule_status`, 참가자 `IX_bookingParticipants_bookingId`의 IN 조회).
+
 ### 관리자 전체 예약 조회 (BK-31)
 
 `GET /api/v1/admin/bookings` (관리자 계정만, 조회만). 사용자·운영자 계정은 403 `FORBIDDEN`입니다.

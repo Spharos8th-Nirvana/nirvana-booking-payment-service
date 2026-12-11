@@ -2,6 +2,7 @@ package com.nirvana.bookingpayment.booking.adapter.out.persistence;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -86,6 +87,24 @@ public class BookingPersistenceAdapter implements LoadBookingPort, SaveBookingPo
 	@Override
 	public List<BookingParticipant> listParticipants(Long bookingId) {
 		return bookingParticipantJpaRepository.findAllByBookingIdOrderByIdAsc(bookingId).stream()
+			.map(bookingParticipantMapper::toDomain)
+			.toList();
+	}
+
+	@Override
+	public List<Booking> listConfirmedBookingsInSchedule(UUID scheduleUuid) {
+		return bookingJpaRepository.findAllByScheduleUuidAndStatusOrderByCreatedAtAscIdAsc(scheduleUuid,
+				BookingStatus.CONFIRMED).stream()
+			.map(bookingMapper::toDomain)
+			.toList();
+	}
+
+	@Override
+	public List<BookingParticipant> listParticipantsOfBookings(Collection<Long> bookingIds) {
+		if (bookingIds.isEmpty()) {
+			return List.of();
+		}
+		return bookingParticipantJpaRepository.findAllByBookingIdInOrderByRepresentativeDescIdAsc(bookingIds).stream()
 			.map(bookingParticipantMapper::toDomain)
 			.toList();
 	}

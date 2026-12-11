@@ -63,6 +63,10 @@ public interface BookingJpaRepository extends JpaRepository<BookingJpaEntity, Lo
 		@Param("bookingNumber") String bookingNumberPattern, @Param("templeName") String templeNamePattern,
 		@Param("contactName") String contactNamePattern, Pageable pageable);
 
+	// 다건 조회: IX_bookings_schedule_status로 회차의 해당 상태 예약을 신청 순으로 읽는다. 운영자 회차 명단에서 쓴다. (BK-24)
+	List<BookingJpaEntity> findAllByScheduleUuidAndStatusOrderByCreatedAtAscIdAsc(UUID scheduleUuid,
+		BookingStatus status);
+
 	// 단건 조회: UK_bookings_uuid로 예약을 읽는다. 운영자 이용완료·노쇼의 권한 확인에서 쓴다. (BK-27, BK-28)
 	Optional<BookingJpaEntity> findByUuid(UUID uuid);
 

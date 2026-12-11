@@ -9,7 +9,8 @@ import lombok.RequiredArgsConstructor;
 public enum OperatorPermission {
 
 	BOOKING_CANCEL("bookingCancel"),
-	BOOKING_ATTENDANCE("bookingAttendance");
+	BOOKING_ATTENDANCE("bookingAttendance"),
+	BOOKING_READ("bookingRead");
 
 	private final String code;
 }
