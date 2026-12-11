@@ -73,6 +73,10 @@ management:
   health:
     redis:
       enabled: false
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus   # Prometheus가 서비스 포트로 /actuator/prometheus를 수집한다.
 
 springdoc:
   api-docs:
