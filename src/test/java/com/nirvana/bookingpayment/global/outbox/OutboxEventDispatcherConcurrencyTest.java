@@ -47,6 +47,8 @@ class OutboxEventDispatcherConcurrencyTest {
 	private static final String TOPIC = "nirvana.booking.booking-lifecycle";
 	// 두 발행기가 겹쳐 돌도록 전송 한 번에 걸리는 시간.
 	private static final long SEND_MILLIS = 100;
+	// 한 발행기가 이벤트를 모두 잠그지 않도록 작게 둔다.
+	private static final int BATCH_SIZE = 5;
 
 	@Autowired
 	private OutboxEventRepository outboxEventRepository;
@@ -111,7 +113,8 @@ class OutboxEventDispatcherConcurrencyTest {
 			sent.add(invocation.getArgument(2));
 			return CompletableFuture.<SendResult<String, String>>completedFuture(null);
 		});
-		return new OutboxEventDispatcher(outboxEventRepository, kafkaTemplate, transactionTemplate, TOPIC, clock);
+		return new OutboxEventDispatcher(outboxEventRepository, kafkaTemplate, transactionTemplate, TOPIC, BATCH_SIZE,
+			clock);
 	}
 
 	// MySQL JSON 칸은 저장할 때 공백을 맞추므로 읽어 온 모양 그대로 쓴다.

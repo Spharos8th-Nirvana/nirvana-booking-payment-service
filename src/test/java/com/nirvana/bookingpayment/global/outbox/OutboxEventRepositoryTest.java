@@ -83,21 +83,6 @@ class OutboxEventRepositoryTest {
 	}
 
 	@Test
-	void 후보_행은_아직_보낼_PENDING일_때만_읽는다() {
-		OutboxEvent due = save(pending(NOW));
-		OutboxEvent waiting = save(pending(NOW.plusSeconds(1)));
-		OutboxEvent published = pending(NOW);
-		published.markPublished(NOW);
-		published = save(published);
-		entityManager.clear();
-
-		assertThat(outboxEventRepository.findDueByIdForUpdate(due.getId(), NOW)).get()
-			.extracting(OutboxEvent::getId).isEqualTo(due.getId());
-		assertThat(outboxEventRepository.findDueByIdForUpdate(waiting.getId(), NOW)).isEmpty();
-		assertThat(outboxEventRepository.findDueByIdForUpdate(published.getId(), NOW)).isEmpty();
-	}
-
-	@Test
 	void 후보_묶음에서_아직_보낼_PENDING만_id_순으로_정한_수만큼_읽는다() {
 		OutboxEvent first = save(pending(NOW));
 		OutboxEvent waiting = save(pending(NOW.plusSeconds(1)));
