@@ -24,13 +24,13 @@ if [[ ! -f "$ENV_DIR/secrets.env" ]]; then
 		cat > secrets.env << EOF
 # 로컬 부하 테스트 전용 값. 커밋·공유 금지.
 MYSQL_ROOT_PASSWORD=$(rnd 16)
-AUTH_DB_USERNAME=lt_auth_$(rnd 4)
+AUTH_DB_USERNAME=ltauth_$(rnd 4)
 AUTH_DB_PASSWORD=$(rnd 16)
-MEMBER_DB_USERNAME=lt_member_$(rnd 4)
+MEMBER_DB_USERNAME=ltmember_$(rnd 4)
 MEMBER_DB_PASSWORD=$(rnd 16)
-PROGRAM_DB_USERNAME=lt_program_$(rnd 4)
+PROGRAM_DB_USERNAME=ltprogram_$(rnd 4)
 PROGRAM_DB_PASSWORD=$(rnd 16)
-BOOKING_DB_USERNAME=lt_booking_$(rnd 4)
+BOOKING_DB_USERNAME=ltbooking_$(rnd 4)
 BOOKING_DB_PASSWORD=$(rnd 16)
 INTERNAL_TOKEN_SECRET=$(rnd 32)
 JWT_KID=loadtest-$(rnd 4)
