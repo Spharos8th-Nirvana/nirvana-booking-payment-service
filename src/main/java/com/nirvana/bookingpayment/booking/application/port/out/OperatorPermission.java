@@ -10,7 +10,8 @@ public enum OperatorPermission {
 
 	BOOKING_CANCEL("bookingCancel"),
 	BOOKING_ATTENDANCE("bookingAttendance"),
-	BOOKING_READ("bookingRead");
+	BOOKING_READ("bookingRead"),
+	PAYMENT_READ("paymentRead");
 
 	private final String code;
 }
