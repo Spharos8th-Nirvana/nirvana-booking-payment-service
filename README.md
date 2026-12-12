@@ -454,6 +454,11 @@ Temple이 사찰의 취소·환불 정책을 새 버전으로 바꾸면 `policyR
 
 로컬에서 직접 호출할 때는 `.env`의 `INTERNAL_TOKEN_SECRET` 값을 `X-Internal-Token`에 넣습니다.
 
+### 메트릭 수집 (Prometheus)
+
+- `GET /actuator/prometheus`를 서비스 포트로 노출합니다(actuator는 `health`, `prometheus`만 열림). Prometheus 수집 대상은 `<서버 주소>:<서비스 포트>`, `metrics_path: /actuator/prometheus`입니다.
+- 이 경로는 내부 인증 필터를 거치지 않으므로, 서버 포트가 외부에 열려 있으면 보안 그룹으로 Prometheus 서버만 허용해야 합니다.
+
 ## 내부 API
 
 다른 서비스가 직접 부르는 `/internal/**` API입니다. 게이트웨이 라우트에 넣지 않습니다. 공통 인증 패키지(0.1.1)는 헤더가 하나도 없으면 통과시키고, `X-Internal-Token`을 보냈는데 값이 틀리면 401 `INVALID_INTERNAL_TOKEN`으로 막습니다.
