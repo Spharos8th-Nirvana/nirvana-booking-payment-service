@@ -1,14 +1,15 @@
 package com.nirvana.bookingpayment.booking.adapter.out.member;
 
-import java.time.Duration;
 import java.util.UUID;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cloud.client.ServiceInstance;
 import org.springframework.cloud.client.loadbalancer.LoadBalancerClient;
 import org.springframework.http.MediaType;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -18,6 +19,7 @@ import com.nirvana.bookingpayment.booking.application.port.out.OperatorPermissio
 import com.nirvana.bookingpayment.global.exception.BusinessException;
 import com.nirvana.bookingpayment.global.exception.ErrorCode;
 
+import io.micrometer.observation.ObservationRegistry;
 import lombok.extern.slf4j.Slf4j;
 
 // Member POST /internal/operator-authorizations/check로 권한을 묻는다. 거부도 200(allowed=false)으로 온다. (MEM-INT-07)
@@ -28,16 +30,20 @@ class MemberOperatorPermissionAdapter implements CheckOperatorPermissionPort {
 
 	private static final String MEMBER_SERVICE_ID = "member-service";
 	private static final String CHECK_PATH = "/internal/operator-authorizations/check";
-	private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(2);
-	private static final Duration READ_TIMEOUT = Duration.ofSeconds(3);
 
 	private final RestClient client;
 	private final LoadBalancerClient loadBalancer;
 	private final String baseUrl;
 
+	// 전용 풀로 보내고, 관측 레지스트리를 붙여 추적 ID를 Member로 전달한다. (#184)
 	@Autowired
-	MemberOperatorPermissionAdapter(@Value("${booking.member.base-url:}") String baseUrl, LoadBalancerClient loadBalancer) {
-		this(RestClient.builder().requestFactory(requestFactory()), baseUrl, loadBalancer);
+	MemberOperatorPermissionAdapter(@Value("${booking.member.base-url:}") String baseUrl, LoadBalancerClient loadBalancer,
+		@Qualifier("memberPermissionRequestFactory") ClientHttpRequestFactory requestFactory,
+		ObjectProvider<ObservationRegistry> observationRegistry) {
+		this(RestClient.builder()
+			.requestFactory(requestFactory)
+			.observationRegistry(observationRegistry.getIfAvailable(() -> ObservationRegistry.NOOP)), baseUrl,
+			loadBalancer);
 	}
 
 	MemberOperatorPermissionAdapter(RestClient.Builder builder, String baseUrl, LoadBalancerClient loadBalancer) {
@@ -85,13 +91,6 @@ class MemberOperatorPermissionAdapter implements CheckOperatorPermissionPort {
 			throw new BusinessException(ErrorCode.OPERATOR_PERMISSION_UNAVAILABLE);
 		}
 		return instance.getUri().toString();
-	}
-
-	private static SimpleClientHttpRequestFactory requestFactory() {
-		SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-		factory.setConnectTimeout(CONNECT_TIMEOUT);
-		factory.setReadTimeout(READ_TIMEOUT);
-		return factory;
 	}
 
 	private record CheckRequest(UUID operatorUuid, UUID templeUuid, String action) {

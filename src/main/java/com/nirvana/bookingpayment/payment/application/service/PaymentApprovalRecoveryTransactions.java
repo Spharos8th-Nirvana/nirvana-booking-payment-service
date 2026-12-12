@@ -45,7 +45,7 @@ class PaymentApprovalRecoveryTransactions {
 		}
 		var snapshot = result.orElseThrow();
 		if (!matches(claim, snapshot)) {
-			reviewAndDefer(claim, "TOSS_APPROVAL_RECOVERY_MISMATCH", now);
+			markForReview(claim, "TOSS_APPROVAL_RECOVERY_MISMATCH");
 			return;
 		}
 		switch (snapshot.status()) {
@@ -56,12 +56,12 @@ class PaymentApprovalRecoveryTransactions {
 				if (snapshot.approvedAt() == null) {
 					recovery.finish(claim, TransactionStatus.CANCELED, snapshot.paymentKey(), null);
 				} else {
-					reviewAndDefer(claim, "TOSS_APPROVAL_CANCELED_AFTER_PAYMENT", now);
+					markForReview(claim, "TOSS_APPROVAL_CANCELED_AFTER_PAYMENT");
 				}
 			}
-			case "PARTIAL_CANCELED" -> reviewAndDefer(claim, "TOSS_APPROVAL_CANCELED_AFTER_PAYMENT", now);
+			case "PARTIAL_CANCELED" -> markForReview(claim, "TOSS_APPROVAL_CANCELED_AFTER_PAYMENT");
 			// The deposit webhook secret is only present in the issuance response.
-			case "WAITING_FOR_DEPOSIT" -> reviewAndDefer(claim, "TOSS_VIRTUAL_ACCOUNT_ISSUANCE_UNCONFIRMED", now);
+			case "WAITING_FOR_DEPOSIT" -> markForReview(claim, "TOSS_VIRTUAL_ACCOUNT_ISSUANCE_UNCONFIRMED");
 			default -> recovery.defer(claim, now.plusMinutes(1));
 		}
 	}
@@ -80,11 +80,11 @@ class PaymentApprovalRecoveryTransactions {
 		outbox.append(PaymentSucceeded.of(claim.payment(), approvedAt, now));
 	}
 
-	private void reviewAndDefer(Claim claim, String reason, LocalDateTime now) {
+	// 검토 표시된 거래는 자동 복구 대상에서 빠진다. 관리자 결제 조회(needsReview=true)에서 찾아 처리한다.
+	private void markForReview(Claim claim, String reason) {
 		if (recovery.markForReview(claim, reason)) {
 			log.error("Payment approval recovery requires review: paymentUuid={}, reason={}",
 				claim.payment().uuid(), reason);
 		}
-		recovery.defer(claim, now.plusMinutes(1));
 	}
 }

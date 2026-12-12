@@ -313,7 +313,13 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 - 토스가 계좌 오류를 확정하면 `WAITING_ACCOUNT`로 되돌리고 계좌 입력 이벤트를 재발행합니다. 수정된 계좌 제출 시에만 다음 PG 멱등 키를 사용합니다. 응답을 못 받은 경우 기존 키를 보존하고 토스 조회에서 기존 환불을 찾습니다.
 - `nirvana.payment.refund-account-requested` 토픽의 레코드 키는 예약 UUID입니다. 이 이벤트의 소비와 계좌번호 보관 기한 만료 처리는 후속 작업입니다.
   예약 outbox 발행기는 `OUTBOX_DISPATCH_ENABLED`로 제어합니다.
-- 카드 환불 실행과 재확인 작업은 `payment.refund.worker.enabled=true`로 활성화합니다.
+- 카드 환불 실행과 재확인 작업은 `payment.refund.worker.enabled=true`로 활성화합니다. aws 프로필은 기본으로 켜고 `PAYMENT_REFUND_WORKER_ENABLED=false`로 끕니다. local 기본값은 꺼짐입니다.
+
+### 토스 승인 복구
+
+- 승인 결과 불명(`UNKNOWN`)과 2분 넘게 멈춘 `APPROVING` 결제를 1분마다 토스 조회로 확정합니다. `payment.approval-recovery.enabled`(환경변수 `PAYMENT_APPROVAL_RECOVERY_ENABLED`)로 제어하며 aws 프로필은 기본으로 켜고 local 기본값은 꺼짐입니다.
+- 토스 조회가 승인 후 취소·부분 취소·금액 불일치·가상계좌 발급 미확인이면 거래에 `needsReview`와 `reviewReason`을 남기고 자동 복구 대상에서 제외합니다. 관리자는 `GET /api/v1/admin/payments?needsReview=true`로 검토 대상을 찾습니다.
+- 예약이 확정을 거절해 `DUP:{paymentUuid}`·`LATE:{paymentUuid}` 환불이 접수된 결제는 결제 상태 내부 API에서 유효한 성공으로 보지 않습니다. 그래서 결제대기 예약은 기한이 지나면 만료 배치가 취소합니다.
 
 ### Kafka 토픽·컨슈머 그룹·DLT
 
@@ -447,6 +453,11 @@ Temple이 사찰의 취소·환불 정책을 새 버전으로 바꾸면 `policyR
 | `/actuator/**`, `/v3/api-docs/**`, `/swagger-ui/**` | 검사 안 함 |
 
 로컬에서 직접 호출할 때는 `.env`의 `INTERNAL_TOKEN_SECRET` 값을 `X-Internal-Token`에 넣습니다.
+
+### 메트릭 수집 (Prometheus)
+
+- `GET /actuator/prometheus`를 서비스 포트로 노출합니다(actuator는 `health`, `prometheus`만 열림). Prometheus 수집 대상은 `<서버 주소>:<서비스 포트>`, `metrics_path: /actuator/prometheus`입니다.
+- 이 경로는 내부 인증 필터를 거치지 않으므로, 서버 포트가 외부에 열려 있으면 보안 그룹으로 Prometheus 서버만 허용해야 합니다.
 
 ## 내부 API
 

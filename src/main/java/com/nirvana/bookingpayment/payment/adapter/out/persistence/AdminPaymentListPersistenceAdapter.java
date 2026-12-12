@@ -21,9 +21,9 @@ class AdminPaymentListPersistenceAdapter implements AdminPaymentListPort {
 	@Override
 	public Page<Transaction> find(Search search, UUID matchedBookingUuid, Pageable pageable) {
 		return payments.findForAdmin(search.number(), matchedBookingUuid == null ? null : matchedBookingUuid.toString(),
-				search.type(), search.status(), search.method(), pageable)
+				search.type(), search.status(), search.method(), search.needsReview(), pageable)
 			.map(row -> new Transaction(UUID.fromString(row.getUuid()), UUID.fromString(row.getBookingUuid()), null,
 				row.getOrderId(), row.getTransactionType(), row.getStatus(), row.getMethod(), row.getAmount(),
-				row.getPgProvider(), row.getCreatedAt()));
+				row.getPgProvider(), row.getCreatedAt(), row.getNeedsReview(), row.getReviewReason()));
 	}
 }

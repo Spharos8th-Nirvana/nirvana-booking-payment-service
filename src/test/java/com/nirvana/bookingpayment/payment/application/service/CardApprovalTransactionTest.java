@@ -56,6 +56,9 @@ import com.nirvana.bookingpayment.payment.application.port.in.ApproveCardPayment
 import com.nirvana.bookingpayment.payment.application.port.in.HandleBookingRefundEventUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.HandleBookingRefundEventUseCase.CancelType;
 import com.nirvana.bookingpayment.payment.application.port.in.HandleBookingRefundEventUseCase.Canceled;
+import com.nirvana.bookingpayment.payment.application.port.in.HandleBookingRefundEventUseCase.ConfirmFailed;
+import com.nirvana.bookingpayment.payment.application.port.in.HandleBookingRefundEventUseCase.FailureReason;
+import com.nirvana.bookingpayment.payment.application.port.out.LoadBookingPaymentAttemptsPort;
 import com.nirvana.bookingpayment.payment.application.port.in.RequestCardRefundUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.ExecuteCardRefundUseCase;
 import com.nirvana.bookingpayment.payment.application.port.out.CancelCardPaymentPort;
@@ -155,6 +158,9 @@ class CardApprovalTransactionTest {
 
 	@Autowired
 	private PaymentApprovalRecoveryTransactions recoveryTransactions;
+
+	@Autowired
+	private LoadBookingPaymentAttemptsPort bookingPaymentAttempts;
 
 	@Autowired
 	private OutboxEventJpaRepository outboxEvents;
@@ -388,6 +394,41 @@ class CardApprovalTransactionTest {
 
 		assertThat(statusOf(payment)).isEqualTo(TransactionStatus.UNKNOWN);
 		assertThat(outboxCount()).isZero();
+	}
+
+	@Test
+	void reviewedPaymentIsMarkedOnceAndLeftOutOfLaterRecoveryRuns() {
+		setRecoverablePayment(TransactionStatus.UNKNOWN, LocalDateTime.now(ZoneOffset.UTC));
+		given(recoveryGateway.findForRecovery(payment.orderId(), PAYMENT_KEY)).willReturn(Optional.of(
+			new Snapshot(PAYMENT_KEY, payment.orderId(), AMOUNT, "PARTIAL_CANCELED", APPROVED_AT)));
+
+		approvalRecovery.recoverPending();
+		jdbc.update("update nirvana_payment.paymentTransactions set approvalRecoveryAfter = ? where uuid = ?",
+			LocalDateTime.now(ZoneOffset.UTC).minusMinutes(1), payment.uuid().toString());
+		approvalRecovery.recoverPending();
+
+		verify(recoveryGateway).findForRecovery(payment.orderId(), PAYMENT_KEY);
+		assertThat(recoveryTransactions.claimNext()).isEmpty();
+		assertThat(statusOf(payment)).isEqualTo(TransactionStatus.UNKNOWN);
+		assertThat(jdbc.queryForMap(
+			"select needsReview, reviewReason from nirvana_payment.paymentTransactions where uuid = ?",
+			payment.uuid().toString()))
+			.containsEntry("NEEDSREVIEW", true)
+			.containsEntry("REVIEWREASON", "TOSS_APPROVAL_CANCELED_AFTER_PAYMENT");
+		assertThat(outboxCount()).isZero();
+	}
+
+	@Test
+	void onlyBookingRejectedRefundMarksThePaymentAsRejected() {
+		requestCardRefund();
+		assertThat(bookingPaymentAttempts.findBookingRejectedPayments(payment.bookingUuid())).isEmpty();
+
+		bookingEvents.handleConfirmFailed(new ConfirmFailed(UUID.randomUUID(), payment.bookingUuid(), payment.uuid(),
+			FailureReason.NOT_PAYABLE));
+
+		assertThat(bookingPaymentAttempts.findBookingRejectedPayments(payment.bookingUuid()))
+			.containsExactly(payment.uuid());
+		assertThat(bookingPaymentAttempts.findBookingRejectedPayments(UUID.randomUUID())).isEmpty();
 	}
 
 	private void setRecoverablePayment(TransactionStatus status, LocalDateTime updatedAt) {

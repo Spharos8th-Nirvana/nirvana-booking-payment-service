@@ -2,10 +2,13 @@ package com.nirvana.bookingpayment.payment.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -71,6 +74,46 @@ class CheckBookingPaymentStatusServiceTest {
 
 		assertThat(service.check(BOOKING))
 			.isEqualTo(new BookingPaymentStatus(Status.VALID_SUCCESS, earlier.uuid(), NOW));
+	}
+
+	@Test
+	void 예약이_확정을_거절한_성공_결제만_있으면_NONE() {
+		var rejected = attempt(TransactionStatus.SUCCEEDED, NOW);
+		when(attempts.findPaymentAttempts(BOOKING)).thenReturn(List.of(rejected));
+		when(attempts.findBookingRejectedPayments(BOOKING)).thenReturn(Set.of(rejected.uuid()));
+
+		assertThat(service.check(BOOKING)).isEqualTo(BookingPaymentStatus.none());
+	}
+
+	@Test
+	void 거절된_성공_결제는_건너뛰고_남은_진행_중_거래로_IN_PROGRESS() {
+		var rejected = attempt(TransactionStatus.SUCCEEDED, NOW);
+		var pending = attempt(TransactionStatus.UNKNOWN, null);
+		when(attempts.findPaymentAttempts(BOOKING)).thenReturn(List.of(rejected, pending));
+		when(attempts.findBookingRejectedPayments(BOOKING)).thenReturn(Set.of(rejected.uuid()));
+
+		assertThat(service.check(BOOKING))
+			.isEqualTo(new BookingPaymentStatus(Status.IN_PROGRESS, pending.uuid(), null));
+	}
+
+	@Test
+	void 거절된_결제보다_늦게_승인됐어도_유효한_성공_결제를_돌려준다() {
+		var rejected = attempt(TransactionStatus.SUCCEEDED, NOW);
+		var valid = attempt(TransactionStatus.SUCCEEDED, NOW.plusMinutes(5));
+		when(attempts.findPaymentAttempts(BOOKING)).thenReturn(List.of(rejected, valid));
+		when(attempts.findBookingRejectedPayments(BOOKING)).thenReturn(Set.of(rejected.uuid()));
+
+		assertThat(service.check(BOOKING))
+			.isEqualTo(new BookingPaymentStatus(Status.VALID_SUCCESS, valid.uuid(), NOW.plusMinutes(5)));
+	}
+
+	@Test
+	void 성공_결제가_없으면_거절_결제를_조회하지_않는다() {
+		when(attempts.findPaymentAttempts(BOOKING)).thenReturn(List.of(attempt(TransactionStatus.FAILED, null)));
+
+		service.check(BOOKING);
+
+		verify(attempts, never()).findBookingRejectedPayments(BOOKING);
 	}
 
 	private PaymentTransaction attempt(TransactionStatus status, LocalDateTime approvedAt) {
