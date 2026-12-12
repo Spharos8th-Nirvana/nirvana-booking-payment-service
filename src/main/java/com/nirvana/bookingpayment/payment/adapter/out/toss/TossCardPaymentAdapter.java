@@ -50,8 +50,10 @@ class TossCardPaymentAdapter implements ConfirmCardPaymentPort, LookupCardPaymen
 
 	@Autowired
 	TossCardPaymentAdapter(@Value("${payment.toss.secret-key:}") String secretKey,
+		@Qualifier("tossRequestFactory") ClientHttpRequestFactory requestFactory,
 		@Qualifier("tossApprovalRequestFactory") ClientHttpRequestFactory approvalRequestFactory) {
-		this(RestClient.builder(), RestClient.builder().requestFactory(approvalRequestFactory), recoveryBuilder(),
+		this(RestClient.builder().requestFactory(requestFactory),
+			RestClient.builder().requestFactory(approvalRequestFactory), recoveryBuilder(),
 			secretKey);
 	}
 

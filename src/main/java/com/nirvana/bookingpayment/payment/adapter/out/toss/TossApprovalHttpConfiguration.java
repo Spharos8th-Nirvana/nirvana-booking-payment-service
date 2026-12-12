@@ -11,6 +11,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 
 @Configuration(proxyBeanMethods = false)
 class TossApprovalHttpConfiguration {
@@ -46,10 +47,22 @@ class TossApprovalHttpConfiguration {
 		return new HttpComponentsClientHttpRequestFactory(client);
 	}
 
+	// 승인 외 토스 호출(취소, 입금 조회)용. 응답이 없을 때 환불 실행 스케줄러가 묶이지 않도록 타임아웃을 명시한다.
+	// 응답 타임아웃은 환불 대조의 재실행 유예(5분)보다 충분히 짧아야 실행 중인 환불을 다시 보내지 않는다. (#188)
+	@Bean
+	SimpleClientHttpRequestFactory tossRequestFactory(
+		@Value("${payment.toss.http.connect-timeout}") Duration connectTimeout,
+		@Value("${payment.toss.http.response-timeout}") Duration responseTimeout) {
+		var factory = new SimpleClientHttpRequestFactory();
+		factory.setConnectTimeout(Duration.ofMillis(positiveTimeout(connectTimeout).toMilliseconds()));
+		factory.setReadTimeout(Duration.ofMillis(positiveTimeout(responseTimeout).toMilliseconds()));
+		return factory;
+	}
+
 	private static Timeout positiveTimeout(Duration duration) {
 		long milliseconds = duration.toMillis();
 		if (milliseconds <= 0) {
-			throw new IllegalArgumentException("Toss approval timeout must be at least 1ms");
+			throw new IllegalArgumentException("Toss timeout must be at least 1ms");
 		}
 		return Timeout.ofMilliseconds(milliseconds);
 	}

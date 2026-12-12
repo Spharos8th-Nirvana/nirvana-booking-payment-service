@@ -55,4 +55,34 @@ class TossApprovalHttpConfigurationTest {
 			factory.destroy();
 		}
 	}
+
+	@Test
+	void cancellationRequestsTimeOutWhenTossDoesNotRespond() throws Exception {
+		var releaseResponse = new CountDownLatch(1);
+		var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+		server.createContext("/cancel", exchange -> {
+			try {
+				releaseResponse.await(5, TimeUnit.SECONDS);
+			} catch (InterruptedException interrupted) {
+				Thread.currentThread().interrupt();
+			} finally {
+				exchange.close();
+			}
+		});
+		var factory = new TossApprovalHttpConfiguration().tossRequestFactory(Duration.ofSeconds(1),
+			Duration.ofMillis(300));
+		server.start();
+		try {
+			var client = RestClient.builder().requestFactory(factory)
+				.baseUrl("http://127.0.0.1:" + server.getAddress().getPort()).build();
+			long startedAt = System.nanoTime();
+			assertThatThrownBy(() -> client.post().uri("/cancel").retrieve().toBodilessEntity())
+				.isInstanceOf(ResourceAccessException.class)
+				.hasRootCauseInstanceOf(SocketTimeoutException.class);
+			assertThat(Duration.ofNanos(System.nanoTime() - startedAt)).isLessThan(Duration.ofSeconds(3));
+		} finally {
+			releaseResponse.countDown();
+			server.stop(0);
+		}
+	}
 }
