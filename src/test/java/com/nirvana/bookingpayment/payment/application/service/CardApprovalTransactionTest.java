@@ -68,6 +68,7 @@ import com.nirvana.bookingpayment.payment.application.port.in.IssueVirtualAccoun
 import com.nirvana.bookingpayment.payment.application.port.in.PublishPaymentEventUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.RecordDepositReminderUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.PurgeRefundAccountsUseCase;
+import com.nirvana.bookingpayment.payment.application.port.in.ReconcileCardRefundUseCase;
 import com.nirvana.bookingpayment.payment.application.port.in.SubmitRefundAccountUseCase;
 import com.nirvana.bookingpayment.payment.application.port.out.CardRefundReconciliationPort;
 import com.nirvana.bookingpayment.payment.application.port.out.ConfirmCardPaymentPort;
@@ -182,6 +183,9 @@ class CardApprovalTransactionTest {
 
 	@Autowired
 	private CardRefundReconciliationPort reconciliation;
+
+	@Autowired
+	private ReconcileCardRefundUseCase reconcileRefunds;
 
 	@Autowired
 	private PaymentTransactionJpaRepository transactions;
@@ -310,6 +314,57 @@ class CardApprovalTransactionTest {
 		assertThat(adminRefundRecovery.reconcile(refundUuid).status()).isEqualTo(TransactionStatus.SUCCEEDED);
 		assertThat(adminRefundRecovery.reconcile(refundUuid).status()).isEqualTo(TransactionStatus.SUCCEEDED);
 		verify(refundLookup, times(2)).findByPaymentKey(PAYMENT_KEY);
+	}
+
+	// 토스에 닿지 않아 UNKNOWN이 된 환불은 유예 시간이 지나면 같은 멱등 키로 다시 실행된다. (#188)
+	@Test
+	void requeuesAStaleUnknownRefundThatTossNeverReceivedAndRetriesWithTheSameKey() {
+		var refundUuid = requestCardRefund();
+		String key = refundUuid + ":0";
+		given(cancelGateway.cancel(anyString(), anyString(), anyInt(), anyString()))
+			.willThrow(new ResourceAccessException("connect timeout"))
+			.willReturn(new CancelCardPaymentPort.CardCancellation("retried-cancel", 2000, APPROVED_AT));
+		executeRefunds.executeNext();
+		assertThat(refundStatus(refundUuid)).isEqualTo("UNKNOWN");
+		given(refundLookup.findByPaymentKey(PAYMENT_KEY)).willReturn(Optional.of(new CardPaymentSnapshot(PAYMENT_KEY,
+			payment.orderId(), AMOUNT, TransactionStatus.SUCCEEDED, APPROVED_AT,
+			List.of(new Cancellation("unrelated-cancel", "unrelated", 2000)))));
+
+		reconcileRefunds.reconcilePending();
+		assertThat(refundStatus(refundUuid)).isEqualTo("UNKNOWN");
+
+		makeRefundStale(refundUuid);
+		reconcileRefunds.reconcilePending();
+		assertThat(refundStatus(refundUuid)).isEqualTo("REQUESTED");
+
+		executeRefunds.executeNext();
+		assertThat(refundStatus(refundUuid)).isEqualTo("SUCCEEDED");
+		verify(cancelGateway, times(2)).cancel(org.mockito.ArgumentMatchers.eq(PAYMENT_KEY), anyString(),
+			org.mockito.ArgumentMatchers.eq(2000), org.mockito.ArgumentMatchers.eq(key));
+	}
+
+	@Test
+	void requeuesAStaleProcessingRefundButNeverAFinishedOne() {
+		var refundUuid = requestCardRefund();
+		jdbc.update("update nirvana_payment.paymentTransactions set status='PROCESSING' where uuid=?",
+			refundUuid.toString());
+		given(refundLookup.findByPaymentKey(PAYMENT_KEY)).willReturn(Optional.of(new CardPaymentSnapshot(PAYMENT_KEY,
+			payment.orderId(), AMOUNT, TransactionStatus.SUCCEEDED, APPROVED_AT, List.of())));
+		makeRefundStale(refundUuid);
+
+		reconcileRefunds.reconcilePending();
+		assertThat(refundStatus(refundUuid)).isEqualTo("REQUESTED");
+
+		jdbc.update("update nirvana_payment.paymentTransactions set status='SUCCEEDED' where uuid=?",
+			refundUuid.toString());
+		makeRefundStale(refundUuid);
+		assertThat(reconciliation.requeue(refundUuid, LocalDateTime.now(ZoneOffset.UTC))).isFalse();
+		assertThat(refundStatus(refundUuid)).isEqualTo("SUCCEEDED");
+	}
+
+	private void makeRefundStale(UUID refundUuid) {
+		jdbc.update("update nirvana_payment.paymentTransactions set updatedAt=? where uuid=?",
+			LocalDateTime.now(ZoneOffset.UTC).minusMinutes(10), refundUuid.toString());
 	}
 
 	private UUID requestCardRefund() {
