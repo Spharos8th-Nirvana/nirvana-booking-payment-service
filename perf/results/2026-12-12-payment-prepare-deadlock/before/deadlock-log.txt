@@ -1,0 +1,41 @@
+LATEST DETECTED DEADLOCK
+------------------------
+2026-12-12 00:35:39 140141785069120
+*** (1) TRANSACTION:
+TRANSACTION 2269, ACTIVE 0 sec inserting
+mysql tables in use 1, locked 1
+LOCK WAIT 5 lock struct(s), heap size 1128, 3 row lock(s), undo log entries 1
+MySQL thread id 9, OS thread handle 140142104766016, query id 1172 172.17.0.1 root update
+insert into nirvana_payment.paymentTransactions (amount,approvalRecoveryAfter,approvedAt,bookingUuid,cancelRequestedAt,createdAt,expiresAt,failureCode,idempotencyKey,method,needsReview,orderId,paymentKey,pgProvider,reviewReason,status,transactionKey,transactionType,updatedAt,userUuid,uuid,version) values (12500,null,null,'84f73737-6ac5-4cb8-b935-581b89ded893',null,'2026-12-12 00:35:39.841967','2026-12-12 01:35:39.697193',null,'1d6683ea-3bd6-44ec-a4e6-de8cbdae06bc','CARD',0,'cfb48463-0648-44c2-8272-affe403f94dc',null,'TOSS_PAYMENTS',null,'READY',null,'PAYMENT','2026-12-12 00:35:39.841967','49b7be90-4130-44db-9e46-10a167ec5e3b','cfb48463-0648-44c2-8272-affe403f94dc',0)
+
+*** (1) HOLDS THE LOCK(S):
+RECORD LOCKS space id 4 page no 5 n bits 72 index IX_paymentTransactions_booking of table `nirvana_payment`.`paymentTransactions` trx id 2269 lock_mode X
+Record lock, heap no 1 PHYSICAL RECORD: n_fields 1; compact format; info bits 0
+ 0: len 8; hex 73757072656d756d; asc supremum;;
+
+
+*** (1) WAITING FOR THIS LOCK TO BE GRANTED:
+RECORD LOCKS space id 4 page no 5 n bits 72 index IX_paymentTransactions_booking of table `nirvana_payment`.`paymentTransactions` trx id 2269 lock_mode X insert intention waiting
+Record lock, heap no 1 PHYSICAL RECORD: n_fields 1; compact format; info bits 0
+ 0: len 8; hex 73757072656d756d; asc supremum;;
+
+
+*** (2) TRANSACTION:
+TRANSACTION 2266, ACTIVE 0 sec inserting
+mysql tables in use 1, locked 1
+LOCK WAIT 5 lock struct(s), heap size 1128, 3 row lock(s), undo log entries 1
+MySQL thread id 16, OS thread handle 140141766170176, query id 1187 172.17.0.1 root update
+insert into nirvana_payment.paymentTransactions (amount,approvalRecoveryAfter,approvedAt,bookingUuid,cancelRequestedAt,createdAt,expiresAt,failureCode,idempotencyKey,method,needsReview,orderId,paymentKey,pgProvider,reviewReason,status,transactionKey,transactionType,updatedAt,userUuid,uuid,version) values (12500,null,null,'1bb2ac6b-189b-4e44-9568-2d84bde34034',null,'2026-12-12 00:35:39.852049','2026-12-12 01:35:39.697193',null,'3c9607af-2ca8-4b18-a091-0b5b84898e6f','CARD',0,'e6d86172-6f12-4f2d-aa2a-f2680172643a',null,'TOSS_PAYMENTS',null,'READY',null,'PAYMENT','2026-12-12 00:35:39.852049','49b7be90-4130-44db-9e46-10a167ec5e3b','e6d86172-6f12-4f2d-aa2a-f2680172643a',0)
+
+*** (2) HOLDS THE LOCK(S):
+RECORD LOCKS space id 4 page no 5 n bits 72 index IX_paymentTransactions_booking of table `nirvana_payment`.`paymentTransactions` trx id 2266 lock_mode X
+Record lock, heap no 1 PHYSICAL RECORD: n_fields 1; compact format; info bits 0
+ 0: len 8; hex 73757072656d756d; asc supremum;;
+
+
+*** (2) WAITING FOR THIS LOCK TO BE GRANTED:
+RECORD LOCKS space id 4 page no 5 n bits 72 index IX_paymentTransactions_booking of table `nirvana_payment`.`paymentTransactions` trx id 2266 lock_mode X insert intention waiting
+Record lock, heap no 1 PHYSICAL RECORD: n_fields 1; compact format; info bits 0
+ 0: len 8; hex 73757072656d756d; asc supremum;;
+
+*** WE ROLL BACK TRANSACTION (2)
