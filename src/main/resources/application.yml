@@ -134,6 +134,10 @@ payment:
       pool-timeout: ${PAYMENT_TOSS_APPROVAL_POOL_TIMEOUT:500ms}
       connect-timeout: ${PAYMENT_TOSS_APPROVAL_CONNECT_TIMEOUT:2s}
       response-timeout: ${PAYMENT_TOSS_APPROVAL_RESPONSE_TIMEOUT:5s}
+    # 승인 외 호출(취소, 입금 조회) 타임아웃. 응답 타임아웃은 환불 대조 재실행 유예(5분)보다 짧아야 한다.
+    http:
+      connect-timeout: ${PAYMENT_TOSS_CONNECT_TIMEOUT:2s}
+      response-timeout: ${PAYMENT_TOSS_RESPONSE_TIMEOUT:10s}
     webhook-security-key: ${PAYMENT_TOSS_WEBHOOK_SECURITY_KEY:}
   virtual-account:
     enabled: ${PAYMENT_VIRTUAL_ACCOUNT_ENABLED:false}

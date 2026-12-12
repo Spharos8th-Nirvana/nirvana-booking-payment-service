@@ -171,6 +171,16 @@ public interface PaymentTransactionJpaRepository extends JpaRepository<PaymentTr
 	int completeReconciledRefund(String uuid, TransactionType type, Collection<TransactionStatus> pending,
 		TransactionStatus succeeded, String transactionKey);
 
+	// 실행 결과가 그사이 기록됐거나 유예 시간이 안 지났으면 바꾸지 않는다. (#188)
+	@Modifying
+	@Query("""
+		update PaymentTransactionJpaEntity t
+		set t.status = :requested, t.updatedAt = current_timestamp, t.version = t.version + 1
+		where t.uuid = :uuid and t.transactionType = :type and t.status in :pending and t.updatedAt <= :staleBefore
+		""")
+	int requeueStaleRefund(String uuid, TransactionType type, Collection<TransactionStatus> pending,
+		TransactionStatus requested, LocalDateTime staleBefore);
+
 	Page<PaymentTransactionJpaEntity> findByBookingUuid(String bookingUuid, Pageable pageable);
 
 	List<PaymentTransactionJpaEntity> findByBookingUuidAndTransactionTypeOrderByIdAsc(String bookingUuid,

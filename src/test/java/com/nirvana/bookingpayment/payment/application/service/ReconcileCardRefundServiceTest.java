@@ -7,11 +7,14 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.web.client.ResourceAccessException;
 
 import com.nirvana.bookingpayment.payment.application.port.out.CardRefundExecutionPort.Work;
 import com.nirvana.bookingpayment.payment.application.port.out.CardRefundReconciliationPort;
@@ -46,6 +49,42 @@ class ReconcileCardRefundServiceTest {
 
 		verify(refunds).findPending(eq(0L), any(), eq(50));
 		verify(refunds).complete(matched.refundUuid(), "match");
+		verifyNoMoreInteractions(refunds);
+	}
+
+	@Test
+	void requeuesOnlyWhenTossHasNoCancellationForTheAttempt() {
+		var refunds = mock(CardRefundReconciliationPort.class);
+		var gateway = mock(LookupCardPaymentPort.class);
+		var notReceived = new Work(UUID.randomUUID(), "not-received", 1000, 1);
+		var paymentMissing = new Work(UUID.randomUUID(), "payment-missing", 1000, 0);
+		when(refunds.findPending(eq(0L), any(), eq(50))).thenReturn(List.of(
+			new Candidate(1, notReceived), new Candidate(2, paymentMissing)));
+		when(gateway.findByPaymentKey("not-received")).thenReturn(snapshot(notReceived,
+			new Cancellation("previous-attempt",
+				new Work(notReceived.refundUuid(), "not-received", 1000, 0).cancellationReason(), 1000)));
+		when(gateway.findByPaymentKey("payment-missing")).thenReturn(Optional.empty());
+		when(refunds.requeue(eq(notReceived.refundUuid()), any())).thenReturn(true);
+
+		new ReconcileCardRefundService(refunds, gateway).reconcilePending();
+
+		var staleBefore = ArgumentCaptor.forClass(LocalDateTime.class);
+		verify(refunds).findPending(eq(0L), staleBefore.capture(), eq(50));
+		verify(refunds).requeue(notReceived.refundUuid(), staleBefore.getValue());
+		verifyNoMoreInteractions(refunds);
+	}
+
+	@Test
+	void doesNotRequeueWhenTheLookupFails() {
+		var refunds = mock(CardRefundReconciliationPort.class);
+		var gateway = mock(LookupCardPaymentPort.class);
+		var work = new Work(UUID.randomUUID(), "offline", 1000, 0);
+		when(refunds.findPending(eq(0L), any(), eq(50))).thenReturn(List.of(new Candidate(1, work)));
+		when(gateway.findByPaymentKey("offline")).thenThrow(new ResourceAccessException("offline"));
+
+		new ReconcileCardRefundService(refunds, gateway).reconcilePending();
+
+		verify(refunds).findPending(eq(0L), any(), eq(50));
 		verifyNoMoreInteractions(refunds);
 	}
 

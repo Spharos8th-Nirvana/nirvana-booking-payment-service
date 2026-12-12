@@ -33,12 +33,12 @@ class ReconcileCardRefundService implements ReconcileCardRefundUseCase {
 	@Override
 	@Transactional(transactionManager = "paymentTransactionManager", propagation = Propagation.NEVER)
 	public void reconcilePending() {
-		var staleBefore = LocalDateTime.now(ZoneOffset.UTC).minusMinutes(PROCESSING_GRACE_MINUTES);
+		var staleBefore = staleBefore();
 		long afterId = 0;
 		while (true) {
 			var page = refunds.findPending(afterId, staleBefore, PAGE_SIZE);
 			for (var candidate : page) {
-				reconcileScheduled(candidate.work());
+				reconcileScheduled(candidate.work(), staleBefore);
 				afterId = candidate.id();
 			}
 			if (page.size() < PAGE_SIZE) {
@@ -52,7 +52,7 @@ class ReconcileCardRefundService implements ReconcileCardRefundUseCase {
 	public void reconcileUnknown(UUID refundUuid) {
 		refunds.findUnknown(refundUuid).ifPresent(work -> {
 			try {
-				reconcile(work);
+				reconcile(work, staleBefore());
 			} catch (RestClientException | IllegalStateException exception) {
 				logLookupFailure(work, exception);
 				throw new BusinessException(ErrorCode.PG_UNAVAILABLE);
@@ -60,23 +60,42 @@ class ReconcileCardRefundService implements ReconcileCardRefundUseCase {
 		});
 	}
 
-	private void reconcileScheduled(Work work) {
+	private void reconcileScheduled(Work work, LocalDateTime staleBefore) {
 		try {
-			reconcile(work);
+			reconcile(work, staleBefore);
 		} catch (RuntimeException exception) {
 			logLookupFailure(work, exception);
 		}
 	}
 
-	private void reconcile(Work work) {
+	// 취소 사유에 이 시도의 멱등 키가 들어 있어 토스의 취소 건과 환불 시도를 짝지을 수 있다.
+	// 이 시도의 취소가 토스에 없으면 요청이 닿지 않은 것이므로 다시 실행 대기로 돌린다. 같은 멱등 키로 다시 보내므로
+	// 앞선 요청이 늦게 처리됐더라도 토스가 같은 결과를 돌려준다. (#188)
+	private void reconcile(Work work, LocalDateTime staleBefore) {
 		gateway.findByPaymentKey(work.paymentKey()).ifPresent(snapshot -> {
-			var matches = snapshot.cancellations().stream()
-				.filter(cancel -> cancel.amount() == work.amount() && work.cancellationReason().equals(cancel.reason()))
+			var sameAttempt = snapshot.cancellations().stream()
+				.filter(cancel -> work.cancellationReason().equals(cancel.reason()))
 				.toList();
+			if (sameAttempt.isEmpty()) {
+				requeue(work, staleBefore);
+				return;
+			}
+			var matches = sameAttempt.stream().filter(cancel -> cancel.amount() == work.amount()).toList();
 			if (matches.size() == 1) {
 				refunds.complete(work.refundUuid(), matches.getFirst().transactionKey());
 			}
 		});
+	}
+
+	private void requeue(Work work, LocalDateTime staleBefore) {
+		if (refunds.requeue(work.refundUuid(), staleBefore)) {
+			log.warn("Card refund requeued because Toss has no cancellation for the attempt: refundUuid={}, pgAttemptNo={}",
+				work.refundUuid(), work.pgAttemptNo());
+		}
+	}
+
+	private static LocalDateTime staleBefore() {
+		return LocalDateTime.now(ZoneOffset.UTC).minusMinutes(PROCESSING_GRACE_MINUTES);
 	}
 
 	private void logLookupFailure(Work work, RuntimeException exception) {
