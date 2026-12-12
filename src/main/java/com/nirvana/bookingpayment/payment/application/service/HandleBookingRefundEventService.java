@@ -14,6 +14,7 @@ import com.nirvana.bookingpayment.payment.application.port.in.RequestCardRefundU
 import com.nirvana.bookingpayment.payment.application.port.out.BookingRefundEventPort;
 import com.nirvana.bookingpayment.payment.application.port.out.PaymentTransactionPort;
 import com.nirvana.bookingpayment.payment.application.port.out.VirtualAccountClosurePort;
+import com.nirvana.bookingpayment.payment.domain.BookingRejectedRefundKey;
 import com.nirvana.bookingpayment.payment.domain.enums.RefundType;
 
 import lombok.RequiredArgsConstructor;
@@ -58,9 +59,9 @@ class HandleBookingRefundEventService implements HandleBookingRefundEventUseCase
 		}
 		var result = switch (event.reason()) {
 			case DUPLICATE -> refunds.requestRemaining(event.bookingUuid(), event.paymentUuid(), RefundType.DUPLICATE,
-				"DUP:" + event.paymentUuid());
+				BookingRejectedRefundKey.duplicate(event.paymentUuid()));
 			case NOT_PAYABLE -> refunds.requestRemaining(event.bookingUuid(), event.paymentUuid(), RefundType.SYSTEM_CANCEL,
-				"LATE:" + event.paymentUuid());
+				BookingRejectedRefundKey.notPayable(event.paymentUuid()));
 		};
 		requireAccepted(result);
 	}

@@ -29,16 +29,18 @@ public interface PaymentTransactionJpaRepository extends JpaRepository<PaymentTr
 		  and (:type is null or p.transactionType = :type)
 		  and (:status is null or p.status = :status)
 		  and (:method is null or p.method = :method)
+		  and (:needsReview is null or p.needsReview = :needsReview)
 		""";
 
 	@Query(value = """
 		select p.uuid as uuid, p.bookingUuid as bookingUuid, p.orderId as orderId,
 			p.transactionType as transactionType, p.status as status, p.method as method,
-			p.amount as amount, p.pgProvider as pgProvider, p.createdAt as createdAt
+			p.amount as amount, p.pgProvider as pgProvider, p.createdAt as createdAt,
+			p.needsReview as needsReview, p.reviewReason as reviewReason
 		""" + ADMIN_LIST_FILTER + " order by p.createdAt desc, p.id desc",
 		countQuery = "select count(p) " + ADMIN_LIST_FILTER)
 	Page<AdminTransactionRow> findForAdmin(String number, String matchedBookingUuid, TransactionType type,
-		TransactionStatus status, PaymentMethod method, Pageable pageable);
+		TransactionStatus status, PaymentMethod method, Boolean needsReview, Pageable pageable);
 
 	interface AdminTransactionRow {
 		String getUuid();
@@ -50,6 +52,8 @@ public interface PaymentTransactionJpaRepository extends JpaRepository<PaymentTr
 		int getAmount();
 		String getPgProvider();
 		LocalDateTime getCreatedAt();
+		boolean getNeedsReview();
+		String getReviewReason();
 	}
 
 	Optional<PaymentTransactionJpaEntity> findByBookingUuidAndIdempotencyKeyAndTransactionType(
@@ -73,9 +77,10 @@ public interface PaymentTransactionJpaRepository extends JpaRepository<PaymentTr
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	Optional<PaymentTransactionJpaEntity> findLockedById(Long id);
 
+	// 검토 표시(needsReview)된 거래는 토스 조회로 풀리지 않으므로 관리자가 확인할 때까지 다시 고르지 않는다.
 	@Query(value = """
 		SELECT p.* FROM nirvana_payment.paymentTransactions p
-		WHERE p.transactionType = 'PAYMENT'
+		WHERE p.transactionType = 'PAYMENT' AND p.needsReview = FALSE
 		    AND (p.status = 'UNKNOWN' OR (p.status = 'APPROVING' AND p.updatedAt <= :staleBefore))
 		    AND (p.approvalRecoveryAfter IS NULL OR p.approvalRecoveryAfter <= :now)
 		ORDER BY p.updatedAt, p.id
