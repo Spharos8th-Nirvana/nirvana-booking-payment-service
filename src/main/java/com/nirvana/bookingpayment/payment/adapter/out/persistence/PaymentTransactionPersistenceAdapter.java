@@ -44,10 +44,16 @@ class PaymentTransactionPersistenceAdapter implements PaymentTransactionPort {
 		return repository.save(new PaymentTransactionJpaEntity(attempt)).toDomain();
 	}
 
+	// 처음 결제 준비하는 예약은 READY 거래가 없으니 UPDATE를 보내지 않는다. 있으면 기본키로만 바꾼다.
+	// 같은 예약의 결제 준비는 결제 대상 행 잠금으로 이미 줄을 서므로, 잠그지 않고 읽어도 READY가 끼어들지 않는다.
 	@Override
 	public void expireReadyAttempts(UUID bookingUuid) {
-		repository.expireReadyAttempts(bookingUuid.toString(), TransactionType.PAYMENT,
-			TransactionStatus.READY, TransactionStatus.EXPIRED);
+		var readyIds = repository.findIdsByStatus(bookingUuid.toString(), TransactionType.PAYMENT,
+			TransactionStatus.READY);
+		if (readyIds.isEmpty()) {
+			return;
+		}
+		repository.expireByIds(readyIds, TransactionStatus.READY, TransactionStatus.EXPIRED);
 	}
 
 	@Override
