@@ -58,13 +58,23 @@ public interface PaymentTransactionJpaRepository extends JpaRepository<PaymentTr
 	Optional<PaymentTransactionJpaEntity> findFirstByBookingUuidAndTransactionTypeAndStatusInOrderByIdAsc(
 		String bookingUuid, TransactionType type, Collection<TransactionStatus> statuses);
 
+	// 잠그지 않고 id만 읽는다. bookingUuid 인덱스로 잠금 UPDATE를 하면 바꿀 행이 없어도 빈 구간(gap)이 잠겨
+	// 다른 예약의 거래 INSERT와 서로 기다리는 데드락(MySQL 1213)이 난다.
+	@Query("""
+		SELECT p.id FROM PaymentTransactionJpaEntity p
+		WHERE p.bookingUuid = :bookingUuid AND p.transactionType = :type AND p.status = :status
+		""")
+	List<Long> findIdsByStatus(@Param("bookingUuid") String bookingUuid, @Param("type") TransactionType type,
+		@Param("status") TransactionStatus status);
+
+	// 기본키로만 잠가서 빈 구간 잠금이 생기지 않는다. 그사이 상태가 바뀐 행은 status 조건으로 건너뛴다.
 	@Modifying
 	@Query("""
 		UPDATE PaymentTransactionJpaEntity p SET p.status = :expired, p.version = p.version + 1
-		WHERE p.bookingUuid = :bookingUuid AND p.transactionType = :type AND p.status = :ready
+		WHERE p.id IN :ids AND p.status = :ready
 		""")
-	int expireReadyAttempts(@Param("bookingUuid") String bookingUuid, @Param("type") TransactionType type,
-		@Param("ready") TransactionStatus ready, @Param("expired") TransactionStatus expired);
+	int expireByIds(@Param("ids") Collection<Long> ids, @Param("ready") TransactionStatus ready,
+		@Param("expired") TransactionStatus expired);
 
 	Optional<PaymentTransactionJpaEntity> findByUuidAndTransactionType(String uuid, TransactionType type);
 
