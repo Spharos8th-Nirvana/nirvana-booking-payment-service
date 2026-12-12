@@ -212,6 +212,13 @@ eureka:
     prefer-ip-address: true
 
 payment:
+  # 승인 결과 불명(UNKNOWN)·멈춘 승인(APPROVING)을 토스 조회로 확정하는 작업. 서버에서는 기본으로 켠다.
+  approval-recovery:
+    enabled: ${PAYMENT_APPROVAL_RECOVERY_ENABLED:true}
+  # 접수된 카드 환불(늦은 승인·중복 승인 보상 포함)을 토스에 실행하고 결과를 재확인하는 작업. 서버에서는 기본으로 켠다.
+  refund:
+    worker:
+      enabled: ${PAYMENT_REFUND_WORKER_ENABLED:true}
   # 배포 프론트의 결제 성공·실패 페이지.
   window:
     success-url: https://nirvana8.life/payments/success

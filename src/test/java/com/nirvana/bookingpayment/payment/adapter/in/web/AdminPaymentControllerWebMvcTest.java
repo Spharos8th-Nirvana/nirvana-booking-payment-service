@@ -51,10 +51,11 @@ class AdminPaymentControllerWebMvcTest {
 	void bindsFiltersAndDefaultPagination() throws Exception {
 		var page = PageRequest.of(0, 20);
 		given(payments.list(new Search("BK-1", TransactionType.REFUND, TransactionStatus.REQUESTED,
-			PaymentMethod.CARD), page)).willReturn(Page.empty(page));
+			PaymentMethod.CARD, true), page)).willReturn(Page.empty(page));
 
 		mvc.perform(withAccount(get(PATH).param("number", " BK-1 ").param("type", "REFUND")
-				.param("status", "REQUESTED").param("method", "CARD"), ACCOUNT, AccountType.ADMIN))
+				.param("status", "REQUESTED").param("method", "CARD").param("needsReview", "true"), ACCOUNT,
+				AccountType.ADMIN))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.data.content").isEmpty())
 			.andExpect(jsonPath("$.data.size").value(20));

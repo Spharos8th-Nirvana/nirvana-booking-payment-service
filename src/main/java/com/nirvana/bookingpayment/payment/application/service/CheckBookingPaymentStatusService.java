@@ -24,16 +24,20 @@ class CheckBookingPaymentStatusService implements CheckBookingPaymentStatusUseCa
 
 	private final LoadBookingPaymentAttemptsPort attempts;
 
+	// 예약이 확정을 거절한 성공 결제는 보상 환불 대상이라 유효한 성공으로 보지 않는다.
+	// 그래야 결제대기로 남은 예약을 만료 배치가 취소하고 좌석을 돌려준다.
 	@Override
 	@Transactional(readOnly = true)
 	public BookingPaymentStatus check(UUID bookingUuid) {
 		var found = attempts.findPaymentAttempts(bookingUuid);
-		var succeeded = found.stream()
-			.filter(attempt -> attempt.status() == TransactionStatus.SUCCEEDED)
+		var succeeded = found.stream().filter(attempt -> attempt.status() == TransactionStatus.SUCCEEDED).toList();
+		var rejected = succeeded.isEmpty() ? Set.<UUID>of() : attempts.findBookingRejectedPayments(bookingUuid);
+		var valid = succeeded.stream()
+			.filter(attempt -> !rejected.contains(attempt.uuid()))
 			.min(Comparator.comparing(PaymentTransaction::approvedAt,
 				Comparator.nullsLast(Comparator.naturalOrder())));
-		if (succeeded.isPresent()) {
-			var payment = succeeded.get();
+		if (valid.isPresent()) {
+			var payment = valid.get();
 			return new BookingPaymentStatus(Status.VALID_SUCCESS, payment.uuid(), payment.approvedAt());
 		}
 		return found.stream()

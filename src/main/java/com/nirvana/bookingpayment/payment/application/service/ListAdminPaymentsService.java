@@ -28,6 +28,7 @@ class ListAdminPaymentsService implements ListAdminPaymentsUseCase {
 		var bookingUuids = page.stream().map(Transaction::bookingUuid).distinct().toList();
 		var numbers = bookings.findNumbers(bookingUuids);
 		return page.map(row -> new Transaction(row.transactionUuid(), row.bookingUuid(), numbers.get(row.bookingUuid()),
-			row.orderId(), row.type(), row.status(), row.method(), row.amount(), row.pgProvider(), row.createdAt()));
+			row.orderId(), row.type(), row.status(), row.method(), row.amount(), row.pgProvider(), row.createdAt(),
+			row.needsReview(), row.reviewReason()));
 	}
 }

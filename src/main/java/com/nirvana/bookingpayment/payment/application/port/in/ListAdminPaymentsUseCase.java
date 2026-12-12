@@ -13,10 +13,13 @@ import com.nirvana.bookingpayment.payment.domain.enums.TransactionType;
 public interface ListAdminPaymentsUseCase {
 	Page<Transaction> list(Search search, Pageable pageable);
 
-	record Search(String number, TransactionType type, TransactionStatus status, PaymentMethod method) {
+	// needsReview가 null이면 검토 표시와 관계없이 조회한다.
+	record Search(String number, TransactionType type, TransactionStatus status, PaymentMethod method,
+		Boolean needsReview) {
 	}
 
 	record Transaction(UUID transactionUuid, UUID bookingUuid, String bookingNumber, String orderId, TransactionType type,
-		TransactionStatus status, PaymentMethod method, int amount, String pgProvider, LocalDateTime createdAt) {
+		TransactionStatus status, PaymentMethod method, int amount, String pgProvider, LocalDateTime createdAt,
+		boolean needsReview, String reviewReason) {
 	}
 }

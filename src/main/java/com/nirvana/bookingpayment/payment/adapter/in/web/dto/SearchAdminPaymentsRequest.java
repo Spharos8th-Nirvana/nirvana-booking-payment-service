@@ -14,7 +14,8 @@ import jakarta.validation.constraints.Size;
 
 @ParameterObject
 public record SearchAdminPaymentsRequest(@Size(max = 64) String number, TransactionType type,
-	TransactionStatus status, PaymentMethod method, @Min(0) Integer page, @Min(1) @Max(100) Integer size) {
+	TransactionStatus status, PaymentMethod method, Boolean needsReview, @Min(0) Integer page,
+	@Min(1) @Max(100) Integer size) {
 
 	public SearchAdminPaymentsRequest {
 		number = number == null || number.isBlank() ? null : number.strip();
@@ -23,7 +24,7 @@ public record SearchAdminPaymentsRequest(@Size(max = 64) String number, Transact
 	}
 
 	public Search toSearch() {
-		return new Search(number, type, status, method);
+		return new Search(number, type, status, method, needsReview);
 	}
 
 	public PageRequest toPageRequest() {

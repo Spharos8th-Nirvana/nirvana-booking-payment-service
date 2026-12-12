@@ -37,6 +37,19 @@ public interface RefundDetailJpaRepository extends JpaRepository<RefundDetailJpa
 		LocalDateTime getUpdatedAt();
 	}
 
+	@Query("""
+		select o.uuid as paymentUuid, d.cancelRequestKey as cancelRequestKey
+		from RefundDetailJpaEntity d join d.original o
+		where o.bookingUuid = :bookingUuid
+		""")
+	List<RefundKeyRow> findRefundKeysByBooking(String bookingUuid);
+
+	interface RefundKeyRow {
+		String getPaymentUuid();
+
+		String getCancelRequestKey();
+	}
+
 	@Query("select d from RefundDetailJpaEntity d join fetch d.original join fetch d.refund r where r.uuid = :uuid")
 	Optional<RefundDetailJpaEntity> findByRefundUuid(String uuid);
 
