@@ -21,6 +21,11 @@ spring:
   cloud:
     config:
       enabled: false
+  # 배치(@Scheduled)가 함께 쓰는 스레드 수. 1이면 다른 배치가 오래 걸릴 때 아웃박스 발행이 밀린다.
+  task:
+    scheduling:
+      pool:
+        size: ${SCHEDULING_POOL_SIZE:4}
   # DDL 컬럼이 camelCase라 Entity 필드 이름을 그대로 테이블·컬럼 이름으로 쓴다. (기본값은 snake_case로 바꾼다)
   jpa:
     hibernate:
@@ -55,6 +60,8 @@ spring:
         max.block.ms: 2000
         request.timeout.ms: 3000
         delivery.timeout.ms: 6000
+        # 멱등 프로듀서가 재전송해도 파티션 안 순서를 지키는 최댓값. 아웃박스 묶음 전송이 같은 예약 순서를 믿는다.
+        max.in.flight.requests.per.connection: 5
     # 팀 Kafka 공통 소비 설정(K-13). 메시지 하나를 처리할 때마다 오프셋을 커밋한다.
     consumer:
       auto-offset-reset: earliest
@@ -89,6 +96,10 @@ booking:
     dispatch:
       # 아웃박스 발행기를 켠다. 끄면 이벤트는 PENDING으로 쌓였다가 켠 뒤에 보내진다. (BK-44)
       enabled: ${OUTBOX_DISPATCH_ENABLED:true}
+      # 한 트랜잭션에서 잠가 한꺼번에 보내는 이벤트 수.
+      batch-size: ${OUTBOX_DISPATCH_BATCH_SIZE:100}
+      # 보낼 것이 없거나 묶음이 덜 찼을 때 다음 실행까지 쉬는 시간.
+      fixed-delay: ${OUTBOX_DISPATCH_FIXED_DELAY:PT1S}
     topics:
       # 예약 상태 이벤트를 보내는 토픽. (K-08, D-1)
       booking-lifecycle: ${BOOKING_LIFECYCLE_TOPIC:nirvana.booking.booking-lifecycle}

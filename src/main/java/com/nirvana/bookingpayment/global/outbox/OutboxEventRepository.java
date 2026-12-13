@@ -2,7 +2,6 @@ package com.nirvana.bookingpayment.global.outbox;
 
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -25,11 +24,14 @@ public interface OutboxEventRepository extends JpaRepository<OutboxEvent, Long> 
 		""", nativeQuery = true)
 	List<Long> findDueIds(@Param("now") LocalDateTime now, @Param("limit") int limit);
 
-	// 단건 조회: 후보 행 하나만 기본키로 잠근다. 다른 서버가 잠갔거나 그사이 처리됐으면 비어 있다. 발행기가 쓴다. (K-11)
+	// 다건 조회: 후보 중 아직 보낼 행을 id 순으로 limit개까지 기본키로 잠근다. 다른 서버가 잠근 행은 건너뛴다. 발행기가 쓴다. (K-11)
 	@Query(value = """
 		SELECT * FROM outboxEvents
-		WHERE id = :id AND status = 'PENDING' AND nextAttemptAt <= :now
+		WHERE id IN (:ids) AND status = 'PENDING' AND nextAttemptAt <= :now
+		ORDER BY id
+		LIMIT :limit
 		FOR UPDATE SKIP LOCKED
 		""", nativeQuery = true)
-	Optional<OutboxEvent> findDueByIdForUpdate(@Param("id") Long id, @Param("now") LocalDateTime now);
+	List<OutboxEvent> findDueByIdsForUpdate(@Param("ids") List<Long> ids, @Param("now") LocalDateTime now,
+		@Param("limit") int limit);
 }

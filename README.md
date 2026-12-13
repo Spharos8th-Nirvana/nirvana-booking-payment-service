@@ -88,13 +88,23 @@ local 프로필은 `localhost:13308`의 `nirvana_booking` 스키마에 접속합
 
 ### Kafka (아웃박스 발행)
 
-예약 상태 이벤트는 `outboxEvents`에 예약과 같은 트랜잭션으로 저장되고, 발행기가 1초마다 Kafka로 보냅니다. 발행기는 행을 `FOR UPDATE SKIP LOCKED`로 선점하므로 서버가 여러 대여도 한 이벤트는 한 곳에서만 보냅니다. 실패하면 2^n초(최대 300초) 뒤 다시 보내고, 10번째 실패에 `FAILED`로 둡니다. Kafka에 닿지 못한 실패는 횟수에 넣지 않습니다. (BK-44, 팀 Kafka 규칙 K-11)
+예약 상태 이벤트는 `outboxEvents`에 예약과 같은 트랜잭션으로 저장되고, 발행기가 Kafka로 보냅니다. (BK-44, 팀 Kafka 규칙 K-11)
+
+1. 보낼 시각이 된 `PENDING` 행의 id를 잠그지 않고 오래된 순으로 고릅니다(묶음 크기의 2배). 같은 예약은 가장 앞 `PENDING` 하나만 고릅니다.
+2. 한 트랜잭션에서 그중 아직 보낼 행을 id 순으로 묶음 크기만큼 기본키로 `FOR UPDATE SKIP LOCKED` 잠급니다. 다른 서버가 잠근 행은 건너뛰므로 서버가 여러 대여도 한 이벤트는 한 곳에서만 보냅니다.
+3. 묶음을 응답을 기다리지 않고 모두 보낸 뒤, 묶음 전체에 10초 기한을 두고 결과를 저장하고 커밋합니다. 성공은 `PUBLISHED`, 실패는 2^n초(최대 300초) 뒤 다시 보내고 10번째 실패에 `FAILED`로 둡니다. Kafka에 닿지 못한 실패는 횟수에 넣지 않고 이번 실행을 멈춥니다.
+4. 묶음이 꽉 찼으면 쉬지 않고 다음 묶음을 보냅니다(한 번 실행에 최대 50묶음). 덜 찼으면 `OUTBOX_DISPATCH_FIXED_DELAY`만큼 쉽니다.
+
+프로듀서는 `acks=all`, `enable.idempotence=true`, `max.in.flight.requests.per.connection=5`라서 재전송해도 같은 파티션(같은 예약 키) 안의 순서가 바뀌지 않습니다. 결과를 저장할 때까지 행을 `PENDING`으로 잠가 두므로 같은 예약의 다음 이벤트는 앞 이벤트가 나간 뒤에야 후보가 됩니다. 그래서 같은 예약의 이벤트는 기록한 순서대로 나갑니다. 보낸 뒤 커밋 전에 앱이 죽으면 다시 보낼 수 있으므로(최소 한 번 전달), 받는 쪽은 `eventId`로 중복을 거릅니다.
 
 | 환경변수 | 기본값 | 설명 |
 | --- | --- | --- |
 | `KAFKA_BOOTSTRAP_SERVERS` | local: `localhost:9092,localhost:9094,localhost:9096` | Kafka 브로커 주소 |
 | `BOOKING_LIFECYCLE_TOPIC` | `nirvana.booking.booking-lifecycle` | 예약 상태 이벤트 토픽. 메시지 키는 예약 UUID(`aggregateUuid`) |
 | `OUTBOX_DISPATCH_ENABLED` | `true` | `false`면 발행기를 만들지 않아 Kafka에 접속하지 않습니다. 이벤트는 `PENDING`으로 쌓입니다 |
+| `OUTBOX_DISPATCH_BATCH_SIZE` | `100` | 한 트랜잭션에서 잠가 한꺼번에 보내는 이벤트 수 |
+| `OUTBOX_DISPATCH_FIXED_DELAY` | `PT1S` | 보낼 것이 없거나 묶음이 덜 찼을 때 다음 실행까지 쉬는 시간 |
+| `SCHEDULING_POOL_SIZE` | `4` | 배치(`@Scheduled`)가 함께 쓰는 스레드 수. 같은 배치는 앞 실행이 끝나야 다음 실행이 시작되므로 겹쳐 돌지 않습니다 |
 
 `BookingConfirmed`·`BookingCanceled` payload에는 알림 문구용 선택 필드 세 개가 붙습니다. 키는 항상 있고, 값이 없으면 `null`입니다(K-19). `schemaVersion`은 1 그대로입니다. (BK-44)
 

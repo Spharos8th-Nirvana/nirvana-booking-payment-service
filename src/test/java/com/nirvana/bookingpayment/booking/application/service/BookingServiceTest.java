@@ -16,8 +16,11 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -29,7 +32,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.nirvana.bookingpayment.booking.application.port.in.BookingQuote;
@@ -86,6 +91,7 @@ class BookingServiceTest {
 	private SaveBookingPort saveBookingPort;
 	private LoadBookingTermsPort loadBookingTermsPort;
 	private OutboxEventRecorder outboxEventRecorder;
+	private PlatformTransactionManager transactionManager;
 	private BookingService service;
 
 	@BeforeEach
@@ -98,7 +104,8 @@ class BookingServiceTest {
 		saveBookingPort = mock(SaveBookingPort.class);
 		loadBookingTermsPort = mock(LoadBookingTermsPort.class);
 		outboxEventRecorder = mock(OutboxEventRecorder.class);
-		TransactionTemplate transactionTemplate = new TransactionTemplate(mock(PlatformTransactionManager.class));
+		transactionManager = mock(PlatformTransactionManager.class);
+		TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
 		service = new BookingService(loadScheduleInventoryPort, loadSaleReferencePort, reserveScheduleSeatsPort,
 			seatHoldPort, loadBookingPort, saveBookingPort, loadBookingTermsPort, outboxEventRecorder, transactionTemplate,
 			FIXED_CLOCK);
@@ -506,6 +513,82 @@ class BookingServiceTest {
 	}
 
 	@Test
+	void 트랜잭션_제한_시간은_처리_기한까지_남은_초로_건다() {
+		service.createBooking(command(2, 1));
+
+		ArgumentCaptor<TransactionDefinition> definition = ArgumentCaptor.forClass(TransactionDefinition.class);
+		verify(transactionManager).getTransaction(definition.capture());
+		assertThat(definition.getValue().getTimeout()).isEqualTo((int)BookingService.CREATE_DEADLINE.toSeconds());
+	}
+
+	@Test
+	void Redis에서_좌석을_잡는_사이_처리_기한이_지나면_DB를_건드리지_않고_SCHEDULE_LOCK_FAILED로_거절하고_Redis_좌석을_되돌린다() {
+		MovableClock clock = new MovableClock();
+		BookingService late = serviceWith(clock);
+		willAnswer(invocation -> {
+			clock.advance(BookingService.CREATE_DEADLINE);
+			return SeatHoldResult.HELD;
+		}).given(seatHoldPort).tryHold(SCHEDULE_UUID, 3);
+
+		assertErrorCode(() -> late.createBooking(command(2, 1)), ErrorCode.SCHEDULE_LOCK_FAILED);
+		verifyNoInteractions(transactionManager, reserveScheduleSeatsPort, saveBookingPort, outboxEventRecorder);
+		verify(seatHoldPort, times(1)).release(SCHEDULE_UUID, 3);
+	}
+
+	@Test
+	void 커넥션을_받는_사이_처리_기한이_지나면_저장하지_않고_롤백한다() {
+		MovableClock clock = new MovableClock();
+		BookingService late = serviceWith(clock);
+		willAnswer(invocation -> {
+			clock.advance(BookingService.CREATE_DEADLINE);
+			return null;
+		}).given(transactionManager).getTransaction(any());
+
+		assertErrorCode(() -> late.createBooking(command(2, 1)), ErrorCode.SCHEDULE_LOCK_FAILED);
+		verifyNoInteractions(reserveScheduleSeatsPort, saveBookingPort, outboxEventRecorder);
+		verify(transactionManager).rollback(any());
+	}
+
+	@Test
+	void 저장_중에_처리_기한이_지나면_커밋하지_않고_롤백하고_Redis_좌석을_되돌린다() {
+		MovableClock clock = new MovableClock();
+		BookingService late = serviceWith(clock);
+		given(seatHoldPort.tryHold(SCHEDULE_UUID, 3)).willReturn(SeatHoldResult.HELD);
+		willAnswer(invocation -> {
+			clock.advance(BookingService.CREATE_DEADLINE);
+			return null;
+		}).given(outboxEventRecorder).record(any(), any(), any(), any());
+
+		assertErrorCode(() -> late.createBooking(command(2, 1)), ErrorCode.SCHEDULE_LOCK_FAILED);
+		verify(transactionManager).rollback(any());
+		verify(transactionManager, never()).commit(any());
+		verify(seatHoldPort, times(1)).release(SCHEDULE_UUID, 3);
+	}
+
+	@Test
+	void 처리_기한이_지났어도_같은_멱등키_예약을_찾으면_그_예약을_돌려준다() {
+		MovableClock clock = new MovableClock();
+		BookingService late = serviceWith(clock);
+		Booking existing = withId(placedBooking());
+		given(loadBookingPort.findByIdempotencyKey(USER_UUID, "key-1")).willAnswer(invocation -> {
+			clock.advance(BookingService.CREATE_DEADLINE);
+			return Optional.of(existing);
+		});
+
+		assertThat(late.createBooking(command(2, 1))).isSameAs(existing);
+		verifyNoInteractions(reserveScheduleSeatsPort, saveBookingPort);
+	}
+
+	@Test
+	void DB_문장이_제한_시간에_걸리면_SCHEDULE_LOCK_FAILED로_거절한다() {
+		willThrow(new QueryTimeoutException("Statement cancelled due to timeout"))
+			.given(reserveScheduleSeatsPort).reserveSeats(SCHEDULE_UUID, 3);
+
+		assertErrorCode(() -> service.createBooking(command(2, 1)), ErrorCode.SCHEDULE_LOCK_FAILED);
+		verify(saveBookingPort, never()).save(any());
+	}
+
+	@Test
 	void Redis_응답_시간_초과_뒤_DB에서_예약에_성공하면_되돌리지_않는다() {
 		given(seatHoldPort.tryHold(SCHEDULE_UUID, 3)).willReturn(SeatHoldResult.UNCERTAIN);
 
@@ -775,5 +858,36 @@ class BookingServiceTest {
 			.rules(RULES)
 			.sourceVersion(1L)
 			.build();
+	}
+
+	private BookingService serviceWith(Clock clock) {
+		return new BookingService(loadScheduleInventoryPort, loadSaleReferencePort, reserveScheduleSeatsPort,
+			seatHoldPort, loadBookingPort, saveBookingPort, loadBookingTermsPort, outboxEventRecorder,
+			new TransactionTemplate(transactionManager), clock);
+	}
+
+	// 테스트 안에서 시각을 앞으로 옮길 수 있는 Clock이다.
+	private static final class MovableClock extends Clock {
+
+		private final AtomicReference<Instant> now = new AtomicReference<>(FIXED_CLOCK.instant());
+
+		void advance(Duration duration) {
+			now.updateAndGet(instant -> instant.plus(duration));
+		}
+
+		@Override
+		public ZoneId getZone() {
+			return ZoneOffset.UTC;
+		}
+
+		@Override
+		public Clock withZone(ZoneId zone) {
+			return this;
+		}
+
+		@Override
+		public Instant instant() {
+			return now.get();
+		}
 	}
 }
