@@ -1,13 +1,17 @@
 package com.nirvana.bookingpayment.booking.application.service;
 
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionTimedOutException;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -45,6 +49,9 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class BookingService implements CreateBookingUseCase, GetBookingQuoteUseCase {
 
+	// 예약 신청 처리 기한. 게이트웨이 응답 제한(10초)보다 먼저 롤백해 "504인데 예약됨"을 줄인다.
+	static final Duration CREATE_DEADLINE = Duration.ofSeconds(7);
+
 	private final LoadScheduleInventoryPort loadScheduleInventoryPort;
 	private final LoadSaleReferencePort loadSaleReferencePort;
 	private final ReserveScheduleSeatsPort reserveScheduleSeatsPort;
@@ -59,8 +66,11 @@ public class BookingService implements CreateBookingUseCase, GetBookingQuoteUseC
 	// 같은 멱등키 동시 요청은 UNIQUE 충돌·좌석 부족으로만 롤백되므로, 그때만 트랜잭션 밖에서 다시 읽어 먼저 커밋된 예약을 돌려준다. (BK-07)
 	@Override
 	public Booking createBooking(CreateBookingCommand command) {
+		Instant deadline = clock.instant().plus(CREATE_DEADLINE);
 		try {
-			return placeWithSeatHold(command);
+			return placeWithSeatHold(command, deadline);
+		} catch (TransactionTimedOutException | QueryTimeoutException exception) {
+			throw new BusinessException(ErrorCode.SCHEDULE_LOCK_FAILED);
 		} catch (DataIntegrityViolationException exception) {
 			return findByIdempotencyKey(command).orElseThrow(() -> exception);
 		} catch (BusinessException exception) {
@@ -72,7 +82,7 @@ public class BookingService implements CreateBookingUseCase, GetBookingQuoteUseC
 	}
 
 	// Redis에서 먼저 좌석을 잡고, DB에서 좌석을 쓰지 않고 끝나면(실패·기존 예약 반환) 한 번 되돌린다. (BK-07)
-	private Booking placeWithSeatHold(CreateBookingCommand command) {
+	private Booking placeWithSeatHold(CreateBookingCommand command, Instant deadline) {
 		int headcount = command.calculateHeadcount();
 		// 매진 요청을 DB 앞에서 거르려고 판매 가능 확인보다 먼저 차감한다. 잘못된 요청이 잡은 좌석은 finally에서 되돌린다.
 		SeatHoldResult hold = holdSeats(command.scheduleUuid(), headcount);
@@ -81,13 +91,41 @@ public class BookingService implements CreateBookingUseCase, GetBookingQuoteUseC
 		}
 		boolean seatsReserved = false;
 		try {
-			Placement placement = transactionTemplate.execute(status -> findOrPlaceBooking(command));
+			Placement placement = placeBeforeDeadline(command, deadline);
 			seatsReserved = placement.seatsReserved();
 			return placement.booking();
 		} finally {
 			if (hold.mayHaveHeld() && !seatsReserved) {
 				seatHoldPort.release(command.scheduleUuid(), headcount);
 			}
+		}
+	}
+
+	// 기한 안에서만 예약을 저장한다. 커넥션을 늦게 받았거나 커밋 전에 기한이 지나면 롤백하고 '잠시 후 다시 시도'로 끝낸다. (BK-07)
+	private Placement placeBeforeDeadline(CreateBookingCommand command, Instant deadline) {
+		TransactionTemplate transaction = new TransactionTemplate(transactionTemplate.getTransactionManager());
+		transaction.setTimeout(remainingSeconds(deadline));
+		return transaction.execute(status -> {
+			checkDeadline(deadline);
+			Placement placement = findOrPlaceBooking(command);
+			if (placement.seatsReserved()) {
+				checkDeadline(deadline);
+			}
+			return placement;
+		});
+	}
+
+	// 트랜잭션 제한 시간(초)으로 쓸 남은 시간이다. 이미 지났으면 커넥션을 빌리지 않고 거절한다.
+	private int remainingSeconds(Instant deadline) {
+		checkDeadline(deadline);
+		long remainingMillis = Duration.between(clock.instant(), deadline).toMillis();
+		return (int)Math.max(1, (remainingMillis + 999) / 1000);
+	}
+
+	// 처리 기한이 지났으면 '잠시 후 다시 시도'로 거절한다.
+	private void checkDeadline(Instant deadline) {
+		if (!clock.instant().isBefore(deadline)) {
+			throw new BusinessException(ErrorCode.SCHEDULE_LOCK_FAILED);
 		}
 	}
 
