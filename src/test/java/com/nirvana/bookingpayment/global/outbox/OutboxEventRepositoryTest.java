@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -82,18 +83,21 @@ class OutboxEventRepositoryTest {
 	}
 
 	@Test
-	void 후보_행은_아직_보낼_PENDING일_때만_읽는다() {
-		OutboxEvent due = save(pending(NOW));
+	void 후보_묶음에서_아직_보낼_PENDING만_id_순으로_정한_수만큼_읽는다() {
+		OutboxEvent first = save(pending(NOW));
 		OutboxEvent waiting = save(pending(NOW.plusSeconds(1)));
 		OutboxEvent published = pending(NOW);
 		published.markPublished(NOW);
 		published = save(published);
+		OutboxEvent second = save(pending(NOW));
+		OutboxEvent third = save(pending(NOW));
 		entityManager.clear();
 
-		assertThat(outboxEventRepository.findDueByIdForUpdate(due.getId(), NOW)).get()
-			.extracting(OutboxEvent::getId).isEqualTo(due.getId());
-		assertThat(outboxEventRepository.findDueByIdForUpdate(waiting.getId(), NOW)).isEmpty();
-		assertThat(outboxEventRepository.findDueByIdForUpdate(published.getId(), NOW)).isEmpty();
+		List<Long> candidates = List.of(third.getId(), published.getId(), waiting.getId(), second.getId(),
+			first.getId());
+
+		assertThat(outboxEventRepository.findDueByIdsForUpdate(candidates, NOW, 2))
+			.extracting(OutboxEvent::getId).containsExactly(first.getId(), second.getId());
 	}
 
 	@Test
