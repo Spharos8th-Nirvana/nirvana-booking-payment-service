@@ -5,6 +5,8 @@ import com.nirvana.bookingpayment.booking.adapter.in.web.dto.CheckBookingUsageRe
 import com.nirvana.bookingpayment.global.response.ApiResponse;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
@@ -19,12 +21,15 @@ public interface InternalBookingApi {
 			+ "ongoingBookingCount: 그 예약 수(회차 날짜와 상관없이 센다). "
 			+ "hasBookingHistory: 상태와 관계없이(취소 포함) 예약이 있음. "
 			+ "예약이 없으면 false·0이다. 확인만 하고 판매를 막거나(bookable·saleVersion) 예약을 바꾸지 않는다.")
+	// 오류 응답은 success=false, data=null, error만 채운 공통 응답이다.
 	@ApiResponses({
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "판정 결과"),
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400",
-			description = "셋 다 없거나 2개 이상 있음(VALIDATION_FAILED), UUID 형식 아님(INVALID_REQUEST)"),
+			description = "셋 다 없거나 2개 이상 있음(VALIDATION_FAILED), UUID 형식 아님(INVALID_REQUEST)",
+			content = @Content(schema = @Schema(implementation = ApiResponse.class))),
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401",
-			description = "X-Internal-Token을 보냈는데 값이 틀림(INVALID_INTERNAL_TOKEN)")
+			description = "X-Internal-Token을 보냈는데 값이 틀림(INVALID_INTERNAL_TOKEN)",
+			content = @Content(schema = @Schema(implementation = ApiResponse.class)))
 	})
 	ApiResponse<BookingUsageResponse> checkBookingUsage(CheckBookingUsageRequest request);
 }

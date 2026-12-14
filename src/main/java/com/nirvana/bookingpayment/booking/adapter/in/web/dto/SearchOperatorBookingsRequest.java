@@ -9,6 +9,7 @@ import org.springframework.data.domain.Pageable;
 import com.nirvana.bookingpayment.booking.application.port.in.OperatorBookingSearchCondition;
 import com.nirvana.bookingpayment.booking.domain.model.BookingStatus;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -56,6 +57,7 @@ public record SearchOperatorBookingsRequest(
 		size = size == null ? DEFAULT_PAGE_SIZE : size;
 	}
 
+	@Schema(hidden = true)
 	@AssertTrue(message = "체험 날짜 종료일은 시작일과 같거나 뒤여야 합니다.")
 	public boolean isStartDateRangeOrdered() {
 		return startDateFrom == null || startDateTo == null || !startDateTo.isBefore(startDateFrom);

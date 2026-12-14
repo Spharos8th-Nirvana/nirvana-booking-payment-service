@@ -2,6 +2,7 @@ package com.nirvana.bookingpayment.booking.adapter.in.web;
 
 import java.util.UUID;
 
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -47,7 +48,7 @@ public class OperatorBookingQueryController {
 	@GetMapping
 	public ApiResponse<PageResponse<OperatorBookingSummaryResponse>> listBookings(
 		@Parameter(hidden = true) @LoginAccount CurrentAccount account,
-		@Valid @ModelAttribute SearchOperatorBookingsRequest request) {
+		@ParameterObject @Valid @ModelAttribute SearchOperatorBookingsRequest request) {
 		return ApiResponse.success(PageResponse.from(listOperatorBookingsUseCase
 			.listBookings(account.accountId(), request.toCondition(), request.toPageable())
 			.map(OperatorBookingSummaryResponse::from)));

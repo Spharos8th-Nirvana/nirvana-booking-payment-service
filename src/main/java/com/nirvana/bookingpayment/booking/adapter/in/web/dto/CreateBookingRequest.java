@@ -8,6 +8,7 @@ import java.util.UUID;
 import com.nirvana.bookingpayment.booking.domain.model.Gender;
 import com.nirvana.bookingpayment.booking.domain.model.ParticipantType;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Email;
@@ -71,12 +72,14 @@ public record CreateBookingRequest(
 	private static final int MIN_HEADCOUNT = 1;
 	private static final int REPRESENTATIVE_COUNT = 1;
 
+	@Schema(hidden = true)
 	@AssertTrue(message = "인원은 " + MIN_HEADCOUNT + "명 이상이어야 합니다.")
 	public boolean isHeadcountPositive() {
 		return adultCount == null || youthCount == null || adultCount + youthCount >= MIN_HEADCOUNT;
 	}
 
 	// 예약자는 인원에 넣지 않으므로 참가자 목록만 인원수와 맞춘다. (BK-04)
+	@Schema(hidden = true)
 	@AssertTrue(message = "성인·청소년 참가자 수가 선택한 인원수와 맞지 않습니다.")
 	public boolean isParticipantCountMatched() {
 		if (adultCount == null || youthCount == null || participants == null || hasIncompleteParticipant()) {
@@ -86,6 +89,7 @@ public record CreateBookingRequest(
 			&& countParticipants(ParticipantType.YOUTH) == youthCount;
 	}
 
+	@Schema(hidden = true)
 	@AssertTrue(message = "대표 참가자는 " + REPRESENTATIVE_COUNT + "명이어야 합니다.")
 	public boolean isRepresentativeSingle() {
 		if (participants == null || participants.stream().anyMatch(Objects::isNull)) {
@@ -95,6 +99,7 @@ public record CreateBookingRequest(
 			== REPRESENTATIVE_COUNT;
 	}
 
+	@Schema(hidden = true)
 	@AssertTrue(message = "같은 약관이 중복되었습니다.")
 	public boolean isAgreedTermsDistinct() {
 		return agreedTermsUuids == null || new HashSet<>(agreedTermsUuids).size() == agreedTermsUuids.size();

@@ -2,6 +2,7 @@ package com.nirvana.bookingpayment.booking.adapter.in.web;
 
 import com.nirvana.internalauth.PublicAccess;
 
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -31,7 +32,8 @@ public class BookingQuoteController {
 		description = "선택한 회차·인원으로 일정, 성인·청소년 단가, 최종 금액(단가 × 인원), 취소·환불 규정, 잔여 좌석을 준다. "
 			+ "판매 가능 확인은 신청과 같고 좌석은 차감하지 않는다. (BK-06)")
 	@GetMapping("/quote")
-	public ApiResponse<BookingQuoteResponse> getBookingQuote(@Valid @ModelAttribute GetBookingQuoteRequest request) {
+	public ApiResponse<BookingQuoteResponse> getBookingQuote(
+		@ParameterObject @Valid @ModelAttribute GetBookingQuoteRequest request) {
 		return ApiResponse.success(BookingQuoteResponse.from(getBookingQuoteUseCase.getBookingQuote(
 			request.programUuid(), request.scheduleUuid(), request.adultCount(), request.youthCount())));
 	}

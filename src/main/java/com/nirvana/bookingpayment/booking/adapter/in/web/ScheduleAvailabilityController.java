@@ -4,6 +4,7 @@ import com.nirvana.internalauth.PublicAccess;
 
 import java.util.List;
 
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -34,7 +35,7 @@ public class ScheduleAvailabilityController {
 			+ "회차 일정·가격은 프로그램 API 값과 scheduleUuid로 합친다. 신청할 때 잔여 좌석을 다시 확인한다.")
 	@GetMapping("/availability")
 	public ApiResponse<List<ScheduleAvailabilityResponse>> listScheduleAvailability(
-		@Valid @ModelAttribute ListScheduleAvailabilityRequest request) {
+		@ParameterObject @Valid @ModelAttribute ListScheduleAvailabilityRequest request) {
 		List<ScheduleAvailabilityResponse> responses = listScheduleAvailabilityUseCase
 			.listScheduleAvailability(request.programUuid(), request.from(), request.to())
 			.stream()

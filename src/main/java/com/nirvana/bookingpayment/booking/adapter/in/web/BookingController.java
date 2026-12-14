@@ -2,6 +2,7 @@ package com.nirvana.bookingpayment.booking.adapter.in.web;
 
 import java.util.UUID;
 
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -84,7 +85,7 @@ public class BookingController {
 	public ApiResponse<PageResponse<BookingSummaryResponse>> listMyBookings(
 		@Parameter(hidden = true) @LoginAccount CurrentAccount account,
 		@RequestParam(required = false) BookingStatus status,
-		Pageable pageable) {
+		@ParameterObject Pageable pageable) {
 		return ApiResponse.success(PageResponse.from(listMyBookingsUseCase
 			.listMyBookings(account.accountId(), status, pageable)
 			.map(BookingSummaryResponse::from)));
@@ -102,7 +103,7 @@ public class BookingController {
 			BookingResultResponse.from(getBookingUseCase.getBooking(bookingUuid, account.accountId())));
 	}
 
-	@Operation(summary = "예약 상세·상태 이력 조회",
+	@Operation(operationId = "getMyBookingDetail", summary = "예약 상세·상태 이력 조회",
 		description = "본인 예약의 예약 정보, 예약자, 참가자, 상태 이력(상태·시각·변경 주체 유형·사유)을 준다. "
 			+ "취소할 수 있는 예약이면 예약 때 저장한 환불 규정과 오늘(한국 날짜) 적용되는 구간을 함께 준다. "
 			+ "남의 예약이나 없는 예약은 404다. (BK-11)")
@@ -115,7 +116,7 @@ public class BookingController {
 			BookingDetailResponse.from(getBookingDetailUseCase.getBookingDetail(bookingUuid, account.accountId())));
 	}
 
-	@Operation(summary = "예약 취소",
+	@Operation(operationId = "cancelMyBooking", summary = "예약 취소",
 		description = "본인의 결제대기·확정 예약을 취소하고 좌석을 돌려준다. 사유는 상태 이력에 남는다. "
 			+ "확정 예약은 예약 때 저장한 환불 규정과 오늘(한국 날짜)로 환불률을 정하고 환불 금액(원 미만 버림)을 준다. "
 			+ "결제대기는 환불 0이다. 실제 환불은 결제 서비스가 처리한다. "

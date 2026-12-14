@@ -2,6 +2,7 @@ package com.nirvana.bookingpayment.booking.adapter.in.web.dto;
 
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -29,6 +30,7 @@ public record GetBookingQuoteRequest(
 	public static final int HEADCOUNT_MAX = 100;
 	private static final int MIN_HEADCOUNT = 1;
 
+	@Schema(hidden = true)
 	@AssertTrue(message = "인원은 " + MIN_HEADCOUNT + "명 이상이어야 합니다.")
 	public boolean isHeadcountPositive() {
 		return adultCount == null || youthCount == null || adultCount + youthCount >= MIN_HEADCOUNT;
