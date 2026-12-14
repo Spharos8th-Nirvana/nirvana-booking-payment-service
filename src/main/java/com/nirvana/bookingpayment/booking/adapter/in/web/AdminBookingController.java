@@ -1,5 +1,6 @@
 package com.nirvana.bookingpayment.booking.adapter.in.web;
 
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -33,7 +34,7 @@ public class AdminBookingController {
 			+ "page는 0부터, size 기본 20·최대 100이고 범위를 벗어나면 400이다. (BK-31)")
 	@GetMapping
 	public ApiResponse<PageResponse<AdminBookingSummaryResponse>> listBookings(
-		@Valid @ModelAttribute SearchAdminBookingsRequest request) {
+		@ParameterObject @Valid @ModelAttribute SearchAdminBookingsRequest request) {
 		return ApiResponse.success(PageResponse.from(listAdminBookingsUseCase
 			.listBookings(request.toCondition(), request.toPageable())
 			.map(AdminBookingSummaryResponse::from)));

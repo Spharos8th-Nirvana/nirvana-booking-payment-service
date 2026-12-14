@@ -2,6 +2,7 @@ package com.nirvana.bookingpayment.booking.adapter.in.web;
 
 import java.util.UUID;
 
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -84,7 +85,7 @@ public class BookingController {
 	public ApiResponse<PageResponse<BookingSummaryResponse>> listMyBookings(
 		@Parameter(hidden = true) @LoginAccount CurrentAccount account,
 		@RequestParam(required = false) BookingStatus status,
-		Pageable pageable) {
+		@ParameterObject Pageable pageable) {
 		return ApiResponse.success(PageResponse.from(listMyBookingsUseCase
 			.listMyBookings(account.accountId(), status, pageable)
 			.map(BookingSummaryResponse::from)));
