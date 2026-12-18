@@ -49,7 +49,19 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path!='/v1/payments/confirm':
             self.send_error(404); return
-        req=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        if 'chunked' in self.headers.get('Transfer-Encoding','').lower():
+            chunks=[]
+            while True:
+                size=int(self.rfile.readline().strip().split(b';',1)[0],16)
+                if size==0:
+                    while self.rfile.readline() not in (b'\r\n',b'\n',b''): pass
+                    break
+                chunks.append(self.rfile.read(size))
+                self.rfile.read(2)
+            raw=b''.join(chunks)
+        else:
+            raw=self.rfile.read(int(self.headers.get('Content-Length','0')))
+        req=json.loads(raw)
         with self.server.lock:
             self.server.calls+=1; self.server.active+=1; self.server.peak=max(self.server.peak,self.server.active)
         try:
