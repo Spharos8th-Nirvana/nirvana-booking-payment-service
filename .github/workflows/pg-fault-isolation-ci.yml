@@ -1,0 +1,59 @@
+name: PG fault isolation (isolated CI)
+on:
+  push:
+    branches: [test/pg-fault-isolation-20261218]
+permissions:
+  contents: read
+  packages: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Force all three Toss clients to loopback (CI working copy only)
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/main/java/com/nirvana/bookingpayment/payment/adapter/out/toss/TossCardPaymentAdapter.java')
+          s=p.read_text()
+          old='.baseUrl("https://api.tosspayments.com")'
+          assert s.count(old)==3, 'Provider adapter changed: refusing to run'
+          p.write_text(s.replace(old,'.baseUrl("http://127.0.0.1:18090")'))
+          PY
+          python3 -m py_compile perf/pg-isolation-ci.py
+      - name: Build actual Booking-Payment JAR
+        run: bash ./gradlew --no-daemon bootJar
+        env:
+          NIRVANA_PACKAGES_USER: ${{ vars.NIRVANA_PACKAGES_USER }}
+          NIRVANA_PACKAGES_TOKEN: ${{ secrets.NIRVANA_PACKAGES_TOKEN }}
+      - name: Start ephemeral MySQL and schemas
+        run: |
+          docker run -d --name nirvana-pg-ci-mysql -e MYSQL_ROOT_PASSWORD=test -e MYSQL_ROOT_HOST=% -p 127.0.0.1:13320:3306 mysql:8.4
+          for i in $(seq 1 90); do
+            if docker exec nirvana-pg-ci-mysql mysqladmin -uroot -ptest ping --silent >/dev/null 2>&1 && docker exec nirvana-pg-ci-mysql mysql -uroot -ptest -e 'SELECT 1' >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          docker exec nirvana-pg-ci-mysql mysql -uroot -ptest -e 'CREATE DATABASE IF NOT EXISTS nirvana_booking; CREATE DATABASE IF NOT EXISTS nirvana_payment;'
+      - name: Run direct HTTP benchmark on real service
+        run: python3 perf/pg-isolation-ci.py
+      - name: Show application failure excerpt
+        if: failure()
+        run: |
+          for f in perf/results/pg-fault-isolation-ci/*.app.log; do
+            if test -f "$f"; then tail -60 "$f"; fi
+          done
+      - name: Save test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pg-fault-isolation-ci
+          path: perf/results/pg-fault-isolation-ci/
+          if-no-files-found: warn
+      - name: Stop isolated database
+        if: always()
+        run: docker rm -f nirvana-pg-ci-mysql || true
