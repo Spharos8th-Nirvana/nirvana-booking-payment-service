@@ -721,6 +721,34 @@ class CardApprovalTransactionTest {
 		assertThat(notificationPayload("RefundSucceeded").path("refundUuid").stringValue()).isEqualTo(refundUuid.toString());
 	}
 
+	// 읽을 수 없는 계좌는 토스를 부르지 않고 재입력을 요청한다. UNKNOWN이 아니므로 대조 작업이 다시 실행하지 않는다. (#191)
+	@Test
+	void requestsTheAccountAgainWithoutCallingTossWhenTheStoredAccountCannotBeDecrypted() {
+		var original = settledVirtualAccount();
+		var command = new RequestCardRefundUseCase.Command(original.uuid(), 1000, RefundType.USER_CANCEL, "unreadable-key", 80);
+		var refundUuid = requestRefund.requestForBooking(original.bookingUuid(), command).refundUuid();
+		refundAccounts.submit(original.uuid(), refundUuid, USER_UUID, "20", "001234", "테스트");
+		jdbc.update("update nirvana_payment.refundDetails set accountNumber = ?", "v1:AAAAAAAAAAAAAAAA:AAAAAAAAAAAAAAAAAAAAAA==");
+
+		executeRefund.executeNext();
+
+		assertThat(refundStatus(refundUuid)).isEqualTo("WAITING_ACCOUNT");
+		assertThat(jdbc.queryForObject("select failureCode from nirvana_payment.paymentTransactions where uuid=?",
+			String.class, refundUuid.toString())).isEqualTo("REFUND_ACCOUNT_UNREADABLE");
+		verify(cancelGateway, never()).cancelVirtualAccount(anyString(), anyString(), anyInt(), anyString(), any());
+		assertThat(outboxCount()).isEqualTo(2);
+
+		jdbc.update("update nirvana_payment.paymentTransactions set updatedAt=? where uuid=?",
+			LocalDateTime.now(ZoneOffset.UTC).minusMinutes(10), refundUuid.toString());
+		reconcileRefunds.reconcilePending();
+		assertThat(refundStatus(refundUuid)).isEqualTo("WAITING_ACCOUNT");
+		verify(refundLookup, never()).findByPaymentKey(anyString());
+
+		refundAccounts.submit(original.uuid(), refundUuid, USER_UUID, "20", "005678", "테스트");
+		assertThat(refundStatus(refundUuid)).isEqualTo("REQUESTED");
+		assertThat(jdbc.queryForObject("select pgAttemptNo from nirvana_payment.refundDetails", Integer.class)).isOne();
+	}
+
 	@Test
 	void preservesTheAttemptKeyAndPreventsAccountReplacementWhenRefundOutcomeIsUnknown() {
 		var original = settledVirtualAccount();

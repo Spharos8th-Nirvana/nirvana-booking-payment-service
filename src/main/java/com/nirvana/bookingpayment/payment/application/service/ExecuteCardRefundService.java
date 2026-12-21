@@ -20,6 +20,8 @@ import lombok.extern.slf4j.Slf4j;
 @Service
 class ExecuteCardRefundService implements ExecuteCardRefundUseCase {
 
+	static final String REFUND_ACCOUNT_UNREADABLE = "REFUND_ACCOUNT_UNREADABLE";
+
 	private final CardRefundExecutionPort refunds;
 	private final CancelCardPaymentPort gateway;
 	private final TransactionTemplate transaction;
@@ -44,13 +46,19 @@ class ExecuteCardRefundService implements ExecuteCardRefundUseCase {
 	}
 
 	private void cancel(Work work) {
+		CancelCardPaymentPort.RefundAccount account = null;
+		if (work.account() != null) {
+			account = refundAccount(work);
+			if (account == null) {
+				return;
+			}
+		}
 		CancelCardPaymentPort.CardCancellation result;
 		try {
-			result = work.account() == null
+			result = account == null
 				? gateway.cancel(work.paymentKey(), work.cancellationReason(), work.amount(), work.idempotencyKey())
 				: gateway.cancelVirtualAccount(work.paymentKey(), work.cancellationReason(), work.amount(),
-					work.idempotencyKey(), new CancelCardPaymentPort.RefundAccount(work.account().bankCode(),
-						encryption.decrypt(work.account().encryptedNumber()), work.account().holderName()));
+					work.idempotencyKey(), account);
 		} catch (CancelCardPaymentPort.RefundAccountRejectedException rejected) {
 			transaction.executeWithoutResult(status -> refunds.requestAccountAgain(work.refundUuid(), rejected.code()));
 			return;
@@ -64,5 +72,20 @@ class ExecuteCardRefundService implements ExecuteCardRefundUseCase {
 			return;
 		}
 		transaction.executeWithoutResult(status -> refunds.complete(work.refundUuid(), result.transactionKey()));
+	}
+
+	// 토스를 부르기 전에 복호화한다. 읽을 수 없는 계좌는 다시 시도해도 읽을 수 없으므로 UNKNOWN으로 두지 않고
+	// 계좌 재입력을 요청한다. 다시 입력한 계좌는 현재 키로 암호화되고 새 멱등 키로 실행된다. (#191)
+	private CancelCardPaymentPort.RefundAccount refundAccount(Work work) {
+		try {
+			return new CancelCardPaymentPort.RefundAccount(work.account().bankCode(),
+				encryption.decrypt(work.account().encryptedNumber()), work.account().holderName());
+		} catch (IllegalStateException unreadable) {
+			log.error("Refund account could not be decrypted; requesting the account again: step=REFUND_ACCOUNT_DECRYPT, refundUuid={}",
+				work.refundUuid());
+			transaction.executeWithoutResult(status -> refunds.requestAccountAgain(work.refundUuid(),
+				REFUND_ACCOUNT_UNREADABLE));
+			return null;
+		}
 	}
 }
